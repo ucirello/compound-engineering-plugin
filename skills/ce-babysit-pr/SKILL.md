@@ -1,7 +1,7 @@
 ---
 name: ce-babysit-pr
 description: "Babysits an open GitHub PR until merge-ready, first judging whether an old PR still belongs. Use when asked to watch a PR over time or update an old one — not for one-shot comment resolution or one CI failure. GitHub (incl. Enterprise) only."
-argument-hint: "[PR number|URL|blank=current branch] [watch|checkpoint] [duration] [posture:target|stack-ready|stack-land]"
+argument-hint: "[PR number|URL|blank=current JJ bookmark] [watch|checkpoint] [duration] [posture:target|stack-ready|stack-land]"
 ---
 
 # Babysit a PR
@@ -16,7 +16,7 @@ Keep an open PR moving toward merge by reacting to three streams as each arrives
 
 - `target` — only the named PR; stop at looks-ready; never merges; offer stack-wide once if a confirmed managed stack needs work.
 - `stack-ready` — once a layer has zero actionable backlog (CI may still run), advance to the next open non-draft upstack layer needing work; lower layers stay probed and the lowest that re-opens pulls the walk back; never merges.
-- `stack-land` — as `stack-ready`, and selecting it **is** land authorization: once the bottom-most open layer is settled, `gh stack merge` it + `gh stack sync`.
+- `stack-land` — as `stack-ready`, and selecting it **is** land authorization: once the bottom-most open layer is settled, use the stack merge API and native JJ sync (`references/stack-commands.md`).
 
 One PR named → `target` (ask once if a confirmed multi-layer stack exists); asked to carry the whole stack → `stack-ready`; asked to land it → `stack-land`. `mode:pipeline` never asks. Restate posture per transition.
 
@@ -32,12 +32,12 @@ One PR named → `target` (ask once if a confirmed multi-layer stack exists); as
 
 ## Step 1: Resolve and arm
 
-1. `gh repo view` must succeed, else say GitHub-only, stop.
-2. Resolve the PR from the argument or current branch (`references/setup.md`); none → report, stop.
+1. Resolve the absolute JJ workspace root and confirm the GitHub repository with scoped `gh` (`references/setup.md`).
+2. Resolve the PR from the argument or the bookmark and remote at `@`; if `@` is empty, also inspect `@-` for its bookmarks, remote branch, and associated PR. An eligible PR at `@-` is a target; none or ambiguous → report, stop.
 3. **Old-PR intake** (fresh invocation, before the checkout gate): read `references/intake.md`; it decides whether this PR still belongs. A user request to take the PR over: `references/takeover.md`.
-4. Chain classification comes from the snapshot, never the user; resolve posture before semantic work.
-5. **Checkout must be the PR's head branch with matching upstream** before any delegated mutation; default `gh pr checkout <ref>`; no push access or dirty checkout → stop, say so.
-6. **Sustain mode** (`references/setup.md`, `references/watch-loop.md`): keep monitoring until a stop condition is met, one tick per wake from one wake source: the `pr-snapshot watch` detector, or the host's own mechanism when its instructions dictate PR waits. Never collapse the loop into a script. Checkpoint mode only when the user asks or nothing can wake this agent. **Pipeline** (`mode:pipeline`): bounded synchronous ticks, structured return (`references/pipeline.md`).
+4. Classify the chain from a read-only host probe, then confirm it in the first snapshot after alignment. Resolve posture before semantic work.
+5. **Verify and align the workspace to the exact pushed PR head** before any delegated mutation (`references/setup.md`). A clean empty `@` directly above the verified head is already aligned. Clean alignment needs no extra approval; dirty/conflicted state, uncertainty, denied permission, or unknown push authority → safe stop.
+6. **Sustain mode** (`references/setup.md`, `references/watch-loop.md`): honor monitoring opt-outs. Start or re-arm an authorized watch without asking again. Keep monitoring until a stop condition is met, one tick per wake from one wake source: the `pr-snapshot watch` detector, or the host's own mechanism when its instructions dictate PR waits. Never collapse the loop into a script. Checkpoint mode only when the user asks or nothing can wake this agent. **Pipeline** (`mode:pipeline`): bounded synchronous ticks, structured return (`references/pipeline.md`).
 
 ## Step 2: One tick (ordering invariant)
 
@@ -53,7 +53,7 @@ Snapshot first, then in this order:
 
 ## Step 3: Stop conditions
 
-**True stops** (`references/settle.md`): **Terminal**; **Looks ready** — `mergeability_certain`, `MERGEABLE`, `CLEAN` or `update_branch_at_merge`, no `base_ref_blocker`, checks terminal, zero backlog, `open_needs_human == 0`, `branch_currency_blocker == null`, settle elapsed, review-still-expected guard clear or its bounded stale protocol says stop; **blocked-external-drained**; **Budget** (active budget or 3-day backstop). Refresh a drifted PR description via `ce-commit-push-pr mode:pipeline` before reporting ready. In interactive runs, **standing residuals** (`needs-human`, `blocked-failing`, `stack-blocked`) block "ready" while independent work continues; stopping the run there is the primary failure mode. `mode:pipeline` returns the canonical decision set when autonomous work ends. After an interactive tick with no true stop, re-arm the detector, which exits on each wake, or leave a host watch that stays on, then wait; its silence tells you nothing about the PR's state.
+**True stops** (`references/settle.md`): **Terminal**; **Looks ready** — `mergeability_certain`, `MERGEABLE`, `CLEAN` or `update_branch_at_merge`, no `base_ref_blocker`, checks terminal, zero backlog, `open_needs_human == 0`, `branch_currency_blocker == null`, settle elapsed, review-still-expected guard clear or its bounded stale protocol says stop; **blocked-external-drained**; **Budget** (active budget or 3-day backstop). Before reporting ready, directly refresh stale description facts from the verified results of this run, preserving unrelated text and issue links; see `references/settle.md`. In interactive runs, **standing residuals** (`needs-human`, `blocked-failing`, `stack-blocked`) block "ready" while independent work continues; stopping the run there is the primary failure mode. `mode:pipeline` returns the canonical decision set when autonomous work ends. After an interactive tick with no true stop, re-arm the detector, which exits on each wake, or leave a host watch that stays on, then wait; its silence tells you nothing about the PR's state.
 
 ## Step 4: Report
 

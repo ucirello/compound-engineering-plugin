@@ -24,3 +24,5 @@ Every claim that would drive the verdict must be **supported by the source you c
 Write an evidence dossier to `{scratch-dir}/external-evidence.md`: at most 120 lines of findings, each with its source URL and date, grouped under Maturity & trajectory / Pitfalls / Migration reality / Counterfactual. Tag each claim the verdict would rest on with `[verified: <url>]` or `[single-source]`. Drop marketing boilerplate and anything you could not fetch.
 
 Return **only** a gist: 3-5 lines on what the evidence says and how strong it is, plus the dossier's absolute path. Do not return the dossier contents.
+
+If the caller has no safe scratch directory or this agent cannot write there, return the gist and bounded source-attributed findings inline instead.

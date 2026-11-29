@@ -18,11 +18,11 @@ Judge activation from the plan text and from what the files and code paths it na
 
 ## The lite review
 
-Lite is one independent reviewer, not a smaller version of the team. Dispatch a single generic subagent at the lite reviewer's tier, as `references/dispatch.md` describes for any reviewer, with three persona files instead of one: `coherence-reviewer`, `feasibility-reviewer`, and `scope-guardian-reviewer`. It reads the template and schema as usual, applies all three lenses, and returns one schema-shaped result with `reviewer: lite`. Tell it one more thing: if the plan, or a file it names, shows a consequence the three lenses are not meant to judge, it adds one `residual_risks` entry beginning `ESCALATE:` that names the consequence and where it shows. Those consequences are money moved, access granted, or sensitive data exposed wrongly, or a broken promise to an outside consumer of an API, CLI, file format, or other public contract.
+Lite is one independent reviewer, not a smaller version of the team. Dispatch a single generic OpenCode subagent using the lite tier or a suitable inherited model under `references/dispatch.md`, with three persona files instead of one: `coherence-reviewer`, `feasibility-reviewer`, and `scope-guardian-reviewer`. It reads the template and schema as usual, applies all three lenses, and returns one schema-shaped result with `reviewer: lite`. Tell it one more thing: if the plan, or a file it names, shows a consequence the three lenses are not meant to judge, it adds one `residual_risks` entry beginning `ESCALATE:` that names the consequence and where it shows. Those consequences are money moved, access granted, or sensitive data exposed wrongly, or a broken promise to an outside consumer of an API, CLI, file format, or other public contract.
 
 Lite never runs the cross-model pass.
 
-If the host cannot dispatch a subagent, run the lite review inline. The author of the plan is then reviewing its own work, so Coverage must say the lite review was not independent.
+If the host cannot dispatch a subagent, run the lite review inline as permitted by `references/dispatch.md` and name the actual blocker. The author of the plan is then reviewing its own work, so Coverage must say the lite review was not independent.
 
 ## Escalation
 
@@ -32,7 +32,7 @@ When the lite result carries an `ESCALATE:` entry, or synthesis finds such a con
 
 Record the depth that ran in the result's Coverage, in both modes. Lite always produces a Coverage line, even when everything else ran as planned. Write it as a sentence that does not begin with the word "depth", for example `Coverage: lite review (one combined coherence, feasibility, and scope reviewer).` After an escalation, say the review started lite and escalated to full, and name the consequence that caused it. Full needs no Coverage mention unless something else limited it.
 
-Save the depth with the saved review state in the run directory (`$SCRATCH_ROOT/ce-doc-review/<run-id>`), together with the lite reviewer's raw return, so a resume or later round can read both.
+Save the depth with the saved review state in the [local review run directory](dispatch.md#local-review-run-directory), together with the lite reviewer's raw return, so a resume or later round can read both.
 
 ## Later rounds and resume
 

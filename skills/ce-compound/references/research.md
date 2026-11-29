@@ -25,20 +25,23 @@ If no relevant entries are found, proceed to Phase 1 without memory context.
 
 ### Phase 1: Research
 
-You classify the learning and draft its body in this context, because both depend on the conversation, which only this context holds. A fresh subagent sees only what you paste into its prompt. The Related Docs Finder runs as a subagent alongside, because its corpus search reads many docs this context does not need to keep. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
+You classify the learning and draft its body from the current conversation, or from the reduced primary source session if you are the delegated Full orchestrator. The Related Docs Finder runs as a subagent alongside, because its corpus search reads many docs this context does not need to keep. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
 
-**Run ID and run dir (before dispatching the finder):** generate a unique run identifier and create the run directory. This scopes every Phase 1 artifact file to the same directory so the orchestrator can Read them back in Phase 2.
+**Run ID and run dir (before dispatching the finder):** generate a unique run identifier and create the run directory, or reuse the one already created to recover delegated Full's primary source. This scopes every Phase 1 artifact file to the same directory so the orchestrator can Read them back in Phase 2.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
+workspace_root=$(jj workspace root 2>/dev/null || pwd -P)
+LOCAL_TMP="$workspace_root/.tmp"
+if [ -L "$LOCAL_TMP" ]; then echo "unsafe scratch path symlink: $LOCAL_TMP" >&2; exit 1; fi
+(umask 077; mkdir -p "$LOCAL_TMP") || exit 1
+if [ -L "$LOCAL_TMP" ] || [ ! -O "$LOCAL_TMP" ]; then exit 1; fi
+SCRATCH_ROOT="$LOCAL_TMP/rocketclaw"
 if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
 (umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
 if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
 chmod 700 "$SCRATCH_ROOT" || exit 1;
-RUN_ID=$(date +%Y%m%d-%H%M%S)-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' ');
-RUN_DIR="$SCRATCH_ROOT/ce-compound/$RUN_ID";
-(umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1;
+RUN_DIR=$(umask 077; mktemp -d "$SCRATCH_ROOT/compound-XXXXXX") || exit 1;
+RUN_ID=$(basename "$RUN_DIR");
 echo "$RUN_DIR";
 ```
 
@@ -67,7 +70,7 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 
 **Dispatch.** Launch the `Related Docs Finder` in the background and do not wait on it here. Its prompt states the problem in a few lines: what broke or what was learned, the module and file names, any error text, and the fix. Its keyword search starts from that, and it cannot see this conversation. Then start session history (the body's next step), and classify and draft while the finder and any session-history synthesis run, so the wall-clock cost is the longest of the three rather than their sum.
 
-Classify a rejected dispatch by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and if another launch failure survives correction, run that role in the parent context with the same contract and artifact path rather than dropping it.
+Use native OpenCode subagents for Full-mode research and review; this skill explicitly requests these roles. Apply the separate permission, optional model-override, and effective-depth checks in `references/modes.md` to each dispatch. Correct a pre-launch argument rejection once, leave a transiently capacity-limited request queued when the tool supports it, and use the orchestrator for research roles whose contracts allow an inline fallback if the native launch is unavailable. Never bypass denial or exhausted nesting depth. Disclose the inline substitution or an unmet role in the report; inline work does not count as independent validation.
 
 **Every subagent gets its contracts inline.** A fresh subagent resolves a relative path against the user's project, not this skill, so a task prompt that names `references/schema.yaml` or `references/yaml-schema.md` hands it a path that does not exist. Paste the contents of every skill-local file a subagent's task depends on into that task prompt.
 
@@ -139,6 +142,6 @@ Classify a rejected dispatch by whether an agent launched: correct a pre-launch 
 
    **GitHub issue search:**
 
-   Prefer the `gh` CLI for searching related issues: `gh issue list --search "<keywords>" --state all --limit 5`. If `gh` is not installed, fall back to the GitHub MCP tools (e.g., `unblocked` data_retrieval) if available. If neither is available, skip GitHub issue search and note it was skipped in the output.
+   Prefer the `gh` CLI for searching related issues from the absolute workspace root: `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh issue list --search "<keywords>" --state all --limit 5)`. If `gh` is not installed, fall back to the GitHub MCP tools (e.g., `unblocked` data_retrieval) if available. If neither is available, skip GitHub issue search and note it was skipped in the output.
 
 </parallel_tasks>

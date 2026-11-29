@@ -32,6 +32,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 | Harness | Run and wait tools | Durable beyond the session? |
 |---------|--------------------|-----------------------------|
+| OpenCode | Native background shell command for `pr-snapshot watch`; handle its completion event, then run one tick in the same session | No (session-bound) |
 | Claude Code (CLI) | background `Bash` + a `Monitor`/wait; or `ScheduleWakeup` under `/loop` | No (session-bound) — cron for durable |
 | Grok (CLI/TUI) | background `run_terminal_command` + `get_command_or_subagent_output`; `scheduler_create --durable` for a cross-session schedule | Yes via `scheduler_create --durable` (60s min, 7d) |
 | Cursor (CLI) | `Shell` background + `notify_on_output` sentinel (its `/loop` is user-typed, **not** skill-invocable) | No (session-bound) |
@@ -41,7 +42,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 **Checkpoint:** Use checkpoint mode only when the user requests it or nothing can wake this agent. Run one tick, persist state, report, and print the exact host-rendered resume invocation. Say monitoring is paused. Never fake a loop with a foreground `sleep` or an unmanaged detached process.
 
-**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, because `/tmp` persists across ticks. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
+**Durability:** the in-session watch dies with the session. Re-invoking the skill from the same absolute workspace resumes from its `.tmp/` state directory. For unattended multi-day watches use an available durable scheduler, or schedule `opencode run --dir <absolute-workspace-root> --command ce-babysit-pr <PR URL and posture>` via cron. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
 
 ## Choosing the wake source
 
@@ -108,7 +109,7 @@ A loop can churn without finishing. Three shapes: CI **ping-pong** (fix A surfac
 
 ## On-disk state contract
 
-State lives at `<scratch-root>/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.json`. That path is stable and reusable across invocations, so any later tick (scheduled or hand-run) finds it. The `<host>` segment (from the PR URL; `github.com` on the public host) is required for GitHub Enterprise: without it, two PRs sharing `owner/repo#N` on different hosts would reuse one `state.json` and cross-contaminate dispositions. The `pr-snapshot` script performs all reads and writes under a file lock. Shape:
+State lives at `<absolute-workspace-root>/.tmp/rocketclaw/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.json`. Reuse that absolute workspace and the same path for every scheduled or manual re-entry. The `<host>` segment (from the PR URL; `github.com` on the public host) keeps Enterprise PRs separate. The `pr-snapshot` script performs all reads and writes under a file lock. Shape:
 
 ```json
 {
@@ -157,7 +158,7 @@ State lives at `<scratch-root>/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.js
   },
   "pr_chain": {
     "manager_status": "confirmed|absent|probe-error",
-    "manager_source": "gh-stack|graphql|null",
+    "manager_source": "graphql|null",
     "relationship_status": "dependent|independent|probe-error",
     "target_position": 2,
     "target_needs_rebase": false,
@@ -229,7 +230,7 @@ Do not re-derive "required checks" or required reviews; GitHub already computes 
 
 ## Sustaining the watch (Step 5, full text)
 
-**The self-sustaining watch runs autonomously after scope is set.** It never asks permission for the fixes, pushes, replies, resolves, and PR-description refreshes it is allowed to make, and a stack-wide posture does not re-ask at each layer. In interactive continuous mode, re-arm after a tick that reached neither a stop that ends the watch nor a managed-stack transition; a standing residual stays visible and blocks readiness or advancement while the watch continues around it. In `mode:pipeline`, apply the bounded stop above instead: when the canonical decision set is non-empty and no autonomous work remains, return it immediately rather than re-arming.
+**The self-sustaining watch runs autonomously after scope is set.** Respect standing opt-outs and actual permissions; otherwise do not ask again to start or re-arm it, perform verified clean head alignment, or refresh stale description facts within authorized babysitting. Preserve issue links and unrelated user text. Declining an optional rewrite leaves the description in place and does not block an otherwise authorized watch. A stack-wide posture does not re-ask at each layer. In interactive continuous mode, re-arm after a tick that reached neither a stop that ends the watch nor a managed-stack transition; a standing residual stays visible and blocks readiness or advancement while the watch continues around it. In `mode:pipeline`, apply the bounded stop above instead: when the canonical decision set is non-empty and no autonomous work remains, return it immediately rather than re-arming.
 
 With the detector as the wake source, re-arm `watch` after any mutation that moved the head, with the same invocation ID, start, and budget. A not-ready-but-not-blocked state is neither a stop nor a question; keep waiting on the wake source. Watcher silence carries no PR-state information; it means only that no wake condition has fired. Never infer review state from silence. When the user asks for status before a wake, run a fresh `snapshot` with the same invocation fields and report that state. The loop's only interactive question is Step 1's one-time posture and scope choice, asked once under `target` when a managed stack is confirmed.
 

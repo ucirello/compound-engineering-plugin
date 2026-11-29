@@ -4,9 +4,9 @@
 
 ## Mine
 
-When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Dispatch one generic subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
+When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Use OpenCode's native subagent tool to dispatch one general subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
 
-When the harness exposes no subagent primitive, mine the batches yourself with the same instructions.
+Use the inherited model for these evidence-only readers. If the user explicitly requests a different model and the host permits an override, resolve the exact model with `opencode.models` before spawning; keep any unmet model request visible. This step explicitly requests delegation, which suffices when the host allows user- or skill-requested subagents; a higher-priority prohibition or actual denial still applies. Check the effective `experimental.subagent_depth` separately from permission or model selection: use `opencode debug paths config` to locate config and account for higher-precedence project settings and the current nesting level. If a batch cannot run, distinguish a depth/capacity limit, permission denial, model rejection, or missing tool from the actual result. For an unavailable subagent, mine its batch inline with the same instructions; use any completed batch results and report unread sessions. Do not retry denied actions or use a different harness to dispatch them.
 
 ## Combine across sessions
 
@@ -30,7 +30,7 @@ The repo's history holds decisions too. When a commit deliberately removed the t
 
 Hold each candidate to the bar in SKILL.md. The parts that need a procedure:
 
-- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `git log`, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
+- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a JJ history query, a read of the current file. For a history query, anchor `jj log` to the verified relevant head or exact range, use the absolute workspace root as cwd, and read full change descriptions (`-T 'description ++ "\n"'`). Aim the check at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
 - **The cause on the current tree.** When the cause can be checked mechanically, check it: the path a doc names does not exist, the command an instruction gives fails, nothing points to the file agents keep searching for, the check is not wired up. When it cannot be replayed, such as an instruction that caused a correction, confirm the cause is still there. When it is gone, something already fixed it.
 - **A mistake agents recovered from** weighs more when nothing reliable caught it (the user, a late full test run, or luck) than when an immediate check did.
 

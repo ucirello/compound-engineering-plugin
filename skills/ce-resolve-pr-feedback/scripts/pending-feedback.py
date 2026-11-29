@@ -182,11 +182,37 @@ def prepared_content(record: dict) -> dict:
     }
 
 
+def scratch_root() -> Path:
+    workspace_root = Path.cwd()
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=workspace_root,
+            capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        pass
+    else:
+        if result.returncode == 0:
+            workspace_root = Path(result.stdout.rstrip("\r\n"))
+    directory = workspace_root / ".tmp"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    return directory
+
+
+def check_staging_filesystem(path: Path, directory: Path) -> None:
+    require(path.parent.is_dir(), "handoff parent directory does not exist")
+    require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
+    require(path.parent.stat().st_dev == directory.stat().st_dev,
+            "handoff destination must be on the same filesystem as local .tmp/ for atomic checkpoints")
+
+
 def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     if checkpoint:
+        directory = scratch_root()
+        check_staging_filesystem(path, directory)
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-feedback-", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(dir=directory, prefix=".pending-feedback-", delete=False) as temp:
                 temporary = Path(temp.name)
                 temp.write(raw)
                 temp.flush()
@@ -257,10 +283,13 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        directory = scratch_root()
+        path = Path(args.path).absolute() if args.path else Path(
+            tempfile.mkdtemp(dir=directory, prefix="ce-pending-feedback-")
+        ) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
-        require(path.parent.is_dir(), "handoff parent directory does not exist")
-        with tempfile.TemporaryFile(dir=path.parent):
+        check_staging_filesystem(path, directory)
+        with tempfile.TemporaryFile(dir=directory):
             pass
         print(json.dumps({"handoff": str(path)}))
         return

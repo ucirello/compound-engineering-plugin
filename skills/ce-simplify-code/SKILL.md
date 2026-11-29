@@ -18,10 +18,10 @@ Strip a `mode:pipeline` token, a `size-cutoff:<N>` token, and every `proof-test:
 Resolve the scope in this order:
 
 1. **User-named scope** is authoritative; do not widen it. In standalone mode it may be the whole repo, an area, or a path.
-2. **Otherwise, in git**, use the current branch versus its base. Without a usable base, use staged and unstaged changes (`git diff HEAD`).
-3. **Outside git or without a diff**, use files the user named or that were edited earlier in the conversation.
+2. **Otherwise, in JJ**, use the current work versus its verified base. Run JJ commands from the absolute workspace root. Resolve the intended head (normally `@`, including pending changes) and base from the caller, active PR, plan, or repository context. If the context identifies an integration target rather than an exact base, use `jj log -r 'fork_point(<verified-target> | <verified-head>)'` and verify that it resolves to one revision. Compare the resolved endpoints with `jj diff --from <verified-base> --to <verified-head> --git`. Without a usable base, use `jj diff --git` to capture just the working-copy change against its parents. See the [JJ revsets](https://docs.jj-vcs.dev/latest/revsets/) and [diff reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-diff).
+3. **Outside JJ or without a diff**, use files the user named or that were edited earlier in the conversation.
 
-In pipeline mode the scope is what the caller passed, else the branch diff. Within it, prune only tests and comments the current work added or changed.
+In pipeline mode the scope is what the caller passed, else the JJ diff above. Within it, prune only tests and comments the current work added or changed.
 
 If none of the above produces a non-empty scope, pipeline mode reports "nothing to simplify" and returns. Standalone mode asks the user what to simplify, as `references/standalone-report.md` describes.
 
@@ -31,7 +31,7 @@ When the platform's task-tracking capability is available, show the review, appl
 
 ## Step 2: Launch review agents in parallel
 
-Dispatch each reviewer as its own generic subagent via the platform's subagent primitive (`Agent`/`Task` in Claude Code, `spawn_agent` in Codex, `invoke_subagent` in Antigravity). Run reviews inline only when the platform has no subagent primitive, or when a dispatch fails as `references/reviewer-dispatch.md` describes. For each reviewer, read its prompt asset from this skill's directory and pass the **full file content** as the subagent's prompt, together with the resolved scope (the full diff or file set), the mode, any proof test, the user's constraints, and the project standards governing the scope (or their file paths):
+Dispatch each reviewer as its own generic OpenCode subagent as described in `references/reviewer-dispatch.md`. For each reviewer, read its prompt asset from this skill's directory and pass the **full file content** as the subagent's prompt, together with the absolute workspace root, the resolved scope (the full diff or file set), the mode, any proof test, the user's constraints, and the project standards governing the scope (or their file paths):
 
 - `references/personas/code-reuse-reviewer.md`
 - `references/personas/code-quality-reviewer.md`
@@ -45,11 +45,11 @@ Do not paraphrase these rubrics from memory. Read each file and pass it verbatim
 
 When the input carried `size-cutoff:<N>`, read `references/single-pass.md` before dispatching; it decides whether the full team or one combined reviewer runs.
 
-Read `references/reviewer-dispatch.md` before dispatching; it covers the reviewers' model, a full harness, releasing review agents, and the permission mode.
+Read `references/reviewer-dispatch.md` before dispatching; it covers model selection, permissions, nesting depth, reviewer lifecycle, and inline fallback.
 
 ## Step 3: Fix issues
 
-Proceed only after every review outcome is complete, whether returned by subagents or produced inline. In standalone mode, unless the request says to just fix them, report and stop here. Otherwise apply worthwhile findings directly; record false positives and low-value findings as skipped without asking the user.
+Proceed only after every required review outcome is complete, whether returned by subagents or produced by an allowed inline pass. If required coverage is incomplete, report the missing pass and stop before applying fixes. In standalone mode, unless the request says to just fix them, report and stop here. Otherwise apply worthwhile findings directly; record false positives and low-value findings as skipped without asking the user.
 
 Inspect beyond the resolved scope when needed to evaluate a finding, but edit only that scope and the import/export lines it needs. For a user-named file or directory scope, those import/export lines must also be inside it; skip any fix that would edit outside the mutation boundary.
 

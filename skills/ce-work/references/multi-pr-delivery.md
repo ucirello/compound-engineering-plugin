@@ -29,7 +29,7 @@ Each group is built and verified with the normal implementation loop and executi
 ## Publishing in merge order
 
 - **The project allows stacked PRs:** open the built groups as one stack, bottom to top in merge order, through `ce-commit-push-pr` with explicit stack intent and one layer per group, each with its units, its marker line, and any deploy dependency.
-- **It does not** (for example squash merges with a fresh branch from the default branch per PR, or no force-push): publish a group once every group it waits on has merged, on a fresh branch from the updated default branch that carries only that group's changes. Later groups stay built until then. Before publishing, rerun the group's final validation and code review on that branch. When the merged predecessor changed in a way that breaks the group, rebuild it rather than publish it, and say so in the report.
+- **It does not** (for example squash merges with a fresh branch from the default branch per PR, or no force-push): publish a group once every group it waits on has merged. From the group's absolute JJ workspace root, duplicate only its exact inspected commits in dependency order onto the verified newly fetched default revision, e.g. `jj duplicate --onto "$verified_default" "$group_commits_revset"` with the exact group revset. Check the new ancestry, conflicts and complete default-to-group delta before creating its feature bookmark. Later groups stay built until then. Before publishing, rerun the group's final validation and code review on that line. When the merged predecessor changed in a way that breaks the group, rebuild it rather than publish it, and say so in the report.
 
 Each group's PR gets its own code review with `plan:<path>` and `plan_group:<label>`, its own final validation, and a description naming any deployment that must be live before it merges. Never merge past a deploy dependency on the user's behalf.
 
@@ -39,15 +39,15 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Where OpenCode exposes a native durable session and permits its use for delegation, give each independently ready group its own session and coordinate from this one. An ordinary subagent may build bounded work but cannot be counted on to monitor CI or merges after its turn ends. Check actual session capability and permissions first; no alternate harness dispatch.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
-
-- **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
+- **What a session receives:** the plan path, its group label, the verified base revision and bookmark, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. Check the exact starting revision from its absolute JJ root before editing. A session does not inherit this conversation, so pass every applicable limit.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.
-- **When a session cannot reach the branch:** a chain that builds on a branch the host's sessions cannot reach, such as a local branch from a cloud session, is built in the main thread.
+- **Isolation:** detect and reuse compliant existing isolation without renaming it or moving its bookmarks. For new `ce-worktree` isolation, capture local date once and use the same `YYYYMMDD-<meaningful-kebab-case-slug>` for registration and absolute destination basename under the existing local `.tmp/` parent. Normalize supplied names, check registration and path, use `-2`, `-3`, etc. for collisions, and preserve the picked name on retry/resume. Require explicit `jj workspace add --colocate` and verify with `jj git colocation status` from the new absolute root. Preserve OpenCode ownership and adoption; a session that cannot honor the required name, exact base, workspace, or permission boundary is unavailable. Follow the guarded `jj workspace remove` process in `cross-model-execution.md` only for authorized run-owned disposal, preserving read-back evidence outside and verifying both deregistration and disappearance.
 
 Without such sessions, or when the host's rules require the user to ask first, the main thread does all of the above itself.
+
+Use `jj` from each absolute workspace root to inspect group bookmarks and changes. For GitHub PR discovery use the same root with `GIT_DIR=$(jj git root)` before repository-scoped `gh`. Use the authorized monitoring handoff in `shipping-workflow.md`; optional description updates do not gate monitoring.
 
 ## Report
 

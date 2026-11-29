@@ -32,7 +32,7 @@ metric:
       primary: mean_score
       secondary:
         - ambiguous_rate
-    model: cheap               # capability tier; the harness picks the concrete model
+    model: cheap               # capability tier; resolve through OpenCode
     sample_size: 10
     batch_size: 5
     sample_seed: 42

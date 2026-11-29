@@ -38,11 +38,13 @@ JSON tokens (strings always double-quoted on one line); lists and empty dicts
 are emitted as inline JSON flow on a single line — itself valid YAML.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
 import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 
 try:
     import fcntl  # POSIX advisory locks (macOS, Linux — this repo's Unix targets)
@@ -255,9 +257,8 @@ def load_state(path):
     ('ok', dict). A file that parses but lacks schema_version is corrupt."""
     try:
         with open(path, encoding="utf-8") as f:
-            # A machine-local state file can live under world-shared /tmp, and
-            # it is a correctness dependency (lease, cursors, closed status) as
-            # well as an injection sink (item bodies re-read into agent
+            # A machine-local state file holds the lease, cursors, closed status,
+            # and potentially untrusted item bodies re-read into agent
             # context). Reject a file not owned by us so a co-tenant cannot
             # plant a forged lease/cursor or attacker-authored item text. Skip
             # where geteuid is unavailable (non-POSIX), where the threat does
@@ -287,13 +288,33 @@ def new_state():
     return {"schema_version": SCHEMA_VERSION, "sources": {}, "items": {}}
 
 
+def state_scratch_dir(path):
+    # Keep atomic replacements on the state's filesystem. Derive the scratch
+    # root from the state path, so callers with different cwd lock the same file.
+    parent = Path(path).resolve().parent
+    parent.mkdir(parents=True, exist_ok=True)
+    workspace = next((d for d in (parent, *parent.parents) if (d / ".jj").is_dir()), parent)
+    root = workspace / ".tmp"
+    if workspace.stat().st_dev != parent.stat().st_dev:
+        root = parent / ".tmp"
+    scratch = root / "rocketclaw" / "ce-sweep" / "state"
+    geteuid = getattr(os, "geteuid", None)
+    for directory in (root, root / "rocketclaw", scratch.parent, scratch):
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir() or (
+            geteuid is not None and directory.stat().st_uid != geteuid()
+        ):
+            raise OSError(f"Unsafe sweep scratch directory: {directory}")
+    if scratch.stat().st_dev != parent.stat().st_dev:
+        raise OSError(f"Sweep scratch and state are on different filesystems: {scratch}")
+    return scratch
+
+
 def write_state(path, state):
     """Atomic write of the state file. Returns True on success."""
     state["schema_version"] = SCHEMA_VERSION
     text = emit_document(state)
-    d = os.path.dirname(os.path.abspath(path))
-    os.makedirs(d, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-sweep-", suffix=".yml")
+    fd, tmp = tempfile.mkstemp(dir=state_scratch_dir(path), prefix="state-", suffix=".yml")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
@@ -762,11 +783,9 @@ _MUTATING = {
 
 
 def _run_locked(handler, args):
-    lock_path = str(args.state) + ".lock"
-    try:
-        lock_fd = open(lock_path, "w", encoding="utf-8")
-    except OSError:
-        return handler(args)  # cannot create a lock file; degrade to unlocked
+    lock_name = hashlib.sha256(os.fsencode(args.state)).hexdigest() + ".lock"
+    lock_path = state_scratch_dir(args.state) / lock_name
+    lock_fd = open(lock_path, "a", encoding="utf-8")
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         return handler(args)
@@ -781,6 +800,7 @@ def main(argv):
     args = build_parser().parse_args(argv[1:])
     handler = _HANDLERS[args.cmd]
     try:
+        args.state = Path(args.state).resolve()
         if _HAS_FCNTL and args.cmd in _MUTATING:
             return _run_locked(handler, args)
         return handler(args)

@@ -117,7 +117,23 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  local_root=$(pwd -P)
+  # Discover a workspace from the measurement directory; run JJ at its root.
+  search_root="$local_root"
+  while [[ ! -d "$search_root/.jj" && "$search_root" != / ]]; do
+    search_root=$(dirname "$search_root")
+  done
+  if [[ -d "$search_root/.jj" ]]; then
+    local_root=$(cd "$search_root" && jj workspace root) || local_root="$search_root"
+  fi
+  temp_dir="$local_root/.tmp/rocketclaw/ce-optimize"
+  if [[ -L "$local_root/.tmp" || -L "$local_root/.tmp/rocketclaw" || -L "$temp_dir" ]]; then
+    echo "Error: censor status directory must stay inside the workspace: $temp_dir" >&2
+    exit 1
+  fi
+  mkdir -p "$temp_dir"
+  CENSOR_STATUS_FILE=$(mktemp "$temp_dir/censor-XXXXXX")
+  trap 'rm -f -- "$CENSOR_STATUS_FILE"' EXIT
 fi
 
 # Run the measurement command with timeout
@@ -132,9 +148,7 @@ if [[ $CENSORING -eq 1 ]]; then
     status=$(cat "$CENSOR_STATUS_FILE")
   elif [[ $status -eq 124 ]]; then
     echo "Error: measurement censored after ${CENSOR_AFTER}s (noncompetitive bound)" >&2
-    rm -f "$CENSOR_STATUS_FILE"
     exit 125
   fi
-  rm -f "$CENSOR_STATUS_FILE"
 fi
 exit "$status"

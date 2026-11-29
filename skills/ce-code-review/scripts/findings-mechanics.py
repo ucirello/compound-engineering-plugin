@@ -77,7 +77,7 @@ def independent_reviewer(name: str, source: dict[str, Any]) -> bool:
         return False
     if cross_model_peer(name):
         return source.get("independence_verified") is True
-    return True
+    return source.get("independence_verified") is not False
 
 
 def cross_model_peer(name: str) -> bool:
@@ -125,8 +125,8 @@ def merge_group(group: list[tuple[dict[str, Any], str, tuple[str, ...]]]) -> dic
     has_first_evidence = nonempty_string(merged.get("first_evidence"))
     if confidence >= 75 and not has_first_evidence:
         confidence = 50
-    # In-process reviewers share one serving model, so their agreement is one
-    # reading repeated; only a verified cross-model peer corroborates.
+    # Ordinary reviewer agreement alone cannot promote; a verified
+    # cross-model peer and an eligible independent reader are both required.
     if len(independent) >= 2 and has_first_evidence and any(cross_model_peer(n) for n in independent):
         confidence = promote(confidence)
     merged["confidence"] = confidence

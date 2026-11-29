@@ -18,36 +18,36 @@ Read this when checking the cache before dispatching `web-researcher`, or when a
 ]
 ```
 
-Files live under `<scratch-dir>/web-research-cache.json`, where `<scratch-dir>` is `<scratch-root>/ce-ideate/<run-id>`, resolved once in `references/grounding.md` Phase 1.
+Files live under `<scratch-dir>/web-research-cache.json`, where `<scratch-dir>` is `<scratch-root>/<run-id>` and `<scratch-root>` is the local `.tmp/rocketclaw/ce-ideate/` directory resolved in `references/grounding.md` Phase 1.
 
 ## Reuse check
 
-Before dispatching `web-researcher`, resolve the scratch root (the parent of `<scratch-dir>`) in bash and list sibling run-id directories — refinement loops within a session may legitimately reuse another run's cache by topic, not run-id:
+Before dispatching `web-researcher`, resolve the scratch root (the parent of `<scratch-dir>`) and list sibling run-id directories — refinements in the same workspace or no-repo invocation directory may reuse another run's cache by topic, not run-id. Run from the absolute workspace or invocation directory captured in Phase 1:
 
 ```bash
 SCRATCH_DIR="<absolute scratch-dir resolved in Phase 1>"
 SCRATCH_ROOT="$(dirname "$SCRATCH_DIR")"
-find "$SCRATCH_ROOT" -maxdepth 2 -name 'web-research-cache.json' -type f 2>/dev/null
+find "$SCRATCH_ROOT" -mindepth 2 -maxdepth 2 -name 'web-research-cache.json' -type f
 ```
 
 `find` exits 0 with empty output when no cache files exist, so the first-run case does not abort the reuse-check step.
 
-Read each matching file. If any entry's `key` matches the current dispatch (same full mode variant — `repo`, `elsewhere-software`, or `elsewhere-non-software` — plus same case-insensitive normalized focus hint plus same `topic_surface_hash`), skip the dispatch and pass the cached `result` to the consolidated grounding summary. Mode variants must match exactly: `elsewhere-software` and `elsewhere-non-software` are distinct domains and must not cross-reuse. Note in the summary: "Reusing prior web research from this session — say 're-research' to refresh."
+Read matching files only under real, current-user-owned run-id directories. If any entry's `key` matches the current dispatch (same full mode variant — `repo`, `elsewhere-software`, or `elsewhere-non-software` — plus same case-insensitive normalized focus hint plus same `topic_surface_hash`), skip the dispatch and pass the cached `result` to the consolidated grounding summary. Mode variants must match exactly: `elsewhere-software` and `elsewhere-non-software` are distinct domains and must not cross-reuse. Note in the summary: "Reusing prior web research from local scratch — say 're-research' to refresh."
 
 On `re-research` override, delete the matching entry and dispatch fresh.
 
 ## Append after fresh dispatch
 
-After a fresh dispatch, append the new result to the current run's cache file at `<scratch-dir>/web-research-cache.json` using the absolute path from Phase 1 (create directory and file if needed). The next invocation in the session can reuse it via the `find` listing above.
+After a fresh dispatch, append the new result to the current run's cache file at `<scratch-dir>/web-research-cache.json` using the absolute path from Phase 1 (create the file if needed). A later invocation in the same local scratch root can reuse it via the `find` listing above.
 
 ## Topic surface hash
 
 `topic_surface_hash` hashes the user-supplied content the web research is grounded on. That content is:
 - **Elsewhere modes (`elsewhere-software`, `elsewhere-non-software`):** the user's topic prompt plus any Phase 0.4 intake answers (the actual subject the agent is researching). The two sub-modes are keyed separately — a reclassification between software and non-software for the same topic hash must force a fresh dispatch, since the research domain differs.
-- **Repo mode:** the focus hint plus a stable repo discriminator. This keeps the cache key meaningful when focus is empty — two bare-prompt invocations in the same repo legitimately share research, but the key still differentiates repos. Since cache files from every repo's runs now live under the shared OS-temp root, a bare basename like `app` or `frontend` would collide across unrelated repos. Resolve the discriminator with this fallback chain and hash the result (first 8 hex chars of sha256 is sufficient):
-    1. `git remote get-url origin` — stable across machines, correct for collaborators on the same remote.
-    2. `git rev-parse --show-toplevel` — absolute repo path; machine-local but always available in a git checkout.
-    3. The current working directory's absolute path — last resort when not in a git repo.
+- **Repo mode:** the focus hint plus a stable repo discriminator. This distinguishes unrelated repositories even for bare prompts and avoids stale reuse if the workspace's remote changes. Resolve the discriminator with this fallback chain and hash the result (first 8 hex chars of sha256 is sufficient):
+    1. URL from the exact `origin` entry of `jj git remote list`, run in the absolute workspace root.
+    2. The absolute workspace path resolved by `jj root` when `origin` is unavailable.
+    3. The absolute invocation directory when no workspace can be resolved.
 
 Normalize before hashing: lowercase, collapse whitespace. (The repo discriminator hash is computed from the raw command output; only the focus hint and topic text are normalized.)
 

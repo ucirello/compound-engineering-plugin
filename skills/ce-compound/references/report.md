@@ -46,6 +46,13 @@ Refresh recommendation: <none | /ce-compound refresh <scope>>
 Documentation complete
 ```
 
+For delegated Full, include the source session ID/title when known and any unavailable research or validation coverage. When a consent-only step applies, include its proposal so the parent can present it without reconstructing the workflow:
+
+- **Instruction-file edit:** give the substantive existing file path, exact proposed addition, and discoverability gap. The child does not edit it.
+- **Compound Pack destination:** report `eligible, not offered` when the prescriptive-shape and writable-pack rules in `references/assembly.md` hold and a learning was written. Include the rule text, eligible destinations, and the resolved learning path. The child leaves the learning at its default path and makes no pack or configuration edits.
+
+The interactive parent first relays the terminal report and learning path. Then it offers each reported consent-only action, using the consent rules in `references/refresh-and-discoverability.md` and `references/assembly.md`. If approved, it may apply the proposed discoverability line and/or write the validated rule separately to the selected writable pack (or scaffold the selected pack and append its configuration). Keep the default option of leaving the learning as written. Do not overwrite another rule, move or re-edit the learning, or rerun Full in the parent. If the child skipped capture, relay the reason and offer only any applicable consent-only step explicitly reported.
+
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
@@ -95,7 +102,7 @@ Refresh recommendation: none
 
 When the lesson met the standard form but the repo has no `CODING_STANDARDS.md`, add this one line and ask nothing: `This could be a coding standard if you adopt them.` Only an attended report carries it. Non-interactive reports read `Recommended form: none` for this case, so it never reaches a pull request.
 
-**The summary is the last thing this skill writes. When a caller invoked this skill, its next step follows the summary in the same session; otherwise end the turn. `ce-compound` does not present a "What's next?" menu.** The lesson is written and any cross-references the workflow found are already in it. Cross-doc maintenance (fixing references in *other* docs, consolidation) is left to a refresh, through the `Refresh recommendation` line above. It is not applied here, because that would edit tracked docs beyond this run's deliverable. If the user wants to view the file or take a follow-up action, they will ask. (Interactive mode only.)
+**The summary is the last thing inline Full writes. When a caller invoked this skill, its next step follows the summary in the same session; otherwise end the turn. `ce-compound` does not present a "What's next?" menu.** The delegated Full parent relays the child's summary before the two consent-only follow-ups above. Cross-doc maintenance (fixing references in *other* docs, consolidation) is left to a refresh, through the `Refresh recommendation` line above.
 
 **Alternate interactive output (when updating an existing doc due to high overlap):** in non-interactive mode, this case is communicated via the `Overlap: high — existing doc updated` line of the non-interactive terminal report above, not as a separate output block.
 
@@ -114,7 +121,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Phase 1 research subagents edit tracked paths | Research subagents write scratch only; the capture orchestrator, including a delegated Full child, writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

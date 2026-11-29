@@ -289,29 +289,34 @@ def _iso(dt):
     return dt.isoformat()
 
 
-def _run(cmd):
+def _run(cmd, *, repository_scoped=False):
     # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
     # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
     env = os.environ.copy()
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
+    cwd = None
+    if repository_scoped:
+        opts = dict(capture_output=True, text=True, encoding="utf-8", env=env, timeout=30)
+        try:
+            workspace = subprocess.run(["jj", "workspace", "root"], cwd=os.getcwd(), **opts)
+            if workspace.returncode != 0 or not os.path.isabs(workspace.stdout.strip()):
+                return workspace if workspace.returncode else subprocess.CompletedProcess(
+                    cmd, 1, "", "JJ workspace root was not absolute")
+            cwd = workspace.stdout.strip()
+            backend = subprocess.run(["jj", "git", "root"], cwd=cwd, **opts)
+            if backend.returncode != 0 or not backend.stdout.strip():
+                return backend if backend.returncode else subprocess.CompletedProcess(
+                    cmd, 1, "", "JJ Git backend path was empty")
+            env["GIT_DIR"] = os.path.abspath(os.path.join(cwd, backend.stdout.strip()))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return subprocess.CompletedProcess(cmd, 1, "", str(e))
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=env)
 
 
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
-    return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
-    )
-
-
-def _run_checked(cmd, label):
-    r = _run(cmd)
+def _run_checked(cmd, label, **kwargs):
+    r = _run(cmd, **kwargs)
     if r.returncode != 0:
         raise SystemExit(f"{label} failed: {r.stderr.strip()}")
     return r
@@ -345,7 +350,7 @@ def _resolve_repo_ref(repo, url):
             if not owner:
                 owner, name = parts[-4], parts[-3]
     if not owner:
-        r = _run(["gh", "repo", "view", "--json", "owner,name"])
+        r = _run(["gh", "repo", "view", "--json", "owner,name"], repository_scoped=True)
         if r.returncode == 0:
             info = json.loads(r.stdout)
             owner, name = info.get("owner", {}).get("login"), info.get("name")
@@ -479,8 +484,8 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     `baseRefOid` is retained only as historical PR metadata. Current identity comes from both the
     PR's `baseRef.target.oid` and an exact Git-ref read; a usable generated test merge must then
     name that base and the observed PR head as its two parents. Some valid private-repository OAuth
-    sessions return 404 from the REST Git-ref endpoint, so that response falls back to the Git
-    transport while preserving exact-ref matching and non-interactive failure behavior.
+    sessions return 404 from the REST Git-ref endpoint, so that response falls back to the REST
+    branch endpoint while preserving exact-ref matching and non-interactive failure behavior.
     """
     historical_oid = (merge_identity or {}).get("baseRefOid")
     head_oid = (merge_identity or {}).get("headRefOid")
@@ -517,30 +522,15 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     ])
     current_oid = (r.stdout or "").strip()
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
-        exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
+        r = _run([
+            "gh", "api", *_host_args(host),
+            f"repos/{owner}/{name}/branches/{quote(ref, safe='')}",
+        ])
         try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
+            branch = json.loads(r.stdout)
+            current_oid = branch["commit"]["sha"] if branch["name"] == ref else None
+        except (ValueError, KeyError, TypeError):
+            current_oid = None
     if r.returncode != 0 or not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
@@ -701,39 +691,17 @@ def _chain_from_entries(entries, pr, source, trunk=None, current_branch=None,
     return chain
 
 
-def _chain_from_stack_view(raw, pr, target_url):
-    entries = []
-    for index, branch in enumerate((raw or {}).get("branches") or []):
-        remote_pr = branch.get("pr") or {}
-        entries.append({
-            "position": index + 1,
-            "name": branch.get("name"),
-            "head": branch.get("head"),
-            "base": branch.get("base"),
-            "is_current": bool(branch.get("isCurrent")),
-            "is_merged": bool(branch.get("isMerged")),
-            "is_queued": bool(branch.get("isQueued")),
-            "needs_rebase": branch.get("needsRebase"),
-            "number": remote_pr.get("number"),
-            "url": remote_pr.get("url"),
-            "state": remote_pr.get("state"),
-            "isDraft": remote_pr.get("isDraft"),
-        })
-    return _chain_from_entries(entries, pr, "gh-stack", (raw or {}).get("trunk"),
-                               (raw or {}).get("currentBranch"), target_url=target_url)
-
-
-def _fetch_graphql_stack(pr, owner, name, host=None):
-    """Read-only remote membership fallback. A successful null stack is distinct from failure."""
+def _fetch_graphql_stack(pr, owner, name, host=None, target_url=None):
+    """Read remote membership without changing or relying on the working copy."""
     query = """
-query($owner:String!,$repo:String!,$pr:Int!){
+query($owner:String!,$repo:String!,$pr:Int!,$after:String){
   repository(owner:$owner,name:$repo){
     defaultBranchRef{ name }
     pullRequest(number:$pr){
     stackEntry{ position }
     stack{ id number size baseRefName
-      entries(first:100){ nodes{ position pullRequest{
-        number url state isDraft baseRefName headRefName headRefOid
+      entries(first:100,after:$after){ pageInfo{ hasNextPage endCursor } nodes{ position pullRequest{
+        number url state isDraft baseRefName headRefName headRefOid mergeQueueEntry{ id }
       } } }
     }
   } }
@@ -751,24 +719,50 @@ query($owner:String!,$repo:String!,$pr:Int!){
         repository = json.loads(r.stdout)["data"]["repository"]
         default_branch = (repository.get("defaultBranchRef") or {}).get("name")
         node = repository["pullRequest"]
-        stack = node.get("stack")
+        stack = node["stack"]
     except (KeyError, TypeError, ValueError, json.JSONDecodeError):
         return MANAGER_PROBE_ERROR, None, None
     if stack is None:
         return MANAGER_ABSENT, None, default_branch
-    entries = []
-    for raw in (stack.get("entries") or {}).get("nodes") or []:
-        remote_pr = raw.get("pullRequest") or {}
-        entries.append({
-            "position": raw.get("position"),
-            "name": remote_pr.get("headRefName"),
-            "head": remote_pr.get("headRefOid"),
-            "base_ref_name": remote_pr.get("baseRefName"),
-            "needs_rebase": None,
-            **(_pr_summary(remote_pr) or {}),
-        })
+    try:
+        connection = stack["entries"]
+        nodes = list(connection["nodes"])
+        cursors = set()
+        while connection["pageInfo"]["hasNextPage"]:
+            cursor = connection["pageInfo"]["endCursor"]
+            if not cursor or cursor in cursors or len(nodes) >= stack["size"]:
+                return MANAGER_PROBE_ERROR, None, default_branch
+            cursors.add(cursor)
+            page = _run([*args, "-f", f"after={cursor}"])
+            if page.returncode != 0:
+                return MANAGER_PROBE_ERROR, None, default_branch
+            current = json.loads(page.stdout)["data"]["repository"]["pullRequest"]["stack"]
+            if any(current[key] != stack[key] for key in ("id", "size", "baseRefName")):
+                return MANAGER_PROBE_ERROR, None, default_branch
+            connection = current["entries"]
+            nodes.extend(connection["nodes"])
+        if len(nodes) != stack["size"]:
+            return MANAGER_PROBE_ERROR, None, default_branch
+        entries = []
+        for raw in sorted(nodes, key=lambda node: node["position"]):
+            remote_pr = raw["pullRequest"]
+            entries.append({
+                "position": raw["position"],
+                "name": remote_pr["headRefName"],
+                "head": remote_pr["headRefOid"],
+                "base_ref_name": remote_pr["baseRefName"],
+                "is_merged": remote_pr["state"] == "MERGED",
+                "is_queued": bool(remote_pr["mergeQueueEntry"]),
+                "needs_rebase": None,
+                **(_pr_summary(remote_pr) or {}),
+            })
+        if [e["position"] for e in entries] != list(range(1, len(entries) + 1)):
+            return MANAGER_PROBE_ERROR, None, default_branch
+    except (KeyError, TypeError, ValueError):
+        return MANAGER_PROBE_ERROR, None, default_branch
     chain = _chain_from_entries(entries, pr, "graphql", stack.get("baseRefName"),
-                                manager_id=stack.get("id"), manager_number=stack.get("number"))
+                                manager_id=stack.get("id"), manager_number=stack.get("number"),
+                                target_url=target_url)
     return ((MANAGER_CONFIRMED, chain, default_branch) if chain
             else (MANAGER_PROBE_ERROR, None, default_branch))
 
@@ -811,21 +805,8 @@ def _manual_relationships(pr, repo, base_ref_name, head_ref_name, owner, name,
 
 def fetch_pr_chain(pr, repo, url, base_ref_name, head_ref_name, owner, name, host=None,
                    cross_repository=False):
-    """Classify manager membership and ordinary dependency relationships without mutation.
-
-    The local manager is the fast/rich path, but its output is accepted only when it contains the
-    requested PR. `gh stack view` has no target argument and may describe a different current stack.
-    """
-    local = _run(["gh", "stack", "view", "--json"])
-    if local.returncode == 0:
-        try:
-            chain = _chain_from_stack_view(json.loads(local.stdout), pr, url)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            chain = None
-        if chain:
-            return chain
-
-    manager_status, chain, default_branch = _fetch_graphql_stack(pr, owner, name, host)
+    """Classify remote manager membership and ordinary dependencies without mutation."""
+    manager_status, chain, default_branch = _fetch_graphql_stack(pr, owner, name, host, url)
     if manager_status == MANAGER_CONFIRMED:
         chain["default_branch"] = default_branch
         return chain
@@ -850,7 +831,7 @@ def fetch(pr, repo, light=False):
     view = _run_checked(["gh", "pr", "view", str(pr), *repo_args, "--json",
                          "state,mergeable,mergeStateStatus,reviewDecision,headRefOid,baseRefName,headRefName,isCrossRepository,url,number,isDraft,"
                          "statusCheckRollup,author,comments,reviews"],
-                        "gh pr view")
+                        "gh pr view", repository_scoped=not repo)
     v = json.loads(view.stdout)
 
     owner, name, host = _resolve_repo_ref(repo, v.get("url"))
@@ -1394,7 +1375,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted under the workspace's .tmp across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):
@@ -3537,8 +3518,8 @@ WATCH_BOOTSTRAP_HINT = """\
 watch cannot start a babysit run: it only arms the change detector for an
 invocation that was already bootstrapped by a snapshot --start-invocation run
 (the ce-babysit-pr Step 2 bootstrap).
-To recover, invoke the ce-babysit-pr skill through your harness's callable
-skill mechanism with this PR: its instructions own the bootstrap, arming,
+To recover, load ce-babysit-pr with OpenCode's skill tool and pass this PR:
+its instructions own the bootstrap, arming,
 marks, and stop protocol. Do not drive pr-snapshot directly outside that skill.
 Never mint the bootstrap values yourself; they come from the skill's
 bootstrap snapshot."""

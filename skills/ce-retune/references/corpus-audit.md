@@ -8,7 +8,7 @@ The audit is not evidence. It ranks candidates; only the harness says whether a 
 
 **The two waves must run as separate dispatched agents.** A defender's ruling is only worth recording when it can genuinely disagree with the proposal that reached it, which one context holding both roles cannot do. If the host exposes no way to run them as independent agents, report that as a blocker and stop the audit. Do not run the waves inline and hand the result to Phase 4. The same context arguing both sides still emits confident `cut` rulings, and Phase 4 deletes on them. That is the demolition this reference warns about below, arriving through the dispatch layer instead of a weak model tier.
 
-Two waves, one agent per unit each way.
+Use native OpenCode subagents for both waves, one agent per unit each way. Apply the capability and failure rules in `references/workflow-shapes.md`.
 
 **Wave 1, the proposers.** One agent per corpus unit. Give it the unit's **full directory**, not just its entry file. Conditionally-loaded reference files are usually the bulk of a unit, and the entry file alone hides them. Instruct it to return the finding schema below and nothing else: no summary prose, no recommendations about other units.
 
@@ -16,9 +16,16 @@ Two waves, one agent per unit each way.
 
 1. The project's own documented learnings and solution docs.
 2. The test suite. Grep a distinctive substring of the target text.
-3. Version history. Run `git log -S '<substring>'` for the commit that introduced the line, then read that commit message and the PR it belongs to.
+3. Version history. Resolve the verified source commit of the corpus and search its ancestors with `jj log`, from the absolute history workspace root. For example, with `history_head` set to that full commit ID:
 
-Source 3 is unavailable in a corpus checkout with no history, which is the normal shape of an installed or vendored copy. A defender working without history must say so in `sources_searched` and cannot return `cut` on the strength of the other two alone. That combination is "no provenance found in two of three sources", which is a verification task, not a cut. Point defenders at a checkout that has history, or record the whole audit's provenance basis as partial.
+   ```sh
+   (cd "$workspace_root" && jj log --no-graph -r "::$history_head" \
+     -T 'commit_id ++ " " ++ parents.map(|p| p.commit_id()).join(" ") ++ "\n"')
+   ```
+
+   For each revision and parent, use `jj diff --from "$parent" --to "$revision" --summary` to identify affected paths and follow reported renames, and compare literal occurrence counts in the old and new contents with `jj file show -r` and local processing. Count per changed file pair, using zero only for a confirmed absent side. The introduction is a count increase that added the target text; distinguish a move or reintroduction from the first introduction. A patch-line match alone cannot establish a count change. Keep enough history scope to follow earlier paths; record failed reads or ambiguous provenance rather than treating them as zero matches. Read the introducing commit's full description with `jj log --no-graph -r "$revision" -T 'description ++ "\n"'` from that same root. If it has an associated PR, locate and read it; for repository-scoped `gh` calls use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`.
+
+Source 3 is unavailable in a corpus checkout with no history, which is the normal shape of an installed or vendored copy. A defender working without a complete history search must say so in `sources_searched` and cannot return `cut` on the strength of the other two alone. That combination is incomplete provenance, which is a verification task, not a cut. Point defenders at a checkout with the relevant history, or record the whole audit's provenance basis as partial.
 
 **Pipeline the waves.** Start a unit's defense as soon as its proposal set returns. Do not wait for wave 1 to finish; the two waves share no state across units. It is 2N dispatches on N units, so plan the wave count against the host's concurrency cap (`references/workflow-shapes.md`).
 
@@ -125,4 +132,4 @@ Expect roughly half of `reduce` items to be pinned by a test asserting exact str
 - **A cut with no provenance found after a real search is a confident cut. A cut the defender saves with a citation is off the list.** Do not relitigate a defended keep.
 - **Absence of evidence is weaker than the project's own standard for a change.** Where the guidance requires a reproduced failure or an exact failing path, a search that found nothing is a verification task, not a change. Say which of your cuts rest on that weaker basis.
 
-Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and git history. Expect the audit to contradict the premise you started with. That is its value.
+Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and JJ history. Expect the audit to contradict the premise you started with. That is its value.

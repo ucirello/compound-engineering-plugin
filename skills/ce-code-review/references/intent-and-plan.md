@@ -29,14 +29,16 @@ that no claimed U-ID is missing from the plan.
 
 Understand what the change is trying to accomplish. The source of intent depends on which Stage 1 path was taken:
 
-**PR/URL mode:** Use the PR title, body, and linked issues from `gh pr view` metadata. Supplement with commit messages from the PR if the body is sparse.
+**PR/URL mode:** Use the PR title, body, and linked issues from Stage 1's scoped `gh pr view` metadata. If sparse, supplement with full commit descriptions from the verified PR range or GitHub's PR commit list fetched with the same scoped `gh` preamble; never substitute the current workspace history.
 
-**Branch mode:** Run `git log --oneline ${BASE}..<branch-ref>` using the resolved merge-base and resolved branch ref from Stage 1. Use `<branch-ref>` (the resolved `origin/<branch>` or fetched ref), not the raw `<branch>` argument — a remote-only branch has no matching local ref, so the raw name would fail or read a stale same-named local branch.
+**Named bookmark or revision-range mode:** Read full descriptions using the captured base and reviewed head from Stage 1. A raw bookmark name could resolve to a stale same-named local bookmark. In revision-range mode, infer intent only from the supplied context and exact range, never the current bookmark.
 
-**Standalone (current branch):** Run:
+**Standalone/current workspace, including `base:` without `head:`:** Use the verified current bookmark (when one exists) for intent, and anchor history to the captured scoped head. For named bookmarks, revision ranges, and local scope use this command; `BASE` and `HEAD` are the immutable captured commit IDs:
 
 ```
-echo "BRANCH:" && git rev-parse --abbrev-ref HEAD && echo "COMMITS:" && git log --oneline ${BASE}..HEAD
+(cd "$workspace_root" && jj --ignore-working-copy log --no-graph \
+  -r "commit_id($BASE)..commit_id($HEAD)" \
+  -T 'commit_id.short() ++ "\n" ++ description ++ "\n"')
 ```
 
 Combined with conversation context (plan section summary, PR description), write a 2-3 line intent summary:
@@ -53,6 +55,8 @@ Pass this to every reviewer in their spawn prompt. Intent shapes *how hard each 
 ### Stage 2b: Plan discovery (requirements verification)
 
 Locate the plan document so Stage 6 can verify requirements completeness. Check these sources in priority order — stop at the first hit:
+
+In `revision-range`, skip branch and PR plan discovery. If the caller supplies an in-repository `plan:`, read it at the reviewed head; never substitute its ambient working-copy version.
 
 1. **`plan:` argument.** If the caller passed a plan path, use it directly. Read the file to confirm it exists.
 2. **PR body.** If PR metadata was fetched in Stage 1, scan the body for paths matching `<root>/plans/*.{md,html}` (unified plans may be markdown or HTML). If exactly one match is found and the file exists, use it as `plan_source: explicit`. If multiple plan paths appear, treat as ambiguous — demote to `plan_source: inferred` for the most recent match that exists on disk, or skip if none exist or none clearly relate to the PR title/intent. Always verify the selected file exists before using it — stale or copied plan links in PR descriptions are common.
@@ -72,4 +76,4 @@ When the discovered plan's Key Technical Decisions carry `session-settled:` anno
 
 Use the project's active instructions already in context plus the current diff and source. Give each reviewer only the context relevant to its review focus; the `project-standards` reviewer reads the actual standards sources. If a reviewer cannot scope the affected area from the diff and supplied context, allow one targeted probe.
 
-In `pr-remote` / `branch-remote`, current source and any targeted probe must use `git show` against the supplied reviewed head ref, or the supplied diff hunks when no head ref is available; never inspect workspace paths.
+In `revision-range`, `pr-remote`, or `branch-remote`, current source and any targeted probe must use `jj --ignore-working-copy file show` against the supplied reviewed head, or the supplied hunks when no head is available; never inspect workspace paths.

@@ -1,6 +1,6 @@
 # Reading ce-debug's structured return (LFG defect route)
 
-On the defect route, `ce-debug mode:return-to-caller` is the work source and the implementation at once: it reproduces, root-causes, fixes with test-first discipline, verifies, and commits on a feature branch without pushing. This file defines how to read its return, which returns advance, what each later step substitutes for the plan path it would otherwise receive, and the one case that stops.
+On the defect route, `ce-debug mode:return-to-caller` is the work source and the implementation at once: it reproduces, root-causes, fixes with test-first discipline, verifies, and records the fix in a JJ commit without pushing. This file defines how to read its return, which returns advance, what each later step substitutes for the plan path it would otherwise receive, and the one case that stops.
 
 ## What advances
 
@@ -8,7 +8,7 @@ Only `status: fixed` advances to step 3. A `fixed` return may still carry `needs
 
 ## What `status: fixed` must carry
 
-Require `status`, `root_cause`, `changed_files`, `head_sha`, `branch`, `pre_fix_scope`, `verification_evidence`, `residuals`, `issue_of_record`, `behavior_change`, and `standalone_shipping_skipped: true`. Empty arrays are valid for `residuals`; `issue_of_record` is `null` when the input carried no ticket. This gate does not require `prevention_signal`: a missing or `null` value changes nothing. A non-null value is a proposal for the user, so no step in this run implements it.
+Require `status`, `root_cause`, `changed_files`, `head_sha`, `branch`, `pre_fix_scope`, `verification_evidence`, `residuals`, `issue_of_record`, `behavior_change`, and `standalone_shipping_skipped: true`. Verify `head_sha` in the workspace that owns the fix and resolve `branch` to the exact JJ bookmark before publishing. Empty arrays are valid for `residuals`; `issue_of_record` is `null` when the input carried no ticket. This gate does not require `prevention_signal`: a missing or `null` value changes nothing. A non-null value is a proposal for the user, so no step in this run implements it.
 
 `verification_evidence` follows the same shape `ce-work` returns: when `behavior_change: true` it must name the regression test used, existing tests inspected, tests added/changed or used unchanged, the red failure or characterization observed before the fix, the verification run, and any deliberate test exception. Do NOT decide the test strategy inside LFG; the evidence is `ce-debug`'s contract. A `fixed` return with `behavior_change: true` and evidence missing or too vague to tell how the fix was proven stops the run as blocked, reporting the missing fields. There is no recovery invocation on this route: `ce-debug` has no reconciliation path, and a second run would reinvestigate.
 

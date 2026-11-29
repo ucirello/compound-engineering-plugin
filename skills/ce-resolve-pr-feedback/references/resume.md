@@ -4,7 +4,7 @@ Complete only the conversation actions preserved in the handoff, then return the
 
 ## Validate the original record and prove publication
 
-Pass the supplied path directly to the bundled helper. It reads and validates the original JSON bytes; do not reconstruct a received record from chat or normalize it into another file first. Set the skill directory in each shell call because shell state does not persist:
+Pass the supplied path directly to the bundled helper. It reads and validates the original JSON bytes; do not reconstruct a received record from chat or normalize it into another file first. Set the skill directory in each shell call because shell state does not persist. Use the absolute target workspace root for shell calls when a workspace is available, or the caller's local working directory for explicitly scoped resume:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the ce-resolve-pr-feedback SKILL.md>";
@@ -30,11 +30,11 @@ Reconcile replies and resolutions independently before choosing the missing acti
 
 ## Finish the eligible saved actions
 
-For each still-valid saved action, enter Full Mode step 7 at its first unsatisfied condition using the record's verdict, exact `reply_body`, saved PR identity and current authoritative thread ID. Write the decoded saved body to a private file with a tool, then transfer that file through step 7's owning transport without paraphrasing or escape conversion. If GitHub already has the verified reply, complete only the missing resolution. If both completion conditions already hold, record them without a write. A `needs-human` acknowledgment is complete when its reply is visibly submitted; its thread stays open and its typed residual is preserved. Non-thread actions have no resolve operation.
+For each still-valid saved action, enter Full Mode step 7 at its first unsatisfied condition using the record's verdict, exact `reply_body`, saved PR identity and current authoritative thread ID. Write the decoded saved body to a private file under local `.tmp/` with a tool, then transfer that file through step 7's owning transport without paraphrasing or escape conversion. If GitHub already has the verified reply, complete only the missing resolution. If both completion conditions already hold, record them without a write. A `needs-human` acknowledgment is complete when its reply is visibly submitted; its thread stays open and its typed residual is preserved. Non-thread actions have no resolve operation.
 
 Apply only the saved checklist ticks against the freshly fetched PR body. An already checked saved bullet is complete. Change only the saved unchecked bullet's `[ ]` to `[x]`, preserving the rest of the current body. When the saved bullet cannot be identified unambiguously, retain that tick as pending instead of rewriting the author's checklist.
 
-After verified progress, checkpoint a separate updated JSON file with `checkpoint --input '<updated JSON file>' --path '<handoff path>'` through the same helper and directory anchor above. Preserve all prepared content; update only observed progress, status and the existing typed residuals. Checkpoint successful earlier actions before returning on a later failure. If checkpointing fails, report the observed remote successes and use `incomplete-handoff`; do not describe stale progress as safely saved.
+After verified progress, checkpoint a separate updated JSON file under local `.tmp/` with `checkpoint --input '<updated JSON file>' --path '<handoff path>'` through the same helper and directory anchor above. Preserve all prepared content; update only observed progress, status and the existing typed residuals. Checkpoint successful earlier actions before returning on a later failure. If checkpointing fails, report the observed remote successes and use `incomplete-handoff`; do not describe stale progress as safely saved.
 
 Re-fetch to verify the saved actions after the remote tail. `completed` means every eligible saved reply, resolution and tick is verified; human threads intentionally left open do not prevent it. Unrelated new feedback is returned for a separate pass, never processed in this run. Related new feedback that invalidates a saved action leaves that action pending even when the saved root body is unchanged.
 

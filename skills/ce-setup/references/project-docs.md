@@ -1,6 +1,6 @@
 # Project review docs (Step 10)
 
-This step needs a writable git checkout of the repository; without one, say so and write nothing.
+This step needs a writable JJ workspace; without one, say so and write nothing. Use its absolute root as the shell working directory for workspace operations.
 
 **Outcome:** the repository has a `CODING_STANDARDS.md` and `REVIEW.md` drawn from its own history and current with it. Its root agent-instructions file points to them, and so does the file each AI code reviewer it uses reads. Teams rarely write these files from a blank page, so setup offers a draft for the user to correct rather than asking them to author one. Nothing is written until the user approves the drafts.
 
@@ -30,14 +30,14 @@ The user should be able to judge, from the offer alone, what they would get and 
 
 Skip the offer, and say why in the summary, when the repository has nothing to draft from: no reachable pull request history, fix commits, solution records, or rules already written in its instructions or an AI reviewer's file. Never offer a template in place of evidence.
 
-`STRATEGY.md` is owned by `ce-strategy`, and drafting it takes an interview, not history. When the repository has none, add one line to the summary suggesting it. When this host is Codex, or documents dollar-prefixed skill invocation, render the invocation as `$ce-strategy`; on oh-my-pi (`omp`), render it as `/skill:ce-strategy`; otherwise render it as `/ce-strategy`. Render only the invocation as inline code, in one form.
+`STRATEGY.md` is owned by `ce-strategy`, and drafting it takes an interview, not history. When the repository has none, add one line to the summary suggesting `/ce-strategy`.
 
 ## Drafting
 
 Gather evidence before writing a rule:
 
-- recent merged pull requests, with their review comments and the author's replies, read through whatever interface the code host exposes (a connector, an API, or a CLI), favoring those with review discussion;
-- commits that fix an earlier change, and changes that remove a pattern across the codebase, which show a convention the team enforces;
+- recent merged pull requests, with their review comments and the author's replies, read through whatever interface the code host exposes (a connector, an API, or a CLI), favoring those with review discussion; for repository-scoped GitHub CLI calls use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`;
+- commits that fix an earlier change, and changes that remove a pattern across the codebase, which show a convention the team enforces; inspect subjects and bodies with `jj log` from the verified history head and use `jj show` or exact-endpoint `jj diff --from <base> --to <head>` for the changes;
 - solution records in the knowledge store, which a rule links when they own its detail;
 - rules already stated in the agent-instructions files or an AI reviewer's file;
 - the lint, type, and CI configuration, which settles what a check already enforces.
@@ -62,7 +62,7 @@ When evidence concentrates in a subtree that has its own instructions file, draf
 
 When a review doc already exists, the goal is to bring it up to date with what the team has learned since it was last written. Teams change how they work, so newer pull requests and review feedback can do more than add a rule. They can show that the team now applies a written rule differently, or that a rule no longer earns its place. Signs of that include findings under the rule that the team keeps declining, a check that now enforces it, or the code it guarded being gone. Finding only new rules misses half the job.
 
-Focus on evidence the file has not yet accounted for. Usually that is what came after its rules last changed, which its git history shows. When the file was written without that history, or is newer than most of it, weigh the whole history. Check every existing rule against that evidence as well as looking for missing rules. Edit the file in place, in its own style. Propose each change or retirement with the evidence behind it, and remove nothing without naming it in the preview. When none of that evidence changes the file, say so and leave it alone.
+Focus on evidence the file has not yet accounted for. Usually that is what came after its rules last changed, which `jj log -r '::<verified-history-head>' -- <review-doc-path>` shows from the absolute workspace root. When the file was written without that history, or is newer than most of it, weigh the whole history. Check every existing rule against that evidence as well as looking for missing rules. Edit the file in place, in its own style. Propose each change or retirement with the evidence behind it, and remove nothing without naming it in the preview. When none of that evidence changes the file, say so and leave it alone.
 
 ## Preview and write
 

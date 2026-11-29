@@ -1,6 +1,35 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries the route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before determining test scope (workflow step 2). It carries the scope and route-mapping commands, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+
+## Determine test scope
+
+Set `workspace_root` to the absolute path returned by `jj workspace root`. Run these commands from that root so changed paths are relative to the workspace.
+
+- **PR number:** Use GitHub's changed-file list for the requested PR:
+
+  ```bash
+  (cd "$workspace_root" && GIT_DIR=$(jj git root) &&
+    export GIT_DIR && gh pr view "$pr_number" --json files -q '.files[].path')
+  ```
+
+- **`current` or no scope:** Resolve `@` to its commit ID so the diff includes the current JJ change.
+- **Named branch:** Resolve the exact local JJ bookmark supplied by the user and use its commit ID as the target. For example, for `feature/ui`:
+
+  ```bash
+  (cd "$workspace_root" && jj log --no-graph -r 'bookmarks(exact:"feature/ui")' -T 'commit_id ++ "\n"')
+  ```
+
+For a local scope, resolve the exact local `main` bookmark with the same `jj log` pattern, then resolve the target and `main`'s common fork point. The base bookmark, target, and fork point must each resolve to exactly one revision. If scope resolution fails, report the blocker rather than substituting a different revision or assuming there are no affected routes. See the [JJ revset reference](https://docs.jj-vcs.dev/latest/revsets/).
+
+```bash
+# main_id and target_id are the verified commit IDs.
+(cd "$workspace_root" &&
+  jj log --no-graph -r "fork_point($main_id | $target_id)" -T 'commit_id ++ "\n"')
+
+# base is the single verified fork-point commit ID.
+(cd "$workspace_root" && jj diff --from "$base" --to "$target_id" --name-only)
+```
 
 ## Map changed files to routes
 
@@ -61,7 +90,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots under the workspace's `.tmp/rocketclaw/browser-test/` when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 
@@ -117,7 +146,7 @@ Recommend a regression test for each live finding about behavior this change add
 ```markdown
 ## Browser Test Results
 
-**Test Scope:** PR #[number] / [branch name]
+**Test Scope:** PR #[number] / [bookmark name or current JJ change]
 **Server:** http://localhost:<port>
 
 ### Existing Coverage

@@ -55,7 +55,7 @@ The lead agent decides which findings to act on, groups the work, reviews the di
 
 ### Where each fix runs
 
-Dispatch file-grouped subagent batches when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. Apply every other fix in this context: one whose code is already in your context from this session's work, or a small region you can read without materially growing this context. The lead agent stays active through tests, commits, and the handoff, so loading many cited files here is the cost delegation avoids.
+Dispatch file-grouped batches with native OpenCode subagents when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. This is an explicit skill request where the host allows it; follow `execution-strategy.md` and `worker-model.md` for permission, model selection, depth, and actual failures. If dispatch is unavailable, apply permitted fixes inline under the same scope and evidence contract. Apply other fixes in this context when the relevant code is already available or a small region you can read.
 
 **Batching (primary rule: group by file):**
 
@@ -71,7 +71,7 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Do not re-run `ce-code-review`
 - Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** the orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), and integrates and commits only the accepted paths. Follow `implementation-loop.md`'s scoped JJ workflow and full Go/history composition rules; the runtime-composed message must identify the applied finding numbers. Repeat until all batches complete.
 
 ### Summary (required)
 

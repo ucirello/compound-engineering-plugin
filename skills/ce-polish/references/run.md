@@ -1,16 +1,25 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Discover the current absolute root with `jj workspace root`; run subsequent JJ commands from the absolute root of the workspace they target. If the user named a PR, verify its head repository, branch, and commit before resolving the matching JJ bookmark or revision. For example, with `pr` set to the supplied number:
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+```bash
+(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR &&
+  gh pr view "$pr" --json headRepository,headRepositoryOwner,headRefName,headRefOid)
+```
+
+If the exact PR head is missing locally, fetch only the verified head branch from a configured remote that matches the head repository: `(cd "$workspace_root" && jj git fetch --config git.abandon-unreachable-commits=false --remote "exact:$head_remote" --branch "exact:$head_branch")`. Verify the fetched commit matches the PR's head ID. If the remote or head cannot be verified, report the blocker without guessing a ref.
+
+For a named PR or feature bookmark, use `jj workspace list` and `jj log` to check for a registered workspace already holding that feature before changing the working copy. A working-copy revision `@` can be empty above its bookmarked parent `@-`; checking only bookmarks at `@` does not establish ownership. Resolve the selected workspace's absolute path with `jj workspace root --name "<verified-name>"` and enter it through `opencode.session.move` when available. If ownership is ambiguous or the session cannot move to the existing workspace, report the blocker and stop.
+
+Only if no other workspace holds the target may you switch the current workspace with `jj new "<verified-feature-commit>"`. Before switching, verify the current workspace is clean and conflict-free and the switch will preserve ignored and untracked content. If it is already on the requested feature, keep its current work. With no argument, stay in the current workspace. Verify the working revision belongs to a named feature line and is not on the repository's default branch. Report and stop if you cannot establish that safely; do not create a new workspace or move uncommitted user changes. Carry the verified absolute `workspace_root` forward. See the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Set each shell call's working directory to the verified absolute workspace root. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +57,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle. Before launching, ensure `$workspace_root/.tmp` is ignored, writable, owned by the current user, and a real directory rather than a symlink; create it with mode 0700 if absent. Capture the process output and startup errors in a private directory created with `mktemp -d "$workspace_root/.tmp/ce-polish-XXXXXX"`. If local scratch is unavailable, report the blocker before launching.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

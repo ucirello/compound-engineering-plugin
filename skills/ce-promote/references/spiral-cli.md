@@ -24,9 +24,9 @@ When Spiral is unauthed or absent, offer setup once. First check the opt-out so 
 ### Check the opt-out
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary RocketClaw YAML keys from the two repo files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Read** `<repo-root>/.rocketclaw/config.local.yaml`, then `<repo-root>/.rocketclaw/config.yaml` (`<repo-root>` is the absolute target `jj workspace root`). Missing files are skipped. Ignore rules do not change resolution.
 - **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
 - **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
 <!-- ce-config-layers:end -->
@@ -64,14 +64,15 @@ There is deliberately no separate "don't ask again" option: **dismissing is itse
 
 ### Record the opt-out (best-effort)
 
-Resolve the repo root, then add `ce_promote_spiral_optout: true` as a top-level key to `<root>/.compound-engineering/config.local.yaml`, using the native file-write/edit tool:
+Resolve the absolute workspace root, then add `ce_promote_spiral_optout: true` as a top-level key to `<root>/.rocketclaw/config.local.yaml`, using the native file-write/edit tool. Keep it machine-local before creating or modifying it:
 
-- **File already exists:** ensure an **uncommented** `ce_promote_spiral_optout: true` line is present — add one (or uncomment the example) unless an uncommented one already exists. A commented `# ce_promote_spiral_optout: true` (from `ce-setup`'s template) does **not** count as present; leaving only the comment would let the comment-ignoring read path re-prompt next run.
-- **File absent:** create it (and its `.compound-engineering/` directory) with the key, AND make sure the machine-local config won't be committed. Check whether the root-relative path `<root>/.compound-engineering/config.local.yaml` is already ignored (`git check-ignore -q <path>`); if it isn't, append `.compound-engineering/*.local.yaml` to git's **local exclude file** — resolve that file's path with `git rev-parse --git-path info/exclude` (this is correct in worktrees too, where `.git` is a *file* and `info/exclude` lives in the common git dir; do **not** hardcode `<root>/.git/info/exclude`). Use the local exclude, **not** `.gitignore`: it keeps the rule local and avoids dirtying a tracked file on what was a drafts-only action. `ce-setup` is the canonical place that adds the shared `.gitignore` entry for teammates. Without any ignore, a user who runs `/ce-promote` before `/ce-setup` could accidentally commit machine-local opt-out state.
+1. From the root, check whether JJ already tracks the file with `(cd "$workspace_root" && jj --ignore-working-copy file list 'file:.rocketclaw/config.local.yaml')`. If tracked, leave it untouched; an ignore rule does not untrack it.
+2. Check the effective ignore rules for `.rocketclaw/config.local.yaml`, including the applicable `.gitignore` files and any negations. Resolve the backend's local exclude file as `info/exclude` under the directory returned by `(cd "$workspace_root" && jj git root)`; this also locates the shared backend in a linked workspace. If the path isn't already ignored, append `/.rocketclaw/*.local.yaml` there while preserving existing rules, then verify that no higher-precedence rule re-includes the path. Do not edit the tracked `.gitignore` as part of this drafts-only action; `ce-setup` owns adding a shared ignore entry. If you cannot establish an effective ignore, leave the opt-out unsaved.
+3. Create the ignored file (and its `.rocketclaw/` directory if needed), or edit the existing file in place. Set the active top-level key to `true` without duplicating it or disturbing unrelated settings. A commented `# ce_promote_spiral_optout: true` does not count.
 
 If the root can't be resolved or any write fails, proceed to Path B anyway; the opt-out is a convenience, never a blocker.
 
-After recording, confirm it in one line so the write isn't silent and the user knows how to undo it — e.g. "Got it — I won't bring up Spiral here again (saved to `.compound-engineering/config.local.yaml`, kept out of git). Want it back later? Just ask, or remove the `ce_promote_spiral_optout` key." Keep it to a single line; don't belabor it.
+After a successful write, confirm it in one line so the user knows how to undo it — e.g. "Got it — I won't bring up Spiral here again (saved to the ignored `.rocketclaw/config.local.yaml`). To bring it back, just ask or remove the `ce_promote_spiral_optout` key." If the opt-out could not be saved, say so briefly and continue drafting.
 
 ## Generate
 

@@ -4,7 +4,7 @@ This reference owns evidence collection after the app launches.
 
 ## Exercise the requested surfaces
 
-Derive the key screens and flows from the user's request and the changed iOS surface. For each one:
+Derive the key screens and flows from the user's request and the changed iOS surface. Save screenshots, captured logs, and fallback or failure evidence in the run's local `.tmp/` evidence directory from `setup-and-build.md`. Direct output there when the tool accepts a destination; if the adapter returns an artifact path, copy the needed evidence there before reporting it. For each surface:
 
 - Navigate through the running app and record what was exercised.
 - Capture a descriptively named screenshot of the resulting state.

@@ -2,6 +2,8 @@ You are the GitHub Issues source connector for a feedback sweep. You map issues 
 
 You are seeded at dispatch with: the repository (`owner/repo`), the cursor timestamp (an `updatedAt` ISO instant) to fetch after, the sweep's `source` config-entry id, and the configured acknowledgment and close-out label names. When the config does not override them, the defaults are `feedback:ack` and `feedback:resolved`.
 
+For repository-scoped `gh` calls, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh ...)` with the supplied absolute workspace root. Target the configured source explicitly even when it differs from the checkout.
+
 Every issue you report maps to this item schema, which is the orchestrator's vocabulary:
 
 | Field | GitHub Issues mapping |

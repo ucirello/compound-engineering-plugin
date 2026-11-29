@@ -67,6 +67,8 @@ When tactical scope is active, **apply all of tactical's dials** as `references/
 
 - **Depth is the fleet decision here.** Unlike software mode, only Full depth dispatches frames as parallel sub-agents; Quick and Standard run all six inline in the facilitator. Resolve depth *first*, then let the count follow — never announce a fleet the selected depth will not dispatch. Tactical scope is a reason to prefer Quick or Standard, and when you do, the Phase 0.6 cost notice names the grounding and verifier agents only.
 - **The per-agent dials bind to whatever this mode actually dispatches.** At Full depth each ideation sub-agent gets the reduced idea target *and* the reduced verification-read budget from the dial set, and you keep one frame per agent — never pack frames to economize, since the read budget is per agent and packing thins each idea's basis check. At Quick or Standard there are **zero ideation sub-agents**, so the per-agent dials have nothing to bind to; the reduced idea target still governs what the facilitator generates inline.
+
+At Full depth, use OpenCode's native dispatch and recovery rules in `references/grounding.md`. Keep any valid returns, disclose missing frames or tiers, and report a blocker if no assignment can run. Quick and Standard are intentional inline modes, not a way around restrictions on Full dispatch.
 - **The same budget pairing applies here.** The reduced read budget is justified only by the reduced idea target, so a volume override that raises generation returns the ordinary budget — never raised volume against the lowered cap. Budgets are ceilings, not guarantees of uniform scrutiny: where per-idea depth falls at a raised target, say so in the artifact.
 
 Frame coverage is a floor here as in software mode — fewer agents, or none, never fewer lenses. `go deep` suppresses tactical scope entirely, per Phase 0.5.
@@ -106,7 +108,7 @@ Apply adversarial critique. For each candidate, write a one-line reason if rejec
 
 Wrap up with the same flow as `references/post-ideation-workflow.md` Phases 4–5 — the mechanics are identical in this mode:
 
-- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, confidence, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Location: `<root>/ideation/` when it already exists, otherwise the run's CE temp area (`<scratch-root>/ce-ideate/<run-id>/`) — never the user's CWD. `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
+- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, confidence, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Use `<root>/ideation/` when it already exists, otherwise local scratch (`<scratch-root>/<run-id>/`). `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
 - **Present a concise summary** (Phase 4.2) — the ranked list (title · axis · confidence · complexity), counts, the path, and any zero-survivor axis. Do not reprint the full detail in the session; the rich file is what the user engages with. For HTML, best-effort open it in the browser (Phase 4.3).
 
 Then offer the Phase 5 next-steps menu through the host's blocking question tool, with the fallback SKILL.md Boundary 4 states. Up to four options:

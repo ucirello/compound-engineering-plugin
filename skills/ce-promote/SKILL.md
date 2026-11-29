@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+Resolve the absolute target workspace root with `jj workspace root` and run repository commands from that root. Skip repository sources whose targets cannot be verified.
+
+- **Merged/active PR** — when `jj git root` resolves a backend, use a known PR URL, number, or verified head bookmark as `pr_selector`: `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr_selector" --json title,body,url,baseRefName,headRefOid,mergeCommit)`. The title and body usually state the user-facing value. A JJ working copy can have an empty `@` above the relevant change; check `@-` for the PR head bookmark before concluding there is no PR.
+- **The diff** — resolve the shipped change or verified PR head and the actual target branch revision (the PR's target branch when known) to single commit IDs, `head` and `base`. Find their unique common fork point with `(cd "$workspace_root" && jj log --no-graph -r "fork_point($base | $head)" -T 'commit_id ++ "\n"')`. With that commit as `fork`, run `(cd "$workspace_root" && jj diff --from "$fork" --to "$head" --stat)`. Skim notable changes across the same endpoints so the claim is grounded in what actually changed. If the range is ambiguous or unavailable, use the other sources.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `(cd "$workspace_root" && jj log --no-graph -r "::$history_head ~ root()" --limit 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')` for the arc of the change, anchored at the verified relevant head commit.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

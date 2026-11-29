@@ -28,3 +28,5 @@ Hunt for whichever of these the case needs:
 Write an evidence dossier to `{scratch-dir}/project-grounding.md`: at most 120 lines of verbatim quotes and short snippets, each with a `file:line` (or doc) pointer, grouped under Incumbent / Compatibility / Migration cost / Convention fit / Incumbent pain. If the project has little footprint on this topic, write less rather than padding — a thin footprint is itself a finding the caller needs.
 
 Return **only** a gist: 3-5 lines summarizing what the dossier holds (does the project floor look passable — either a named incumbent + a concrete touchpoint, or, for net-new adoption, verified absence + a concrete integration/fit point?), plus the dossier's absolute path. Do not return the dossier contents.
+
+If the caller has no safe scratch directory or this agent cannot write there, return the gist and bounded source-attributed findings inline instead.

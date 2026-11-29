@@ -6,7 +6,7 @@ The orchestrator:
 1. Reads the experiment's output
 2. Selects samples per the stratification config (using fixed seed)
 3. Groups samples into batches of `judge.batch_size`
-4. Dispatches `ceil(sample_size / batch_size)` parallel sub-agents using this template
+4. Dispatches `ceil(sample_size / batch_size)` independent native OpenCode subagents using this template and the bounded dispatch rules in `references/loop.md`
 5. Aggregates returned JSON scores
 
 ---
@@ -106,7 +106,7 @@ Rules:
 
 ## Notes
 
-- Written for the `cheap` judge tier by default (`metric.judge.model`) -- prompts are concise and well-structured for smaller models; the harness resolves the tier to a concrete model
+- Written for the `cheap` judge tier by default (`metric.judge.model`) -- prompts are concise and well-structured for smaller models. Resolve the configured tier once via the OpenCode route used for the baseline, and preserve it on later passes.
 - Where the dispatch surface exposes sampling controls, use the most deterministic setting available; the same item must score the same on a repeat call, which is what makes the run's judge cache and the calibration check valid
 - The rubric is part of the immutable measurement harness -- the experiment agent cannot modify it
 - The `reason` field does not change the score. The orchestrator keeps the reasons for the worst-scoring items so later hypotheses and workers can see why items failed, not just how much

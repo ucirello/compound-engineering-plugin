@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+Use `ce-work`'s `cross-model-execution.md` and return fields to determine what actually ran. An unavailable required route stops the pipeline as blocked even if `ce-work` completed a native fallback. For `implementation_engine_binding.mode: require`, verify the actual route and model satisfy the requested intent per `references/stage-routing.md`; when they do not, report `requested_route`, `actual_route`, `requested_model`, `actual_model`, and `fallback_reason` and do not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,42 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the implementation in the return's `changed_files` is committed, so review can account for every new file. Commit any outstanding implementation edits using the scoped procedure below and continue; the fact that a commit is needed is not itself a blocker.
+
+### Scoped local commits for this run
+
+Use this procedure whenever LFG itself commits: outstanding implementation edits above, review fixes in step 5, or all remaining run-owned edits on a local-only finish in step 9. Verify changed paths with `(cd "$workspace_root" && jj diff --summary)` and inspect the current change with `(cd "$workspace_root" && jj diff)`. Compare with the recorded starting state, the work source, and `pre_fix_scope` on the defect route.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and several complete descriptions from the verified history head relevant to this change. For example, set `history_head` to that verified revision and run `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')`. Compare prefixes/package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Project instructions and established repository syntax take precedence; apply compatible Go guidance for clarity and structure. If there is no history, follow explicit project/user instructions and Go guidance.
+
+Go source guidance (the example illustrates Go's format and is not a required repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Describe the work being committed. From the absolute workspace root, use `jj commit -m "<message composed from the standards above>" -- <owned-file-filesets>` with explicit filesets for the verified run-owned paths. If a file contains mixed ownership, use `jj commit --interactive` with the same path scope only when you can reliably select just the run-owned hunks; otherwise stop and preserve all edits. Never commit all of `@` implicitly. Read back the resulting committed revision and verify the committed diff and remaining working-copy edits before any push.
 
 ## Verification evidence
 

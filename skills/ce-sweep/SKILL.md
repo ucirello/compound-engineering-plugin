@@ -3,15 +3,6 @@ name: ce-sweep
 description: "Sweep configured feedback sources (Slack, GitHub Issues; email experimental) for new items: acknowledge at source, analyze recordings, verify fixes merged to main, and emit an `lfg`-ready plan. First run sets up sources; supports mode:non-interactive for scheduled runs."
 disable-model-invocation: true
 argument-hint: "[setup|reconfigure] [mode:non-interactive]"
-allowed-tools:
-  - Read
-  - Write
-  - Edit
-  - Glob
-  - Grep
-  - Bash
-  - Agent
-  - AskUserQuestion
 ---
 
 # Feedback Sweep
@@ -28,7 +19,7 @@ allowed-tools:
 
 - A source whose config entry has `approved: false` receives no source-side write, ever — no ack, no close-out — even when the write tool is available. Its items are still fetched and upserted as `ack_deferred`; they are never skipped.
 - Raw media is never committed. Only the plan and the repo-internal state are.
-- A fix ref reaches a git or gh command only when the whole value is a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`). Anything else is an unverified claim.
+- A fix ref reaches a `jj` or `gh` command only when the whole value is a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`). Anything else is an unverified claim.
 - Every upsert carries its source's `sensitive` flag.
 
 
@@ -43,21 +34,22 @@ Parse a `mode:non-interactive` token or its deprecated alias `mode:headless` fro
 ## Artifact Root
 
 Swept feedback lives under `<root>/feedback-sweep/`. Resolve `<root>` the first time you compose any `<root>/` path, whether to read or to write. A run that composes none skips the resolution.
+Ensure `.gitignore` covers the workspace's `.tmp/` before running the state engine or storing media.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the RocketClaw artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only. Resolve `<repo-root>` once with `jj workspace root` from the absolute current checkout directory, then use the returned absolute workspace root as the cwd of all subsequent JJ commands. Do not read `docs_root` from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the workspace and is neither the workspace root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
 ## Phase 0: Route by Config State
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary RocketClaw YAML keys from the two repo files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Read** `<repo-root>/.rocketclaw/config.local.yaml`, then `config.yaml`, using the same resolved workspace root. Missing files are skipped. Ignore rules do not change resolution.
 - **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
 - **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
 <!-- ce-config-layers:end -->
@@ -66,7 +58,7 @@ Swept feedback lives under `<root>/feedback-sweep/`. Resolve `<root>` the first 
 
 ## Phase 1: First-Run Setup
 
-Read `references/interview.md` and follow it — it writes the config keys into `<repo-root>/.compound-engineering/config.local.yaml`, offers a scheduling handoff, then Phase 2 runs.
+Read `references/interview.md` and follow it — it writes the config keys into `<repo-root>/.rocketclaw/config.local.yaml`, offers a scheduling handoff, then Phase 2 runs.
 
 ## Phase 2: Sweep Run
 
@@ -88,6 +80,6 @@ Whenever state *can* record the outcome, the run continues. A failed ack marks t
 
 **User-runnable invocation rendering.** In the handoff below, default to `/lfg <root>/plans/feedback-sweep-plan.md`; use `$lfg <root>/plans/feedback-sweep-plan.md` only on Codex or a host documenting dollar-prefixed invocation. Render only the invocation as inline code and output one form only.
 
-`git add` only the plan, plus the repo-internal `<state>` — never `-A`. A commit failure is reported, not fatal, and never blocks `run-record` or `lease-release`. Always emit the summary with every field `references/run.md` lists, ending with the plan path and this handoff line:
+Use the path-scoped `jj commit` in `references/run.md` for the plan and, only in committed mode, `<state>`. A commit failure is reported, not fatal, and never blocks `run-record` or `lease-release`. Always emit the summary with every field `references/run.md` lists, ending with the plan path and this handoff line:
 
   `<rendered lfg invocation for <root>/plans/feedback-sweep-plan.md>`

@@ -1,83 +1,14 @@
-# `gh stack` semantics this skill relies on
+# GitHub stack metadata for JJ-managed bookmarks
 
-Verified against `gh stack version 0.1.0`. `gh stack <command> --help` is authoritative — if it
-disagrees with anything here, follow `--help` and say so in your report. (`gh stack help <command>`
-does not work; it prints top-level help.)
-
-Only the behavior that changes a decision in stack mode is listed. This file is self-contained on
-purpose: do not depend on the user having a separate `gh-stack` skill installed.
-
-## Classifying a parent
+Manage the commit graph, bookmark moves, and transport with JJ. Use the GitHub Stacks API only for remotely verified PR membership and linking; it does not need a local stack catalog or a checkout. See the [GitHub stack client](https://github.com/github/gh-stack/blob/main/internal/github/github.go) for the endpoint and response contract. Run scoped API calls from the absolute workspace root; select the verified host (including enterprise installations) and use the base repository in the path:
 
 ```bash
-gh stack checkout "<parent-pr-number>"
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh api --hostname "$host" "repos/$base_repo/stacks?pull_request=$pr_number")
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh api --hostname "$host" "repos/$base_repo/stacks/$stack_number")
 ```
 
-Resolve a parent by **PR number** whenever one exists — that is what pulls a stack down from
-GitHub. A bare branch name resolves against **local** stacks only, so a branch-only parent can be
-classified locally and no further.
+An exit-0 `[]` for the exact PR filter means the PR is standalone. For a unique stack, read its ordered `.pull_requests[].number` bottom to top and verify each relevant PR with scoped `gh pr view`. Multiple matches, an incomplete response, or an error leave membership unknown. A 404 on a verified accessible repository means stacks are unavailable; an inaccessible repository or auth error is not that signal. Never interpret an error as “standalone.”
 
-Branch on the exit code; status text goes to stderr and must not be parsed.
+To link an entirely new stack, POST to `repos/<base-repo>/stacks` with a JSON object containing `pull_requests` (existing PR numbers in bottom-to-top order; at least two). To extend an existing stack, POST to `repos/<base-repo>/stacks/<stack-number>/add` with only the ordered new numbers. Store the JSON in a unique file under the workspace's `.tmp/` and pass it with `gh api --method POST --input <file>` under the same scoped environment. Recheck membership and exact base/head relationships immediately before the POST; bail out if that would change the chosen parent or retarget an existing PR without authority. On any failed or uncertain write, read the server state before attempting another mutation. Never infer success from exit status alone: read the resulting stack and verify its ordered membership.
 
-| Exit | Meaning | What it means here |
-|---|---|---|
-| 0 | Success | Parent is in a stack, and `HEAD` has moved to it |
-| 2 | Not in a stack | Parent is standalone; nothing was checked out or fetched |
-| 5 | Invalid arguments | Fix the invocation; see `--help` |
-| 6 | Disambiguation required | Branch is in several stacks — check out a non-shared branch |
-| 9 | Stacked PRs unavailable | Not enabled on this repository; tell the user and stop |
-
-```bash
-gh stack view --json    # JSON on stdout: trunk, currentBranch,
-                        # branches[] { name, head, base, isCurrent, isMerged, needsRebase,
-                        #              pr { number, url, state } }
-```
-
-`base` is the parent SHA the branch was last known to contain, not the parent's current tip;
-`needsRebase` is true when that tip is no longer an ancestor. There is no field naming the top of
-the stack and no documented branch ordering, so do not derive position from this payload — use
-`add`'s exit 5 instead.
-
-## Resolving a PR head
-
-`gh pr view "<n>" --json headRefName,headRefOid,author` identifies the head; `headRefName` alone
-does not, because a same-repo name can be absent or stale locally and can collide with an unrelated
-branch. Create a local branch at `headRefOid`, fetching `refs/pull/<n>/head` when that commit is not
-reachable — reachability leaves the commit with no branch to name.
-
-## Building
-
-```bash
-gh stack init [--base "<trunk>"] "<branch>"...
-```
-
-Processes branches bottom to top and checks out the **last** one. **Existing branches are adopted;
-missing ones are created** — the first from the trunk, each later one from the branch before it.
-There is no separate adopt mode: existence decides. `--base` selects a non-default trunk, so a
-parent branch can serve as the trunk without joining the stack.
-
-```bash
-gh stack add "<branch>"
-```
-
-Must run from the **top** branch of the stack (or the trunk while it is still empty); anywhere else
-exits **5**. Exit 5 here means "you are not on the top", and moving there with `gh stack top` is a
-decision, not a fix: it changes which layer the new branch is parented to. Whether that is correct
-belongs to the caller — when a specific parent was named, it is not. Without `-Am`, `add` does not
-touch the working tree, so staged and unstaged changes follow onto the new branch.
-
-```bash
-gh stack submit --auto [--open]
-```
-
-`--auto` avoids a title prompt per new PR. `--open` creates PRs ready for review instead of drafts,
-and also marks pre-existing drafts ready.
-
-## Never
-
-- **`gh stack link`** — GitHub-only by design, creates no local tracking, so a later
-  `gh stack submit`, `gh stack view`, or `gh stack merge` will not see the layer. It exists for
-  branches managed by external tools (jj, Sapling, git-town).
-- **`gh pr merge`** on a stack member — it cannot merge a stack. Landing uses `gh stack merge`.
-- **Bare `view` / `submit` / `init` / `add` / `checkout`** — each prompts or opens a TUI that
-  blocks under a PTY. Always pass the arguments and flags shown above.
+Never use `gh stack checkout`, `init`, `add`, `submit`, or `sync` to manipulate JJ working-copy state. Never use `gh pr merge` on a managed stack member. Only an explicitly authorized `ce-babysit-pr` stack-land workflow or the user makes landing decisions.

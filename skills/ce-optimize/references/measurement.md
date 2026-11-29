@@ -10,28 +10,26 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 
 ### 0.4 Run Identity Detection
 
-Check if `optimize/<spec-name>` branch already exists:
+From the absolute source workspace root check the exact local `optimize/<spec-name>` bookmark:
 
 ```bash
-git rev-parse --verify "optimize/<spec-name>" 2>/dev/null
+(cd "$source_root" && jj bookmark list "exact:optimize/$spec_name")
 ```
 
-Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/compound-engineering/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
+Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
 
 When an existing run's `run_state.status` is `waiting` and this entry is a wake, a scheduler fire, or a resume invocation of that same run, it is a resume: do not ask. Otherwise present the user with a choice via the platform question tool:
-- **Resume**: read ALL state from the experiment log on disk (do not rely on any in-memory context from a prior session). Recover any measured-but-unlogged experiments by scanning worktree directories for `result.yaml` markers. Then apply the SKILL.md body's resume rule to decide what is skipped and which approval checks run again.
-- **Fresh start**: archive the old branch to `optimize-archive/<spec-name>/archived-<timestamp>`, clear the experiment log, start from scratch
+- **Resume**: read ALL state from disk. Verify the optimization bookmark and its target against the ledger; if it is missing, restore it only to a uniquely verified saved tip. Recover measured-but-unlogged experiments using the verified workspace records and `result.yaml` markers as described in `references/persistence.md`. Then apply the body's resume rule.
+- **Fresh start**: verify the old tip and create an `optimize-archive/<spec-name>/archived-<timestamp>` bookmark at that exact commit. Read it back before moving the run-owned optimization bookmark to the new baseline or clearing the prior experiment log. Keep prior workspace ownership records and recovery references.
 
-### 0.5 Create Optimization Branch and State Root
+### 0.5 Create Optimization Bookmark and State Root
 
-```bash
-git checkout -b "optimize/<spec-name>"  # or switch to existing if resuming
-```
-
-Create `<state-root>` if it does not exist:
+Resolve and create the absolute `<state-root>` outside disposable workspace directories:
 ```bash
 mkdir -p "<state-root>"
 ```
+
+Run the scoped clean-tree gate below in the source workspace before selecting a fresh baseline. Record the exact settled source revision being optimized, normally the sole `@-` when `@` is empty or holds unrelated edits. Do not include unapproved working-copy edits in the baseline. If the base is ambiguous or conflicted, stop and resolve it with the user. Create or reuse a dedicated optimization workspace at the verified base (on resume, the verified bookmark tip), following the ownership, colocation, naming, and retry checks in `references/persistence.md`. If the bookmark does not exist, create it at the full base ID with `(cd "$source_root" && jj bookmark create "optimize/$spec_name" -r "$base_commit")`. For an explicitly authorized fresh start with a verified archive, use `jj bookmark move "exact:optimize/$spec_name" --from "$archived_tip" --to "$base_commit" --allow-backwards` from the same root and read back the new target. On resume keep the bookmark at its verified tip and preserve existing coordinator changes. Keep the coordinator's working change as an empty child of the verified tip except while building the baseline harness, integrating changes, or applying wrap-up edits.
 
 ---
 
@@ -39,7 +37,7 @@ mkdir -p "<state-root>"
 
 **This phase stops the run until the user approves the baseline and parallel readiness. Phase 2 does not start before that.**
 
-**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`, `experiment-worktree.sh`). The Bash tool's working directory is the user's project, not the skill directory, so a bare `scripts/<name>` path will not resolve. Invoke each by the skill's own absolute path. Every runnable block below already sets `SKILL_DIR` inline (shell state does not persist between Bash tool calls, so each block must carry it). Replace the `<absolute path …>` placeholder with the directory you loaded this `ce-optimize` SKILL.md from before running. The shape:
+**Bundled scripts.** Phases 1 and 3 call `measure.sh`, `decide.mjs`, and `parallel-probe.sh`. Invoke each by the skill's absolute path. Set `SKILL_DIR` in each shell call, and set its working directory to the absolute workspace appropriate for the step.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -48,7 +46,7 @@ bash "$SKILL_DIR/scripts/<name>"
 
 ### 1.1 Clean-Tree Gate
 
-The SKILL.md body states this gate. Run `git status --porcelain`, filter the output against `scope.mutable` and `scope.immutable`, and apply the body's rule to the result. Name the dirty in-scope files, ask the user to commit or stash them, and do not continue until they are clean.
+The SKILL.md body states this gate. From the absolute source workspace root, run `jj status` and `jj diff --summary -r @`. Resolve both scope lists against the returned repository-relative paths and check conflicts and practical untracked/ignored inputs within scope; JJ may omit ignored files and files left untracked by the snapshot. An intended immutable external input is accounted for via the shared-input rules; never measure unknown local changes. Name the dirty in-scope files, ask the user to finalize or set aside their working change, and do not continue until the in-scope baseline is clean. On resume verify the coordinator workspace before continuing and preserve any unexpected edits.
 
 ### 1.2 Build or Validate Measurement Harness
 
@@ -72,6 +70,8 @@ The SKILL.md body states this gate. Run `git status --porcelain`, filter the out
    When the target produces per-case results (items, tests, queries, requests), have the script also report the few worst cases with what went wrong, under a key that no gate or objective reads. Later hypotheses need that evidence as well as the totals.
 4. Run it once and validate the output
 5. Include the measurement method and validated output in the Phase 1 approval presentation, with a link to the script for inspection.
+
+Before measuring the baseline, verify the exact bytes each experiment will inherit. If the run created tracked harness files, put only those authorized files in a described setup change following `references/persistence.md` (Describing optimization changes), verify its diff, then advance the optimization bookmark to that snapshot. Alternatively, use declared immutable shared inputs when they are already intentionally outside history. Record the actual measured baseline and its full ID in `workspaces.yaml`; the experiment workspaces and final pairing must use that same harness and baseline. Copy approved shared inputs into the coordinator and any comparison workspace as needed.
 
 **The eval set the harness scores against.** The set is the artifact the run keeps; the optimizer is replaceable. Build it from observed failures, not from what would be convenient to score: categorize the failures the user has seen, then cover each category with several items, because a category that appears once can either select or confirm but not both. Ten to twenty items is enough to start; fifty to a hundred labeled items is the range where a judge becomes trustworthy; beyond that, quality of the items matters more than count. The set is fixed for the run and listed in `scope.immutable`. When a holdout is configured, split the set so the held-out part is not in the selection command's inputs. When the target is instruction text (a skill, an agent-instructions file, a persona, a tool description), read `references/text-targets.md` before building the set: it carries the coverage rule that decides whether a rule you want kept survives the run.
 
@@ -107,7 +107,7 @@ baseline:
     ...
 ```
 
-If primary type is `judge`, also run the judge evaluation on baseline output to establish the starting judge score. Record the baseline's `worst_cases` from the measurement output or the judges, as Phase 3.3 does for experiments.
+If primary type is `judge`, resolve the spec's `metric.judge.model` tier (`cheap` by default) through the body's OpenCode dispatch rules and run the same independent judge procedure as Phase 3.3 on the baseline. Record the concrete model when known in `harness_validation.judge_model_id` and use that route for calibration, selection, and held-out scoring so scores and cached items stay comparable. If the required tier or independent judge is unavailable, record the blocker before presenting approval; do not substitute an inline score. Record the baseline's `worst_cases` from the measurement output or the judges.
 
 **Offer to check the judge against the user (judge primary, no labels yet).** Assume the user wants the run automated. Once the baseline has been judged, real outputs and the judge's scores for them already exist, so this is the cheapest moment to find out whether the judge scores the way the user would. Offer it once, as an ordinary message of a sentence or two before any question: what the check is, that it takes a few minutes, and what it protects against, which is the run getting better at pleasing the automated scorer rather than at what the user actually wants. The reason is what lets the user decide, so it goes in that message and not only in an option's small print; the question that follows is a short yes or no. Make continuing without it the easy answer, and do not raise it again after a no.
 
@@ -121,7 +121,7 @@ A judge run that will continue unattended is the one case where this is an ask r
 
 ### 1.4 Parallelism Readiness Probe
 
-1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree` or `codex`, or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
+1.4 and 1.5 apply to all local OpenCode routes, including `remote` when it falls back and the legacy `codex` spelling. With actual detached workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead. If a run switches from detached to local, run these checks before launching local experiments.
 
 Run the parallelism probe script:
 ```bash
@@ -133,10 +133,9 @@ Read the JSON output. Present any blockers to the user with suggested mitigation
 
 ### 1.5 Worktree Budget Check
 
-Count existing worktrees:
+Count registered linked JJ workspaces with live roots, including existing experiment workspaces. Compare workspace names and recorded paths from the absolute surviving source root:
 ```bash
-SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-bash "$SKILL_DIR/scripts/experiment-worktree.sh" count
+(cd "$source_root" && jj workspace list -T 'name ++ "\t" ++ root ++ "\n"')
 ```
 
 If count + `execution.max_concurrent` would exceed 12:

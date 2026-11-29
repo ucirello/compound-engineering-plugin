@@ -26,20 +26,20 @@ The summary must contain:
 
 ### 4.3 Preserve and Offer Next Steps
 
-The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
+The optimization bookmark (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
 The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` in the absolute optimization workspace, applying the body's Artifact Root rule there. Put only that report in a described change on top of the verified optimization tip; use [Describing optimization changes](persistence.md#describing-optimization-changes) to compose a message about the report and its measured result. Advance the bookmark only after verifying that change and its exact report-only diff. This allows a PR to carry the evidence beyond the ledger. Report the path and summary; the user may name a different tracked path.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
-1. **Run `ce-code-review`** on the cumulative diff (baseline to final), on the optimization branch. Do not commit or push from this step.
+1. **Run `ce-code-review`** on the cumulative diff in the optimization workspace using `base:<full-id> head:<full-id>`. Pass the recorded original measured baseline as `base:` and the exact final optimization tip as `head:`. Do not commit or push from this step.
 2. **Run `ce-compound`** to document the winning strategy as an institutional learning.
-3. **Create PR** from the optimization branch to the default branch.
+3. **Create PR** from the optimization bookmark to the default branch via `ce-commit-push-pr` once authorized. Repository-scoped GitHub CLI calls use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`.
 4. **Continue**: re-enter Phase 3, state re-read first.
 5. **Done**: leave the branch for manual review.
 
-For option 1, load `ce-code-review` on the optimization branch, interactive or `mode:agent`, and land eligible fixes under the bar below before moving to the next option.
+For option 1, load `ce-code-review` from the absolute optimization workspace root, interactively or with `mode:agent`, and pass `base:<full-id> head:<full-id>` with the two verified commit IDs. Verify the requested range from that root with `(cd "$workspace_root" && jj diff --from "$base_commit" --to "$final_commit")`. If either endpoint or the exact-range input cannot be verified, report review as blocked; do not substitute `@` or a fork point. Before applying eligible fixes under the bar below, verify the working tree matches the reviewed head or is compatible with the findings: the affected files and surrounding context must still match the reviewed evidence, and the fixes must preserve unrelated edits. If compatibility cannot be verified, report and defer the affected fixes.
 
 **Mechanical-apply bar:** apply any finding with a concrete `suggested_fix` that is a clear, reversible improvement. Push back (keep, don't apply) when the reviewer is wrong, noting why. Defer anything whose right fix needs a design or product decision (architecture direction, contract shape, behavior change needing sign-off) and any finding with no concrete fix to act on. Tell the user what was deferred. Confirm evidence still matches at `file:line` before editing. After applying, run tests (at least targeted tests for what changed; broader suite for multi-file edits). Do not commit or push from this step. Leave the diff on the optimization branch for the Create PR option.
 Option 4 (continue) re-enters Phase 3 with the current state, state re-read from disk first.
@@ -48,7 +48,7 @@ Option 4 (continue) re-enters Phase 3 with the current state, state re-read from
 
 Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Keep the read-back evidence and ownership record required by the [disposal procedure](persistence.md#workspace-ownership-and-lifecycle), which applies to each run-owned experiment workspace and requires `jj workspace remove` plus verified disappearance and deregistration. Preserve any workspace with uncommitted wrap-up fixes or still needed for handoff.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
 Do NOT delete experiment worktrees that are still being referenced.

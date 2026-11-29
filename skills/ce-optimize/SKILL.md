@@ -6,7 +6,7 @@ argument-hint: "[path to optimization spec YAML, or describe the optimization go
 
 # Optimize a measurable target
 
-**Outcome:** confirmed improvements to the named target live on an `optimize/<spec-name>` branch, with a disk log. The user takes over at wrap-up.
+**Outcome:** confirmed improvements to the named target live under an `optimize/<spec-name>` JJ bookmark, with a disk log. The user takes over at wrap-up.
 
 **Intent:** the next action is the cheapest step that would change what gets implemented. Attribute the cost of a named workload before searching implementations. Search and keep a scored variant space without requiring a profile.
 
@@ -28,15 +28,19 @@ Use the host's blocking question tool already in the current tool list (match by
 
 ## Execution Surface
 
-Three capabilities decide where run state lives, how the loop waits, and where experiments run. A **durable state root** is a writable location the harness names that persists across turns and context resets, outside the repo checkout; without one, state lives under `.context/compound-engineering/ce-optimize/<spec-name>/`. A **wake after turn end** is a way to be re-invoked by an external event or timer without holding a tool call open; without one, the loop runs inside this session, and a wait it cannot hold ends the turn as a checkpoint with a resume invocation. A **detached worker** is a dispatch whose result arrives as a pushed ref, a store file, or a host-delivered message, not as edits in the local tree; `execution.backend: remote` needs one; without one that spec runs on `worktree`. Presence in the current tool list, or in context the harness gave you, is proof; a missing binary or environment variable proves nothing. Take a fallback without asking.
+Three capabilities decide where run state lives, how the loop waits, and where experiments run. A **durable state root** is a writable location OpenCode names that persists across turns and context resets, outside the repo checkout; without one, state lives under `.context/ce-optimize/<spec-name>/`. A **wake after turn end** is a native way to be re-invoked by an external event or timer without holding a tool call open; without one, the loop runs inside this session, and a wait it cannot hold ends the turn as a checkpoint with a resume invocation. A **detached worker** is a native OpenCode dispatch with its own checkout and a verifiable result receipt for a pushed ref, store file, or delivered message; `execution.backend: remote` needs one. Without one, use the local `worktree` route and log the fallback, subject to its local budget and permissions. An attached or background local subagent alone does not provide detached remote execution.
+
+Use OpenCode V2 native subagents for research, implementation, and independent judging, with the shell for JJ and measurement. These dispatch instructions explicitly request delegation where the host allows a loaded skill to request it. Check actual tool availability, delegation and model-override permissions, and remaining depth separately. Use `opencode.models` to resolve any requested model or configured route to an exact ID; pass a model override only when allowed. Use the inherited model if it meets the requirements. Keep required routes and independence intact and report missing coverage when they cannot be met. See `references/loop.md` for bounded dispatch and recovery.
+
+Deep delegation requires an effective `experimental.subagent_depth` of at least `3`. In OpenCode V2, use `opencode debug paths` or `opencode debug paths config` to locate the global config, then merge `"experimental": { "subagent_depth": 3 }` into the existing `~/.config/opencode/opencode.json` (or its JSONC counterpart). Preserve higher values, sibling fields, and unrelated settings; do not create a competing config file. Package installation and the package default do not set the consuming project's depth. Verify that higher-precedence config does not lower it.
 
 ## Artifact Root
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` is the absolute path returned by `jj workspace root` from the active project). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before. Run subsequent JJ commands with cwd set to the absolute workspace they target.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor inside `.jj/` or `.git/` metadata. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 

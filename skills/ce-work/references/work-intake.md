@@ -14,9 +14,9 @@ Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before rea
 
 | Complexity | Signals | Action |
 |-----------|---------|--------|
-| **Trivial** | 1-2 files, no behavioral change (typo, config, rename) | Proceed to Phase 1 step 2 (environment setup) and implement directly under the body's Trivial rule. Apply Test Discovery if the change touches behavior-bearing code |
-| **Small / Medium** | Clear scope, under ~10 files | Build a task list from discovery. Proceed to Phase 1 step 2 |
-| **Large** | Cross-cutting, architectural decisions, 10+ files, touches auth/payments/migrations | Unless `ce-plan` already sized this prompt in this session, inform the user this would benefit from `ce-brainstorm` or `ce-plan` to settle scope and decisions, and honor their choice. When proceeding, build a task list and continue to Phase 1 step 2. When implementation reveals a decision the user would weigh, stop before the write and ask, or return the finding |
+| **Trivial** | 1-2 files, no behavioral change (typo, config, rename) | Proceed through Phase 1 workspace setup and engine selection, then implement directly under the body's Trivial rule. Apply Test Discovery if the change touches behavior-bearing code |
+| **Small / Medium** | Clear scope, under ~10 files | Build a task list from discovery and continue to Phase 1 |
+| **Large** | Cross-cutting, architectural decisions, 10+ files, touches auth/payments/migrations | Unless `ce-plan` already sized this prompt in this session, inform the user this would benefit from `ce-brainstorm` or `ce-plan` to settle scope and decisions, and honor their choice. When proceeding, build a task list and continue to Phase 1. When implementation reveals a decision the user would weigh, stop before the write and ask, or return the finding |
 
 ## Read the plan and clarify
 
@@ -35,7 +35,7 @@ Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before rea
 
 ## Compound Pack rules
 
-Compound Packs declared in CE config are rules that work in their domain must honor. A plan carries only the rules its planner matched, and a bare prompt carries none, so match them against the work itself. Do this once the files likely to change are known and before the first implementation write, on every route including Trivial. Resolve the declared packs by running this skill's resolver as one command:
+Compound Packs declared in RocketClaw config are rules that work in their domain must honor. A plan carries only the rules its planner matched, and a bare prompt carries none, so match them against the work itself. Do this once the files likely to change are known and before the first implementation write, on every route including Trivial. Resolve the declared packs by running this skill's resolver from the absolute JJ workspace root:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -49,7 +49,7 @@ Honor each matched rule while implementing. Add it to each task that changes the
 
 ## Create the task list
 
-- Use the platform's task-tracking capability when available (`TaskCreate`/`TaskUpdate`/`TaskList` in Claude Code, `update_plan` in Codex, or the equivalent on other harnesses) to break the plan into actionable tasks. If none is available, continue normally without simulating a task list in chat
+- Use OpenCode's task-tracking capability when available to break the plan into actionable tasks. If none is available, continue normally without simulating a task list in chat
 - Derive tasks from the plan's implementation units, dependencies, files, test targets, and verification criteria
 - When the plan defines U-IDs for Implementation Units, name each task from a brief, outcome-led form of the unit's Goal and append the stable U-ID (e.g., "Add parser coverage (U3)"). Never use a bare U-ID or lead with the identifier; the user should understand the work before the traceability label. Aim for five words or fewer before the ID
 - When the full unit list is visible, do not repeat ordinal counts such as "unit 1 of 5" in every task. Add an ordinal only when the harness exposes the current task without the surrounding list and the count materially improves orientation

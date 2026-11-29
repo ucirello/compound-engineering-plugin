@@ -26,7 +26,7 @@ This skill cannot run without a way to observe behavior. Check for all three, an
 
 If any is missing, **stop and say so**, naming what to build. Do not fall back to a static audit and present it as retuning: an audit can say what looks cuttable and never whether cutting helped. An audit-only pass is a legitimate thing to want; it is a different request.
 
-State the target model and the harness you found before continuing.
+State the target model and the benchmark harness you found before continuing. For active runs, the instrument must support OpenCode with a corpus selector that can be verified and the same runner, task, and model configuration on both arms. Existing archives can still contain other harnesses; keep their provenance when mining them.
 
 ## The phases
 

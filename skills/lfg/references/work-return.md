@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+`ce-work`'s execution-engine rules govern unavailable routes; preserve a blocked return and check actual execution even when it returns complete. A return whose `implementation_engine_binding.mode` is `require` and whose actual route or model does not satisfy the requested binding stops the pipeline as blocked, reporting the requested and actual route/model and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+In JJ, `@` is a working-copy change, not proof the work was committed for shipping. Before step 3, confirm the return's owned `changed_files` are committed. If any are not, invoke `ce-commit` with just those changes; it composes the message under its repository-history and Go guidance. Continue after the scoped commit; do not stop merely because the child left it pending.
 
 ## Verification evidence
 

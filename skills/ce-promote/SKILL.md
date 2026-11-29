@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+Run JJ and repository-scoped `gh` from the target workspace's absolute root (`workspace_root=$(jj workspace root)`). Use only evidence that can be tied to the feature:
+
+- **Merged/active PR** — `(cd "$workspace_root" && backend=$(jj git root) && GIT_DIR="$backend" gh pr view "$verified_pr" --repo "$verified_repo" --json title,body,url)` (the title and body usually state the user-facing value). Resolve the PR and repository from task context or verified bookmark and remote information; do not infer the PR from an empty working-copy change or the shared backend's checkout.
+- **The diff** — resolve the relevant target bookmark and shipped feature head from the PR or repository history. For the target-to-feature comparison, resolve a unique common ancestor with `jj log --no-graph -r "heads(::$target & ::$head)" -T 'commit_id ++ "\n"'` using verified revisions. Inspect `jj diff --from "$base" --to "$head" --stat` and skim notable changes so the claim is grounded in what actually changed. Skip this source if the range cannot be verified.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `jj log --no-graph -r "::$head" -n 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"'` for the arc of the change, anchored at the verified feature or release head.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

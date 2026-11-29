@@ -8,7 +8,7 @@ An archive is usually an order of magnitude larger than the experiment you can a
 
 Per run, in whatever form the harness stores it (JSONL transcript, structured log, a directory per run): the ordered tool-call trace, token counts, timestamps, and the final assistant message. If it stores only a pass/fail verdict, the archive is not minable. Say so and go to Phase 2.
 
-Find the archive by asking the harness where it writes run output, or by locating the directory it appends to after a run. Do not assume a schema. Read one run end to end and derive the field paths before writing any extractor.
+Find the archive in the captured OpenCode run artifacts, or use `opencode session export <session-id>` for existing OpenCode runs and save the exports under the surviving workspace's ignored `.tmp/` run directory. Do not open internal OpenCode storage or assume a schema. Read one run end to end and derive the field paths before writing any extractor.
 
 ## Build the phase-marker map first
 

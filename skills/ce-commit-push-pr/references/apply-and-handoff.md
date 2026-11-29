@@ -1,32 +1,35 @@
 # Applying the PR, reporting, and the babysit handoff
 
+Run from the absolute target JJ workspace root. Every repository `gh` command below, including prose shorthands, uses `GIT_DIR=$(jj git root)` per Context; use the verified base repo or explicit PR URL, never an implicit checked-out branch.
+
 **Description-only mode** — print the title and body. Stop unless the user asks to apply.
 
-**New PR** (full workflow, no existing PR from Step 1, resolve branch and PR state) — if **Stack mode** is active, follow the Submit section of `references/stack-submit.md` instead of `gh pr create`; then report the bottom open non-draft PR URL and continue to the babysit handoff. Otherwise, immediately before creating, **always** re-run `gh pr list --head <branch> --state open --json number,url,isDraft,headRefName,headRepositoryOwner` (branch name only; target the base repo on a fork, per Context). This catches a PR that appeared since Step 1, or one the Step 1 check missed because it came back **unknown**, so you do not open a duplicate. If the list now shows a PR whose `headRepositoryOwner` and `headRefName` match the current head, switch to the existing-PR path. When several forks match, pick by head owner as in Step 1 rather than assuming index 0. If this re-check itself exits non-zero, resolve `gh auth status` or connectivity before creating; do not assume no PR exists. Otherwise apply per "Applying via gh" below using `gh pr create`. Open it as a draft only when the user or the project asks for one; verification this run could not do belongs in the body, not in draft status. Report the URL.
+**Authorized babysitting maintenance** — the babysitter applies factual stale-description refreshes with this run's verified results without another preview or yes/no approval. Preserve unrelated user-authored content and existing issue links. Do not route this through standalone description update or widen it into an optional rewrite.
 
-**Existing PR** (full workflow, found in Step 1) — if **Stack mode** is active, still follow the Submit section of `references/stack-submit.md` so the remaining stack layers submit or sync (shipping from the middle of a stack is normal); then report the bottom open non-draft PR URL and continue to the babysit handoff with the posture derived below. Otherwise the new commits are already on the PR from Step 3 (commit and push). Report the PR URL, then ask whether to rewrite the description.
+**Explicit pipeline factual apply** — `lfg` or `ce-setup` may explicitly direct a scoped edit on an existing PR. Require the exact PR and the facts or sections authorized for update (for example, LFG's verified run context or setup's preview and Recommended section). Generic shipping, `mode:pipeline` alone, and a bare PR ref do not authorize edits. If this accompanies shipping, apply after verifying the pushed head; for an apply-only invocation, do not commit or push. Read the latest body and exact head, verify the facts belong to that run and head, and change only the authorized text. Keep the title, all unaffected user-authored text, and existing issue links unchanged. If the body or head moved, reconcile and re-verify before editing; if the scope, target, or facts cannot be verified, or the edit is denied, leave the body unchanged and report the blocker. Apply a changed body without another preview or approval using `GIT_DIR=$(jj git root) gh pr edit "<pr-url>" --body-file "$BODY_FILE"` with the workspace-local body file below. Do not pass `--title`, regenerate the description, create archival commits, or infer monitoring authorization from this edit.
 
-- **No** — skip the description rewrite and continue to the babysit handoff rule below.
-- **Yes** — run Step 4 (compose the PR title and body) if not already done, then preview and apply (see below).
+**New PR** (full workflow, no existing PR from Step 1) — in **Stack mode**, follow Submit in `references/stack-submit.md`, report the bottom open non-draft PR URL, then hand off. Otherwise, immediately before creating, always repeat the scoped PR presence query from Context. A verified matching PR takes the existing-PR path; only a successful empty result authorizes create, while errors and ambiguous results block. Re-verify that the pushed bookmark still identifies the exact intended commit. Apply per "Applying via gh" below. Open a draft only when the user or project asks for one; missing verification belongs in the body, not draft status. Report the URL.
 
-**Description update mode, or existing-PR rewrite confirmed** — preview before applying. First compare the proposed title and body with the existing PR. If they are identical, keep the existing title and body and do not call `gh pr edit`. If the only difference is a branding-only delta and the user did not explicitly request that exact branding change, also keep the existing title and body; branding alone never creates apply intent. Otherwise ask: "New title: `<title>` (`<N>` chars). Summary leads with: `<first two sentences>`. Total body: `<L>` lines. Apply?" If declined, the user may pass focus text back for a regenerate; do not apply. If confirmed, apply per "Applying via gh" below using `gh pr edit` and report the URL.
+**Existing PR** (full workflow) — if **Stack mode** is active, follow Submit in `references/stack-submit.md`, report the bottom open non-draft PR URL, and continue to the handoff. Otherwise report the PR URL after Step 3. Route an expressly scoped factual update to the body-only path above, not to a replacement proposal. An optional interactive rewrite requires approval; pipeline defaults to keeping the existing body unless there is explicit apply intent. Never couple the rewrite question to alignment or monitoring.
+
+**Description update or optional rewrite** — compare Step 4's proposal with the existing title and body; if identical, keep them without an edit. If the user explicitly requested apply, apply without asking again. Otherwise, for an optional interactive rewrite ask once with the proposal: "New title: `<title>` (`<N>` chars). Summary leads with: `<first two sentences>`. Total body: `<L>` lines. Apply?" No keeps the description and continues any otherwise authorized monitoring. Yes applies per "Applying via gh" and reports the URL. An explicit description-only request never enters this apply path by itself.
 
 **Explainer archival** — runs only in the full workflow, when all of these hold: `pr_teaching_archive` is on, the composed body has a `## New concepts` section, and the apply was confirmed (a new-PR create, or an existing-PR rewrite the user accepted). A declined rewrite skips archival entirely, so no unlinked doc commit is left behind. Resolve every path from the repo root gathered in Context, never from the CWD. With two taught concepts, write one file per concept and stage both in the single commit. Resolve `<root>` first:
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = `jj workspace root`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/` or `.jj/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
 Then run these steps, in order, immediately before the `gh` call:
 
-1. `git check-ignore -q <root>/explainers/YYYY-MM-DD-<concept-slug>.md` (from the repo root) — the check works on paths that do not exist yet. If the path is ignored, print a one-line warning and skip archival entirely, writing nothing (never `git add -f`).
+1. Check candidate paths before writing, including nonexistent paths: use equivalent local ignore matching against the workspace's effective ignore rules (root and ancestor `.gitignore` files, backend `info/exclude`, and configured global excludes, with ordered negation and ignored-parent handling). If any target is ignored or the result is uncertain, warn and skip archival without writing or force-tracking anything.
 2. Write the file (create the directory if needed) with YAML frontmatter `title`, `date`, `input_shape: concept`, `subject`, and the teaching content. If the file already exists from a prior run, overwrite it.
-3. `git add` those file(s) only (never `-A`) and commit with `docs(explainer): teach <concept>[, <concept>]`. Re-apply the **Project publishing gate** to the resulting commit state, then push. If the commit reports nothing to commit, the doc is already committed from a prior run — keep the link and continue.
-4. Add a head-branch blob URL for each doc into the `## New concepts` section before applying. Build the URL for the repo's actual host — for example `gh browse -n -b <head-branch> -- <path>` prints the link on whatever host `gh` targets, GitHub Enterprise included. Do not hardcode `github.com`, or the link 404s on GHE.
+3. If the verified head already contains the same docs, keep the links without committing. Otherwise, read and apply the full message standards in `references/commit-and-push.md` with the verified feature tip as history anchor; describe the explainer concepts being archived. Commit only the doc paths, using `jj commit -m "<message composed from the standards above>" -- "file:<explainer-path>"` (pass each doc explicitly). Re-apply the **Project publishing gate** to the resulting commit state, then move and push only the intended feature bookmark per that reference.
+4. Add a head-branch blob URL for each doc into the `## New concepts` section before applying. Use the actual head host and repo, for example `GIT_DIR=$(jj git root) gh browse -R <head-owner>/<repo> -n -b <head-branch> -- <path>`; do not hardcode `github.com`.
 
 If the doc write, commit, or push fails, warn and continue to PR creation without the link. Never leave the flow stopped between the commit and the PR.
 
@@ -37,16 +40,18 @@ If the doc write, commit, or push fails, warn and continue to PR creation withou
 **Resolve the standing opt-out before applying the handoff rule below.** Read `auto_babysit` by the rule here, at the handoff. A config read from an earlier step does not carry over: a run that reaches the handoff without having read the key hands off against the user's standing choice, and a compacted run is the ordinary way that happens.
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary YAML keys from the two repo files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Read** `<repo-root>/.rocketclaw/config.local.yaml`, then `config.yaml` (`<repo-root>` = `jj workspace root`). Missing files are skipped. Ignore rules do not change resolution.
 - **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
 - **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
 <!-- ce-config-layers:end -->
 
-Babysit is off only when the winning active value is exactly `false`; a missing key or any other value leaves the default **on**. A handoff the user opted out of is a **successful terminal for this run**, not a blocked one — report the PR URL, say in one line that babysit was skipped by standing config, and stop.
+The winning active `auto_babysit: false` opts out of automatic handoff; a missing key or any other value leaves the default **on**. Honor any other standing or run-specific monitoring opt-out that covers this handoff. A handoff the user opted out of is a **successful terminal for this run**, not a blocked one — report the PR URL, say monitoring was skipped, and do not start or re-arm it.
 
-**Babysit handoff — default on; completion gate.** After a newly-created PR, a successful stack submit, or new commits on an existing open PR, this run is not done until `ce-babysit-pr` owns follow-on or an explicit skip below applies. Reporting the PR URL alone is not success. Announce the automatic handoff in one non-blocking line, then invoke the skill through the host's normal skill-invocation mechanism; never ask yes/no. A request for the PR link, a report back, or no merge is not a skip: `ce-babysit-pr` never merges unless asked to land a stack.
+**Babysit handoff — default on; completion gate.** After a newly-created PR, a successful stack submit, or new commits on an existing open PR, check opt-outs above and eligibility below before alignment or handoff. For an eligible run, reporting the PR URL alone is not success: announce the automatic handoff in one non-blocking line, then invoke `ce-babysit-pr` through the host's normal skill-invocation mechanism without another yes/no. A request for the PR link, a report back, or no merge is not a skip: `ce-babysit-pr` never merges unless asked to land a stack.
+
+Pass the exact PR URL and verified head repository, remote, bookmark, and commit to `ce-babysit-pr`. Aligning a clean workspace to that exact pushed head and starting or re-arming authorized monitoring do not require another yes/no. An empty `@` directly above the verified head is already aligned. Let the callee own alignment and monitoring; dirty or conflicted state, unrelated tracked or ignored work at risk, uncertain targets, denied permissions, or unknown push authority take the safe stop/decision path, never a reset or a guessed target. Watch boundaries and final-merge, scope-expansion, and genuine needs-human decisions remain in force.
 
 After a stack submit, hand off the bottom open non-draft PR with the derived `posture:stack-ready`, or `posture:stack-land` when the user explicitly asked to land, plus stack-wide scope when a pipeline submitted the stack. Report that ownership transfer so an outer orchestrator does not start a second bare babysit on the current branch.
 
@@ -54,18 +59,18 @@ After a stack submit, hand off the bottom open non-draft PR with the derived `po
 
 In `mode:pipeline`, the last thing this skill writes is its return to the caller. It ends this skill, not the turn. The caller runs in this same session, and its next step follows the return. That return is the structured result after this run waited for `ce-babysit-pr`, or the report already written when the handoff does not fire.
 
-Never start babysit mechanics yourself: do not run `pr-snapshot`, arm a watcher, or reconstruct the loop. Never substitute `ci-watcher`, `gh pr checks --watch`, a host's own PR-watch tool on its own, ad-hoc polls, or a promise to babysit later. `ce-babysit-pr` decides how it gets woken, including through a host's tool when host instructions dictate PR waits. **Handoff blocked:** if the skill cannot be loaded or started, stop and report the failure. Do not invent a parallel or narrower watch.
+Never start babysit mechanics yourself: do not run `pr-snapshot`, arm a watcher, or reconstruct the loop. Never substitute `ci-watcher`, checks-watch, a host's own PR-watch tool on its own, ad-hoc polls, or a promise to babysit later. `ce-babysit-pr` decides how it gets woken, including through a host's tool when host instructions dictate PR waits. **Handoff blocked:** if the skill cannot be loaded or started, stop and report the failure. Do not invent a parallel or narrower watch.
 
-A `babysit:` token on this invocation decides this run whatever the config says — `off` skips, `continuous` and `checkpoint` force that mode and run even under a standing opt-out. With no such token, the resolved `auto_babysit` above decides.
+Resolve eligibility and all opt-outs before choosing a mode. `babysit:off` skips monitoring for this run. `babysit:continuous` and `babysit:checkpoint` select the mode only when monitoring is otherwise authorized; neither overrides an opt-out or a "Do not fire" case.
 
 A draft-only stack submit is a hard residual before babysit when babysit is on.
 
 **Do not fire (auto-detected, no flag needed):** the automatic handoff does not start in any of these cases.
 - `mode:pipeline` **except** when this run completed a stack-mode submit (then hand off with the derived posture as above).
-- Description-only or description-update mode.
+- Description-only, description-update, or factual apply without shipping.
 - No PR created or updated this run.
 - A non-GitHub host.
-- A **draft PR** this run created or updated. A draft is the author's not-ready signal: announce the skip, and say `ce-babysit-pr` can start once the PR is ready. An explicit `babysit:continuous` or `babysit:checkpoint` still forces the watch — pass `watch` or `checkpoint` into the invocation so its draft boundary arms.
+- A **draft PR** this run created or updated. A draft is the author's not-ready signal: skip automatic handoff and say `ce-babysit-pr` can start once the PR is ready. A mode token is not authorization to monitor a draft.
 - **A head branch you cannot push to.** **Fork PRs are drivable — not a hard-off** when you can push the head (common for a branch this skill just pushed): babysit reads state on the **base** repo and pushes fixes to the **head** repo. Hard-off only when the head is not pushable.
 **Soft-degrade (after successful handoff only):** `ce-babysit-pr` decides whether checkpoint mode applies and owns its report and resume invocation. Checkpoint is not a substitute for a failed handoff.
 
@@ -74,9 +79,12 @@ A draft-only stack submit is a hard residual before babysit when babysit is on.
 The body **must** be written to a temp file and passed via `--body-file <path>`. Never use `--body-file -`, stdin pipes, heredoc-to-stdin, or `--body "$(cat ...)"` — wrappers and stdin handling can silently produce an empty PR body while `gh` still exits 0 and returns a URL.
 
 ```bash
-BODY_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-pr-body.XXXXXX") && cat >> "$BODY_FILE" <<'__CE_PR_BODY_END__'
+ROOT=$(jj workspace root) || exit
+mkdir -p "$ROOT/.tmp" || exit
+BODY_FILE=$(mktemp "$ROOT/.tmp/pr-body.XXXXXX") || exit
+cat >> "$BODY_FILE" <<'__PR_BODY_END__'
 <the composed body markdown goes here, verbatim>
-__CE_PR_BODY_END__
+__PR_BODY_END__
 ```
 
 The quoted sentinel keeps `$VAR`, backticks, and any literal `EOF` inside the body from being expanded.
@@ -84,10 +92,12 @@ The quoted sentinel keeps `$VAR`, backticks, and any literal `EOF` inside the bo
 For `<TITLE>`: substitute verbatim. If it contains `"`, `` ` ``, `$`, or `\`, escape them or switch to single quotes.
 
 ```bash
-gh pr create --title "<TITLE>" --body-file "$BODY_FILE"   # new PR
-gh pr edit   --title "<TITLE>" --body-file "$BODY_FILE"   # existing PR
+GIT_DIR=$(jj git root) gh pr create -R "<base-owner>/<repo>" --base "<base>" --head "<verified-head-selector>" --title "<TITLE>" --body-file "$BODY_FILE"
+GIT_DIR=$(jj git root) gh pr edit "<pr-url>" --title "<TITLE>" --body-file "$BODY_FILE"
 ```
 
-**Screenshots.** When the body references local images from `references/visual-evidence.md`, create the body file in the images' directory so each `./<name>.png` reference resolves: `BODY_FILE=$(mktemp "<images-dir>/ce-pr-body.XXXXXX")`. Add one `--attach "<images-dir>/<name>.png#<alt text>"` per image to the create or edit command. `gh` uploads each file and rewrites the matching reference to its GitHub URL.
+For create, use the bookmark name as the head selector for same-repo work, or the verified `owner:bookmark` for a fork; this is distinct from the branch-name-only list filter. If the CLI cannot target the verified fork head, report the blocker rather than falling back to a different head.
 
-A file `gh` rejects before uploading, such as a missing file or an image over 10 MB, makes it exit non-zero without creating or editing the PR; stderr names the file. An upload that fails after others succeeded can still leave the PR created or updated, and `gh` then still prints its URL. So whatever the exit status, do not run `gh pr create` a second time. Find the PR from the printed URL, or the way the new-PR re-check above does when none was printed, and read its body with `gh pr view "<pr-url>" --json body`. If any image reference there still points at a local path, edit that PR's body on GitHub to remove those references and keep everything else. If the create or edit did not apply, apply the body again without the images that failed. Either way, report which images did not upload.
+**Screenshots.** When the body references local images from `references/visual-evidence.md`, create the body file in the images' directory under the workspace's `.tmp`, so each `./<name>.png` reference resolves: `BODY_FILE=$(mktemp "<images-dir>/pr-body.XXXXXX")`. Add one `--attach "<images-dir>/<name>.png#<alt text>"` per image to the create or edit command. `gh` uploads each file and rewrites the matching reference to its GitHub URL.
+
+A file `gh` rejects before uploading, such as a missing file or an image over 10 MB, makes it exit non-zero without creating or editing the PR; stderr names the file. An upload that fails after others succeeded can still leave the PR created or updated, and `gh` then still prints its URL. Do not retry create without first proving there is no PR. Find the PR from the printed URL or repeat the scoped presence query above, and read its body with `GIT_DIR=$(jj git root) gh pr view "<pr-url>" --json body`. If an image reference still points at a local path, edit only to remove failed references. If the body did not apply, retry without the failed images after determining whether to edit the exact existing PR or create once verified absent. Report which images did not upload.

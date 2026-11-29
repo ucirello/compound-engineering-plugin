@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bring a repo's Compound Engineering config files up to date with the bundled template.
+"""Bring a repo's RocketClaw config files up to date with the bundled template.
 
 Subcommands (each prints one JSON object on stdout):
 
@@ -14,7 +14,7 @@ Subcommands (each prints one JSON object on stdout):
                              verify again, then replace the layer's file with the draft
 
 L is `tracked` (config.yaml) or `local` (config.local.yaml). `--repo DIR` overrides
-the repository root (default: the git top level of the working directory).
+the workspace root (default: the enclosing JJ workspace).
 
 Exit 0 when the command did its job (status always; draft drafted or found nothing
 to do; verify and apply passed). Exit 1 when the file is refused, a change is not
@@ -66,13 +66,17 @@ VERSION_LINE = re.compile(r"^# ce-config-template-version:(.*)$")
 ANCHOR_OR_ALIAS = re.compile(r"(?:^|:\s+|-\s+|[\[{,]\s*)[&*][A-Za-z0-9_-]")
 BLOCK_SCALAR = re.compile(r"(?:^|:\s+|-\s+)[|>][-+0-9]*\s*$")
 LEGACY_LOCAL_MARKERS = (
-    "# Compound Engineering -- local config",
-    "# Copy to .compound-engineering/config.local.yaml",
+    "# RocketClaw -- local config",
+    "# Copy to .rocketclaw/config.local.yaml",
+)
+LEGACY_BRAND = re.compile(r"\bCompound[ -]Engineering\b", re.IGNORECASE)
+LEGACY_BADGE_COMMENT = re.compile(
+    r"# New PRs include a generic Compound[ ]Engineering badge by default\. Set false to"
 )
 
 MARKER = "# --- Kept from the previous file: settings this plugin does not recognize, and notes ---"
 LOCAL_HEADER = [
-    "# Compound Engineering -- checkout-local overrides. Keep this file gitignored.",
+    "# RocketClaw -- checkout-local overrides. Keep this file gitignored.",
     "# A setting here wins over config.yaml for this checkout; docs_root is read",
     "# only from config.yaml. config.example.yaml lists every setting.",
 ]
@@ -217,7 +221,8 @@ class Parsed:
         return find_version(self.raw_lines)
 
     def is_legacy_local(self):
-        return any(line.startswith(marker) for line in self.raw_lines for marker in LEGACY_LOCAL_MARKERS)
+        return any(LEGACY_BRAND.sub("RocketClaw", line).lower().startswith(marker.lower())
+                   for line in self.raw_lines for marker in LEGACY_LOCAL_MARKERS)
 
 
 def find_version(lines):
@@ -289,7 +294,13 @@ class Bundle:
         return None
 
     def is_known(self, line):
-        return line in self.known or line == MARKER or bool(VERSION_LINE.match(line))
+        if line in self.known or line == MARKER or VERSION_LINE.match(line):
+            return True
+        # Match previous generated branding only, not user-authored comments.
+        old_path = re.sub(r"\.compound[-]engineering\b", ".rocketclaw", line, flags=re.IGNORECASE)
+        old_path = LEGACY_BRAND.sub("RocketClaw", old_path)
+        old_path = re.sub(r"(?<= or )[/]tmp(?= path \(solo\)$)", "workspace-local .tmp", old_path)
+        return old_path in self.known or bool(LEGACY_BADGE_COMMENT.fullmatch(line))
 
     def candidates(self, key):
         return difflib.get_close_matches(key, sorted(self.slots), n=3, cutoff=0.75)
@@ -772,23 +783,25 @@ def repo_root(arg):
     if arg:
         return os.path.abspath(arg)
     try:
-        out = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["jj", "workspace", "root"], cwd=os.getcwd(),
+                             capture_output=True, text=True, timeout=10)
         if out.returncode == 0 and out.stdout.strip():
             return out.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         pass
-    path = os.getcwd()
-    while True:
-        if os.path.exists(os.path.join(path, ".git")):
-            return path
-        parent = os.path.dirname(path)
-        if parent == path:
-            return None
-        path = parent
+    return None
 
 
 def layer_path(repo, layer):
-    return os.path.join(repo, ".compound-engineering", LAYER_FILES[layer])
+    return os.path.join(repo, ".rocketclaw", LAYER_FILES[layer])
+
+
+def scratch_root(repo):
+    path = os.path.join(os.path.realpath(repo), ".tmp")
+    if os.path.islink(path):
+        raise OSError(f"refusing symlinked scratch directory: {path}")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    return path
 
 
 def emit(payload, code=0):
@@ -862,7 +875,7 @@ def cmd_draft(bundle, repo, args):
         return emit({"ok": True, "layer": layer, "state": state, "action": "none", "keys": report})
 
     lines = render(bundle, layer, original, changes)
-    workdir = tempfile.mkdtemp(prefix=DRAFT_PREFIX)
+    workdir = tempfile.mkdtemp(prefix=DRAFT_PREFIX, dir=scratch_root(repo))
     draft_path = os.path.join(workdir, LAYER_FILES[layer])
     changes_path = os.path.join(workdir, "changes.json")
     text = to_text(original, lines)
@@ -910,11 +923,12 @@ def cmd_verify(bundle, repo, args):
     return emit({"ok": problem is None, "layer": args.layer, "verify": problem or "ok"}, 0 if problem is None else 1)
 
 
-def remove_draft_files(draft_path, changes_path):
+def remove_draft_files(repo, draft_path, changes_path):
     """Delete only the two files `draft` wrote, then their directory if it is now empty."""
     workdir = os.path.dirname(os.path.abspath(draft_path))
     if not (os.path.basename(workdir).startswith(DRAFT_PREFIX)
-            and os.path.dirname(os.path.realpath(workdir)) == os.path.realpath(tempfile.gettempdir())):
+            and not os.path.islink(workdir)
+            and os.path.dirname(os.path.realpath(workdir)) == scratch_root(repo)):
         return
     for path in (draft_path, changes_path):
         if os.path.dirname(os.path.abspath(path)) == workdir and os.path.basename(path) in (
@@ -938,7 +952,7 @@ def cmd_apply(bundle, repo, args):
         return emit({"ok": False, "layer": args.layer, "applied": False, "verify": problem}, 1)
     with open(os.path.abspath(args.draft), "rb") as fh:
         data = fh.read()
-    fd, tmp = tempfile.mkstemp(prefix=".refresh-", dir=os.path.dirname(path))
+    fd, tmp = tempfile.mkstemp(prefix=".refresh-", dir=scratch_root(repo))
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -948,13 +962,13 @@ def cmd_apply(bundle, repo, args):
         if os.path.exists(tmp):
             os.unlink(tmp)
         return emit({"ok": False, "layer": args.layer, "applied": False, "verify": str(exc)}, 1)
-    remove_draft_files(args.draft, args.changes)
+    remove_draft_files(repo, args.draft, args.changes)
     return emit({"ok": True, "layer": args.layer, "applied": True, "file": path,
                  "sha256": hashlib.sha256(data).hexdigest()})
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Refresh Compound Engineering config files.")
+    parser = argparse.ArgumentParser(description="Refresh RocketClaw config files.")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("status", "draft", "verify", "apply"):
         cmd = sub.add_parser(name)
@@ -967,7 +981,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     repo = repo_root(args.repo)
     if repo is None:
-        return emit({"ok": False, "error": "not inside a git repository"}, 1)
+        return emit({"ok": False, "error": "not inside a JJ workspace"}, 1)
     bundle = Bundle()
     return {"status": cmd_status, "draft": cmd_draft, "verify": cmd_verify, "apply": cmd_apply}[args.command](
         bundle, repo, args)

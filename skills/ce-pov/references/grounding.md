@@ -6,29 +6,30 @@ Read this before dispatching scouts. It defines how the Ground step (SKILL.md Ph
 
 Dispatch is tiered by task shape, never hardcoded to a model name:
 
-- **Extraction tier** — the project-grounding scout and the precedent-&-activity scout: search-and-quote work. Use the platform's cheapest capable model when the harness exposes a known override; otherwise inherit.
-- **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
+- **Extraction tier** — the project-grounding scout and the precedent-&-activity scout: search-and-quote work. Prefer the cheapest capable model.
+- **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Prefer a capable mid-tier model.
 - **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+User and project instructions and active configuration establish desired models and tiers. Use `opencode.models` for accessible IDs and variants when choosing a model is permitted. If host policy requires the user to request a model explicitly, do not pass an optional model argument on the strength of project configuration or tier guidance alone. When an inherited model can do the task, use it with the same read budget; disclose an unmet binding model requirement.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
-
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+This skill explicitly requests native scout delegation when grounding needs it. Under a user-or-skill permission rule that is sufficient; an unconditional prohibition, denial, or missing tool still applies. Separately check effective `experimental.subagent_depth` using `opencode debug paths` or `opencode debug paths config` and the precedence of active config sources. Deep delegation requires depth at least `3`; this does not prove the current run has nesting left. Classify launch failures from actual errors. Correct a recoverable bad argument once if no agent launched, or await temporary capacity within the available budget. Do not retry a denial or escape a depth limit through another harness. When a scout cannot run, gather its bounded evidence inline where possible, record the reason and any missing facts, and lower confidence; inline gathering never counts as independent panel coverage.
 
 Create the scratch dir once, and reuse the echoed path for every scout this run:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+# workspace_root is the resolved absolute JJ workspace or local project root.
+umask 077
+for dir in "$workspace_root/.tmp" "$workspace_root/.tmp/rocketclaw" "$workspace_root/.tmp/rocketclaw/ce-pov"; do
+  [ ! -L "$dir" ] && mkdir -p "$dir" && [ -d "$dir" ] &&
+    [ ! -L "$dir" ] && [ -O "$dir" ] && [ -w "$dir" ] ||
+    { printf 'Unsafe or unavailable scratch path: %s\n' "$dir" >&2; exit 1; }
+done
+SCRATCH_DIR="$(mktemp -d "$dir/run-XXXXXXXX")" || exit 1
+printf '%s\n' "$SCRATCH_DIR"
 ```
+
+If this fails, report the blocker and use bounded inline grounding where
+possible. Do not use a system temporary directory.
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 

@@ -182,11 +182,37 @@ def prepared_content(record: dict) -> dict:
     }
 
 
+def workspace_root() -> Path | None:
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=Path.cwd(),
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+    except FileNotFoundError:
+        return None
+    return Path(result.stdout.rstrip("\r\n")) if result.returncode == 0 else None
+
+
+def scratch_root(root: Path | None) -> Path:
+    path = (root or Path.cwd()) / ".tmp"
+    path.mkdir(exist_ok=True)
+    return path
+
+
+def checkpoint_directory(path: Path, root: Path | None) -> Path:
+    scratch = scratch_root(root)
+    require(scratch.stat().st_dev == path.parent.stat().st_dev,
+            "handoff destination and local .tmp must share a filesystem for atomic checkpoints")
+    return scratch
+
+
 def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     if checkpoint:
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-feedback-", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(
+                dir=checkpoint_directory(path, workspace_root()), prefix=".pending-feedback-", delete=False,
+            ) as temp:
                 temporary = Path(temp.name)
                 temp.write(raw)
                 temp.flush()
@@ -205,9 +231,20 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
 
 
 def github_json(host: str, endpoint: str) -> dict:
+    root = workspace_root()
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    if root is not None:
+        backend = subprocess.run(
+            ["jj", "git", "root"], cwd=root,
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        env["GIT_DIR"] = backend.stdout.rstrip("\r\n")
+        require(backend.returncode == 0 and bool(env["GIT_DIR"]),
+                "could not resolve the target JJ workspace's Git backend")
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
-        capture_output=True, text=True, encoding="utf-8", check=False,
+        cwd=root or Path.cwd(), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
     return object_value(json.loads(result.stdout), "GitHub response")
@@ -257,11 +294,17 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        root = workspace_root()
+        path = (Path(args.path).absolute() if args.path else
+                Path(tempfile.mkdtemp(dir=scratch_root(root), prefix="ce-pending-feedback-")) / "pending.json")
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
-        with tempfile.TemporaryFile(dir=path.parent):
+        with tempfile.TemporaryFile(dir=checkpoint_directory(path, root)):
             pass
+        # Still verify that the supplied destination permits new directory entries
+        # without creating the actual handoff early. This is a read-only check;
+        # create continues to enforce exclusive creation.
+        require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
         print(json.dumps({"handoff": str(path)}))
         return
     path = Path(args.path).absolute()
@@ -275,7 +318,15 @@ def main() -> None:
         write_record(path, raw, checkpoint=args.command == "checkpoint")
     output = {"handoff": str(path), "record": record}
     if args.command == "inspect-publication":
-        output["publication"] = inspect_publication(record)
+        publication = inspect_publication(record)
+        if publication["verified"]:
+            try:
+                with tempfile.TemporaryFile(dir=checkpoint_directory(path, workspace_root())):
+                    pass
+                require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
+            except (OSError, ValueError) as error:
+                publication.update(verified=False, reason=f"cannot safely checkpoint: {error}")
+        output["publication"] = publication
     # The record holds reply text, so write UTF-8 instead of the locale codec (cp1252 on Windows).
     sys.stdout.buffer.write((json.dumps(output, ensure_ascii=False) + "\n").encode("utf-8"))
 

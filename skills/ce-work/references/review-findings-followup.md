@@ -55,7 +55,7 @@ The lead agent decides which findings to act on, groups the work, reviews the di
 
 ### Where each fix runs
 
-Dispatch file-grouped subagent batches when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. Apply every other fix in this context: one whose code is already in your context from this session's work, or a small region you can read without materially growing this context. The lead agent stays active through tests, commits, and the handoff, so loading many cited files here is the cost delegation avoids.
+This reference explicitly requests OpenCode native subagents for file-grouped batches when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. Follow the separate delegation, model-selection and nesting checks in `references/execution-strategy.md`; when dispatch cannot start, use its permitted inline path and report any unresolved verification. Apply every other fix in this context: one whose code is already in your context from this session's work, or a small region you can read without materially growing this context. The lead agent stays active through tests, commits, and the handoff, so loading many cited files here is the cost delegation avoids.
 
 **Batching (primary rule: group by file):**
 
@@ -69,9 +69,9 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Work through assigned `#` in severity order; at each `file:line`, skip with a one-line reason if evidence no longer matches
 - Follow the review and permission rules above; choose technical fixes from project evidence and return decisions that still need the user
 - Do not re-run `ce-code-review`
-- Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
+- Shared-directory fallback: do not snapshot or mutate JJ state; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** orchestrator integrates any isolated worker results under `references/execution-strategy.md`, reviews diffs (scope = assigned `#` only), and runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite). For the canonical commit, read and follow the complete message-composition and owned-path rules in `references/implementation-loop.md`; describe the verified fixes and reference the findings addressed using repository syntax. Repeat until all batches complete.
 
 ### Summary (required)
 

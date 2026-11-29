@@ -24,6 +24,8 @@ Most requests ask why something in the project has its current shape, or how it 
 
 For a why question, answer from the record: the commits and pull requests that introduced the target and later changed it, their review discussion and linked issues, code comments, and any plan or learning they cite. Cite what the authors wrote, with the commit, pull request, or file it came from. Stay within the request's source restrictions. Access to team chat is not permission to search it when the calling workflow makes that opt-in.
 
+Run JJ history and diff commands from the target workspace's absolute root. For repository-scoped `gh` calls, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh …)` with the actual arguments.
+
 For a how question, read the source and the tests that cover it. A file name or a conversation claim does not establish behavior. Follow the trigger through its state changes and the components it passes between to its effect, citing file and line. Keep the conditions and failure paths that matter to the requested use.
 
 Mark your own inferences as inferences, separate from documented reasons. Say what the record does not answer; a missing search result does not prove there was no reason. Check that a historical constraint still applies before presenting it as a current requirement.

@@ -6,11 +6,11 @@ Use fresh contexts that receive neither the coordinator's preferred answer nor s
 
 Name the independent authors **Baker A**, **Baker B**, and so on in dispatch labels and payloads. Use “bakers” for the workers in progress updates and “candidates” for their proposed solutions.
 
-Honor explicit candidate model choices or mixes, otherwise the caller's resolved model preference. Without a model preference, seek different model families across the bakers. Prefer native host access to serve the selected models, then try available authorized model CLIs for families the host cannot serve. If those routes are unavailable or fail, use fresh agents on the host's own model and disclose the fallback. An explicit restriction on models or providers still applies; do not silently substitute for a required model.
+Honor explicit candidate model choices or mixes, otherwise the caller's resolved model preference. Without a model preference, seek different model families across the bakers. Use `opencode.models` to resolve exact model IDs and available tiers when selection is authorized, and dispatch through OpenCode's native subagent tool. Keep configured choices and tiers as routing intent, not permission to override the model. If host policy requires an explicit user model request, omit the optional `model` argument without that request. Use fresh agents on the inherited model if it satisfies the requirements and disclose any unmet preference. A required model, mix, tier, or provider restriction is not interchangeable with a preference: report incomplete coverage if it cannot be met.
 
-Bake-off owns candidate dispatch. Use the host's actual capabilities and each available CLI's current help to establish supported model selection, a fresh context, read scope, output collection, and cancellation. Keep CLI calls direct and scoped; do not invoke the peer-job Python framework or build a new dispatch system for this task. Do not invent model IDs or flags, install tools, or change credentials. A failed route should lead to the next usable route within budget, not repeated setup or troubleshooting. Cancel any outstanding attempt before replacing it, and count actual candidate launches against the run's allowance.
+Bake-off owns candidate dispatch. This skill explicitly requests native subagents and satisfies a rule permitting delegation when the user or an applicable loaded skill requests it. A higher-priority prohibition or actual denial still applies. Delegation permission, model override permission, and remaining nesting depth are separate. Check depth for the active workspace from OpenCode V2 configuration sources (`opencode api get '/api/config?location%5Bdirectory%5D=<URL-encoded-absolute-workspace-root>'`; inspect the source array in precedence order, not an effective-config envelope) and the current nesting level. Classify failures from the actual tool response: depth/capacity, denied delegation, rejected model argument, or missing tool. Use an allowed native route within budget if one remains; never retry a denied operation or bypass the host through shell or another harness. Cancel any outstanding attempt before replacing it, and count actual candidate launches against the run's allowance.
 
-Before external dispatch, briefly name the recipient and material it will inspect unless already disclosed. Stay within existing authority and read scope. CLI availability or authentication does not authorize a new recipient. Model diversity is a preference, not a completion requirement; fresh contexts remain required even when all bakers use the same model. Every baker is a read-only author returning its artifact to the coordinator, which owns persistence. Without enough fresh contexts through any permitted route, report incomplete rather than perform same-context roleplay.
+Before sending material to an already authorized external provider through OpenCode, briefly name the recipient and material it will inspect unless already disclosed. Stay within existing authority and read scope; model availability does not authorize a new recipient. By default model diversity is a preference, not a completion requirement; fresh contexts remain required even when all bakers use the same model, and same-model independence does not establish cross-model coverage. Every baker is a read-only author returning its artifact to the coordinator, which owns persistence. Without enough fresh contexts through permitted native delegation, report incomplete rather than perform same-context roleplay.
 
 Give each candidate the common brief, source pointers and complete relevant grounding, settled decisions, active project constraints, permitted read scope, fidelity, and remaining time. Convey the read-only author contract in every payload: return the artifact in the response, without file writes or child dispatch. Scope each to its own candidate and forbid reading sibling scratch. These are cooperative boundaries unless the host enforces them. Do not claim filesystem isolation merely because paths differ.
 
@@ -18,20 +18,24 @@ Ask each candidate to return an approach sketch at the requested fidelity, with 
 
 ## Scratch and completion
 
-Create private run scratch once:
+Create private run scratch once. Run from the verified workspace root (`jj workspace root`; see the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace)). Outside a JJ repository, use the absolute local project directory instead; do not treat a failed lookup in a known JJ workspace as permission to fall back. Ensure workspace-local `.tmp/` is ignored before writing scratch.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-bakeoff") || exit 1;
-SCRATCH_DIR=$(mktemp -d "$SCRATCH_ROOT/ce-bakeoff/run-XXXXXX") || exit 1;
-echo "$SCRATCH_DIR";
+ROOT=$(pwd -P) || exit 1
+SCRATCH_ROOT="$ROOT/.tmp/rocketclaw/ce-bakeoff"
+umask 077
+for dir in "$ROOT/.tmp" "$ROOT/.tmp/rocketclaw" "$SCRATCH_ROOT"; do
+  if [ -L "$dir" ]; then echo "unsafe scratch symlink: $dir" >&2; exit 1; fi
+  mkdir -p -- "$dir" || exit 1
+  if [ -L "$dir" ] || [ ! -O "$dir" ] || [ ! -w "$dir" ]; then
+    echo "scratch directory must be owned and writable: $dir" >&2
+    exit 1
+  fi
+done
+SCRATCH_DIR=$(mktemp -d "$SCRATCH_ROOT/run-XXXXXX") || exit 1
+echo "$SCRATCH_DIR"
 ```
 
-Use separate candidate artifacts in this run directory, written by the session orchestrator from actual returns. Keep shared input separate from candidate outputs. When an elevation adapter creates a private handoff bundle, let it own that bundle; carry the same evidence into each candidate without exposing sibling results.
+Use separate candidate artifacts in this run directory, written by the coordinator from actual returns. Keep shared input separate from candidate outputs; carry the same evidence into each candidate's native handoff without exposing sibling results.
 
-Inspect actual completion receipts and returned artifacts before counting candidates. Record launch failures, dropouts, and model attribution as observed; missing model receipts stay unverified. Do not count a dispatch announcement or promised file as a completed candidate. Cancel or reap outstanding workers through the owning lifecycle before closing the run.
+Inspect actual completion receipts and returned artifacts before counting candidates. Record launch failures, dropouts, and observed model identity in the private run record; missing model receipts stay unverified. Do not count a dispatch announcement or promised file as a completed candidate. Cancel or reap outstanding workers through the owning lifecycle before closing the run.

@@ -17,7 +17,7 @@ A defined goal with undeveloped alternatives belongs here, including supplied ro
 
 Produce non-executable artifacts at the requested fidelity: approach briefs, architectural sketches, product mechanisms, or directional pseudocode. Concrete means the mechanism and its consequential tradeoffs can be assessed. Runtime claims require experiments, which `ce-optimize` runs; experience-dependent choices need `ce-prototype`. Identify those evidence needs rather than claim sketches prove them.
 
-Invocation authorizes scoped reading, candidate and judge delegation through available authorized model access, private scratch writes, and artifact verification. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. The caller supplies candidate model preferences and constraints; Bake-off dispatches the candidates as `references/candidates.md` describes. Judge dispatch follows `references/judging.md`. A requested oracle panel is still run by `ce-pov`, not here.
+Invocation authorizes scoped reading, native candidate and judge delegation where host policy permits, private scratch writes, and artifact verification. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. The caller supplies resolved model preferences and constraints, including applicable configured choices and tiers; Bake-off dispatches the candidates as `references/candidates.md` describes. Judge dispatch follows `references/judging.md`. A requested oracle panel is still run by `ce-pov`, not here.
 
 ## Announce and develop
 
@@ -41,7 +41,7 @@ Verify the final synthesis using `references/verification.md` before declaring a
 
 ## Return
 
-Return the outcome (selected, unresolved, or incomplete), brief, selected artifact if any, actual candidate comparison, decisive rationale, incorporated contributions and their origins, material rejections, verification and remaining evidence needs, participation/dropouts, and budget/usage limits. Do not replace candidate substance with labels or a score total.
+Return the outcome (selected, unresolved, or incomplete), brief, selected artifact if any, actual candidate comparison, decisive rationale, incorporated contributions identified by candidate label, material rejections, verification and remaining evidence needs, participation/dropouts, and budget/usage limits. Report unmet model or independence requirements as coverage gaps. Do not replace candidate substance with labels or a score total.
 
 The user-facing close names the selected approach and why, material synthesis, and unresolved limits. The full comparison can live in the decision record. An internal invocation returns to its caller without a menu or downstream action; the caller incorporates the result into its existing artifact and preserves its normal approval and handoff boundaries.
 

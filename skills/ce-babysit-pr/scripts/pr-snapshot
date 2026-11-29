@@ -47,6 +47,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from urllib.parse import quote, urlsplit
 
 IS_WINDOWS = sys.platform == "win32"
@@ -289,25 +290,35 @@ def _iso(dt):
     return dt.isoformat()
 
 
-def _run(cmd):
+def _run(cmd, *, timeout=None):
     # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
     # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
     env = os.environ.copy()
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
+    if cmd[0] == "gh":
+        # Every live skill invocation runs from its verified absolute workspace root.
+        # For explicit-repository API calls outside JJ, gh needs no local context.
+        root = _jj_git_root(os.getcwd())
+        if root:
+            env["GIT_DIR"] = root
+        else:
+            env.pop("GIT_DIR", None)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                          env=env, timeout=timeout)
 
 
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
-    return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
-    )
+@lru_cache(maxsize=1)
+def _jj_git_root(workspace_root):
+    try:
+        result = subprocess.run(
+            ["jj", "git", "root"], cwd=workspace_root, capture_output=True,
+            text=True, encoding="utf-8", timeout=10,
+        )
+        return result.stdout.strip() if result.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
 
 
 def _run_checked(cmd, label):
@@ -479,8 +490,8 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     `baseRefOid` is retained only as historical PR metadata. Current identity comes from both the
     PR's `baseRef.target.oid` and an exact Git-ref read; a usable generated test merge must then
     name that base and the observed PR head as its two parents. Some valid private-repository OAuth
-    sessions return 404 from the REST Git-ref endpoint, so that response falls back to the Git
-    transport while preserving exact-ref matching and non-interactive failure behavior.
+    sessions return 404 from the REST Git-ref endpoint, so probe the repository's fully
+    qualified ref independently of the PR GraphQL object in that case.
     """
     historical_oid = (merge_identity or {}).get("baseRefOid")
     head_oid = (merge_identity or {}).get("headRefOid")
@@ -518,29 +529,24 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     current_oid = (r.stdout or "").strip()
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
         exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
         try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
+            fallback = _run([
+                "gh", "api", "graphql", *_host_args(host),
+                "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"ref={exact_ref}",
+                "-f", "query=query($owner:String!,$name:String!,$ref:String!){"
+                "repository(owner:$owner,name:$name){ref(qualifiedName:$ref){"
+                "prefix name target{oid}}}}",
+            ], timeout=30)
+            if fallback.returncode == 0:
+                payload = json.loads(fallback.stdout)
+                repo_data = (payload.get("data") or {}).get("repository") or {}
+                exact = repo_data.get("ref") or {}
+                if (not payload.get("errors") and exact.get("prefix") == "refs/heads/"
+                        and exact.get("name") == ref):
+                    current_oid = (exact.get("target") or {}).get("oid")
+                    r = fallback
+        except (subprocess.TimeoutExpired, OSError, ValueError, AttributeError):
+            pass  # Keep the REST failure: the exact ref was not independently proven.
     if r.returncode != 0 or not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
@@ -1394,7 +1400,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted in workspace-local .tmp across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):

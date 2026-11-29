@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .context/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -184,6 +184,12 @@ structure:
         type: string
         enum: [running, waiting, blocked, final]
         description: "running inside a tick; waiting on recorded pending waits or on the user's wrap-up choice; blocked on something outside the loop (report it, do not spin); final after CP-5"
+      workspaces:
+        type: array
+        description: "Run-owned workspace inventory: experiment or control role, registered name, absolute path, exact base commit ID, ownership/lifecycle authority, copied setup inputs, and creation/retirement status. Write and verify before dispatch and update after retirement."
+      pending_integration:
+        type: object
+        description: "Crash-recovery record for an authorized bookmark advance: old best, verified new commit ID, experiment identity and final decision evidence. Clear only after integration and updated best are read back."
       tick:
         type: integer
         description: "Completed ticks (batches) so far"
@@ -453,7 +459,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Full JJ commit ID on the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string
@@ -472,7 +478,7 @@ experiment_entry:
 # ============================================================================
 #
 # Written by the measuring party immediately after measurement, before CP-3.
-# Local backends write it at the experiment worktree root with metrics only.
+# Local backends write it at .tmp/rocketclaw/ce-optimize/result.yaml in the experiment workspace with metrics only.
 # A remote worker writes it at its checkout root, commits it on the result ref,
 # and the orchestrator copies it to <state-root>/exp-<NNN>-result.yaml.
 

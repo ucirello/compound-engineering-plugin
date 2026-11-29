@@ -161,6 +161,8 @@ encode_omp_raw_cwd() {
             printf -- '-%s' "$rel"
             ;;
         *)
+            # Historical omp bucket lookup only. This reads the legacy base
+            # path to reproduce omp's key; it never writes scratch output there.
             canon_tmp="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || canon_tmp=""
             case "$cwd" in
                 "$canon_tmp")

@@ -16,6 +16,7 @@ Check whether the input is:
 1. Read the YAML spec file. The orchestrating agent parses YAML natively -- no shell script parsing.
 2. Validate the spec against **every** rule in the `validation_rules` section of `references/optimize-spec-schema.yaml`. That section is the single source of truth for what a valid spec requires. Do not rely on a remembered subset; conditional rules such as the singleton-rubric and exclusive-resources requirements live only there.
 3. If any rule fails, report the specific failures and ask the user to fix them before proceeding
+   - A legacy `execution.backend: codex` or `codex_security` setting does not grant OpenCode permissions. Ask the user to select a supported backend and remove the obsolete setting; do not silently rewrite an approved spec or reuse approval against a changed digest.
 
 **If description provided:**
 1. Analyze the project to understand what can be measured. `references/usage-guide.md` has longer kickoff prompt shapes if the interview needs them.

@@ -10,28 +10,64 @@ Resolve the question directory once, at the start of the run, and reuse the abso
 
 `RUN_SLUG` is `<date>-<short-question-slug>` for the run; `QUESTION_SLUG` is `NN-<question-slug>` for the question being built. A run that covers a second related question resolves a second question directory under the same run directory.
 
-Settle durability before you run this block; it reads both decisions once and there is no second pass. Set `RUN_KEEP="no"` when the user asked that this run not be left in the repo, and run the block as it stands — it sends the run to OS temp and nothing else changes. Otherwise, when the run is inside a git repository, probe the repo root for `.context/compound-engineering/`; if it is not covered, offer to append that one line to the repo-root `.gitignore`, appending only if the user agrees and leaving the rest of the file alone. A run that is headed for OS temp either way gets no offer.
+Resolve the absolute workspace root with `jj workspace root` from the project directory. If there is no JJ workspace, use the absolute local project directory (`pwd -P`) for temporary storage. If the user disallows writing even to workspace-local temporary storage, stop. When the run can be kept and there is a JJ workspace, probe `.context/` using the function below. For a visible directory (exit 1), offer to append `.context/` to the workspace-root `.gitignore`; append only if the user agrees, leaving the rest of the file alone, then verify coverage again. An indeterminate probe (exit 2) is not evidence of ignore coverage. Skip the `.context/` offer when the run is headed for temporary storage anyway.
+
+From the absolute JJ workspace root, temporarily place an empty probe in the candidate directory and check whether JJ snapshots it. Force auto-track for that single file, so a restrictive user setting does not masquerade as an ignore rule. Use `--no-integrate-operation` to keep any probe snapshot out of the active operation history. Reject already tracked content under the candidate rather than assuming that an ignore rule protects it. The probe removes only its own file and any directory it created if still empty.
+
+```bash
+jj_ignores_directory() (
+  cd "$WORKSPACE_ROOT" || exit 2
+  dir="$1"
+  [ ! -L "$dir" ] || exit 2
+  tracked=$(jj --ignore-working-copy file list -r @ "$dir") || exit 2
+  [ -z "$tracked" ] || exit 2
+  created=no
+  probe=
+  trap 'if [ -n "$probe" ]; then rm -f -- "$probe"; fi
+        if [ "$created" = yes ]; then rmdir -- "$dir" 2>/dev/null || :; fi' EXIT
+  if [ ! -d "$dir" ]; then
+    (umask 077; mkdir -- "$dir") || exit 2
+    created=yes
+  fi
+  [ ! -L "$dir" ] && [ -O "$dir" ] || exit 2
+  probe=$(mktemp "$dir/.ignore-probe.XXXXXXXX") || exit 2
+  visible=$(jj --no-integrate-operation --config "snapshot.auto-track='file:$probe'" \
+    file list -r @ "file:$probe") || exit 2
+  [ -z "$visible" ] || exit 1
+)
+```
+
+Settle the durability decision before claiming a run directory. In the same shell as the function above, set `WORKSPACE_ROOT` to the verified JJ root (empty outside JJ); use `RUN_KEEP="no"` when the user requested temporary storage or declined the `.context/` append. The resolution rechecks ignore coverage and falls back if the durable path is unsafe. In a JJ workspace, temporary storage also requires `.tmp/` to be ignored; if coverage is missing, explain the blocker and offer the narrow `.tmp/` ignore entry when the user's constraints allow an edit. Verify it before retrying; never silently edit `.gitignore` or switch to global temp.
 
 ```bash
 RUN_SLUG="<YYYY-MM-DD>-<run-slug>";
 RUN_KEEP="yes";
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)";
-TEMP_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$TEMP_ROOT" ] && (umask 077; mkdir -p "$TEMP_ROOT") 2>/dev/null && [ ! -L "$TEMP_ROOT" ] && [ -O "$TEMP_ROOT" ] && [ -w "$TEMP_ROOT" ] || TEMP_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ "$RUN_KEEP" = yes ] && [ -n "$REPO_ROOT" ] && [ ! -L "$REPO_ROOT/.context" ] && [ ! -L "$REPO_ROOT/.context/compound-engineering" ] && git -C "$REPO_ROOT" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-ROOT="$REPO_ROOT/.context/compound-engineering";
+LOCAL_ROOT="${WORKSPACE_ROOT:-$(pwd -P)}";
+TEMP_PARENT="$LOCAL_ROOT/.tmp";
+TEMP_ROOT="$TEMP_PARENT/rocketclaw";
+if [ "$RUN_KEEP" = yes ] && [ -n "$WORKSPACE_ROOT" ] && jj_ignores_directory .context; then
+ROOT="$WORKSPACE_ROOT/.context";
 else
 ROOT="$TEMP_ROOT";
 fi;
 while :; do
+if [ "$ROOT" = "$TEMP_ROOT" ]; then
+  if [ -n "$WORKSPACE_ROOT" ] && ! jj_ignores_directory .tmp; then
+    echo "JJ ignore coverage for $TEMP_PARENT is not verified" >&2; exit 1;
+  fi;
+  if [ -L "$TEMP_PARENT" ] || ! (umask 077; mkdir -p "$TEMP_PARENT") ||
+     [ -L "$TEMP_PARENT" ] || [ ! -O "$TEMP_PARENT" ]; then
+    echo "unsafe or unusable temporary parent: $TEMP_PARENT" >&2; exit 1;
+  fi;
+fi;
 BASE="$ROOT/ce-prototype";
 if [ -L "$ROOT" ]; then echo "unsafe root symlink: $ROOT" >&2;
 elif ! (umask 077; mkdir -p "$ROOT"); then echo "could not create $ROOT" >&2;
 elif [ -L "$ROOT" ] || [ ! -O "$ROOT" ]; then echo "root is not owned by the current user: $ROOT" >&2;
-elif ! chmod 700 "$ROOT"; then echo "could not restrict $ROOT" >&2;
+elif [ "$ROOT" = "$TEMP_ROOT" ] && ! chmod 700 "$ROOT"; then echo "could not restrict $ROOT" >&2;
 elif [ -L "$BASE" ]; then echo "unsafe base symlink: $BASE" >&2;
 elif ! (umask 077; mkdir -p "$BASE"); then echo "could not create $BASE" >&2;
-elif [ ! -O "$BASE" ]; then echo "base is not owned by the current user: $BASE" >&2;
+elif [ -L "$BASE" ] || [ ! -O "$BASE" ]; then echo "unsafe base or not owned by the current user: $BASE" >&2;
 elif ! chmod 700 "$BASE"; then echo "could not restrict $BASE" >&2;
 else break; fi;
 if [ "$ROOT" = "$TEMP_ROOT" ]; then echo "no usable run root" >&2; exit 1; fi;
@@ -47,7 +83,7 @@ chmod 700 "$RUN_DIR" || exit 1;
 echo "$RUN_DIR"
 ```
 
-Three things this block is careful about. The symlink and ownership checks run against both the **root** — the directory sitting in a shared or world-writable location — and the `ce-prototype` directory beneath it, because that one survives between runs: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target rather than anything inside the validated root. Every check is inside the retry loop, so an unsafe in-repo path at either level falls back to OS temp rather than aborting — a hostile or misconfigured `.context` costs the run its durability, not the run itself, and only a temp root that also fails is fatal.
+The symlink and ownership checks cover the root, the temporary parent when used, and the `ce-prototype` directory beneath the root: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target. Do not change the permissions of the shared `.context/` or `.tmp/` parent. An unsafe durable path falls back to checked local `.tmp/` storage; an unsafe temporary path is fatal.
 
 Creating the directory is how it is claimed — never test whether the name is free and then write, which two runs starting together both pass. There is no rejoin: this block runs once per invocation, so a second question never re-derives the run directory and can neither split into a suffixed sibling nor adopt a finished run's directory.
 
@@ -93,7 +129,7 @@ A default start reloads only when the newest screen changes; it must not continu
 Write screens under:
 
 ```text
-<repo>/.context/compound-engineering/ce-prototype/<YYYY-MM-DD>-<run-slug>/
+<repo>/.context/ce-prototype/<YYYY-MM-DD>-<run-slug>/
   decisions.md               # run capsule for the next skill; not a plan
   01-<question-slug>/
     screens/
@@ -107,7 +143,7 @@ Write screens under:
     state/
 ```
 
-The fallback root takes the same shape under `/tmp/compound-engineering-<uid>/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
+The fallback root takes the same shape under `<workspace>/.tmp/rocketclaw/ce-prototype/`, or under the absolute local project directory outside JJ. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
 
 ## Handoff
 

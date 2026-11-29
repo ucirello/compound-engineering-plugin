@@ -4,7 +4,7 @@ Use this path when the input is a short recording (under ~60 seconds), the user 
 
 ## Workflow
 
-1. Create `OUTPUT_DIR` with `mktemp -d "${TMPDIR:-/tmp}/riffrec-quick-XXXXXX"`, set `INPUT_PATH` to the supplied capture, and use the invocation in `references/analyzer.md`. Capture the analyzer's printed output directory; later steps read from it.
+1. From the absolute workspace root, set `workspace_root=$(jj workspace root)` and verify it succeeded before creating `OUTPUT_DIR` with `mkdir -p "$workspace_root/.tmp" && mktemp -d "$workspace_root/.tmp/riffrec-quick-XXXXXX"`. Outside a JJ repository use the absolute local project directory instead of `jj workspace root`. If directory creation fails, report the failure; do not fall back to system temporary storage. Set `INPUT_PATH` to the supplied capture and use the invocation in `references/analyzer.md`. Capture the analyzer's printed output directory; later steps read from it.
 
 2. Read only `analysis.md` from the temp output. Skip `problem-analysis.md`, `review-prompt.md`, `requirements-kickoff.md`, and `source-materials.md` — they are designed for the extensive path.
 

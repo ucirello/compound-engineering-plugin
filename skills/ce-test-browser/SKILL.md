@@ -1,12 +1,12 @@
 ---
 name: ce-test-browser
-description: Run browser tests for pages affected by the current branch or PR. Use when asked to run or check browser tests for the current change.
-argument-hint: "[PR number, branch name, 'current', or --port PORT]"
+description: Run browser tests for pages affected by the current change, a bookmark, or a PR. Use when asked to run or check browser tests for the current change.
+argument-hint: "[PR number, bookmark name, 'current', or --port PORT]"
 ---
 
 # Browser Test Skill
 
-Run end-to-end browser tests on pages affected by a PR or branch using the best approved browser driver available in the active harness. Every affected route gets a render check, and the live interactions are spent on what the project's automated tests leave unproven.
+Run end-to-end browser tests on pages affected by a PR, bookmark, or the current change using the best approved browser driver available in the active harness. Every affected route gets a render check, and the live interactions are spent on what the project's automated tests leave unproven.
 
 **Done:** the run ends by reporting what it found — either the summary, with every affected route marked Pass, Fail, or Skip and each Skip carrying its reason, or, when a preflight blocker stops testing before any route can be exercised, the blocker and what would clear it. Reaching neither, or dropping a route from the summary because nobody could reach it, is the failure this done condition exists to prevent.
 
@@ -29,8 +29,13 @@ Use one driver for the entire run. A selected host-native driver may fall back t
 
 Read `references/route-and-report.md` from this skill's directory before step 3 (Map changed files to routes). It carries the route-mapping patterns, how to read existing test coverage, the port and server commands, the per-page checks, the two human-facing prompts, and the summary format.
 
-1. **Select the driver** per the policy above and record it. This also requires a git repository with changes to test.
-2. **Determine test scope** from the argument: a PR number → `gh pr view [number] --json files -q '.files[].path'`; `current` or empty → `git diff --name-only main...HEAD`; a branch name → `git diff --name-only main...[branch]`.
+1. **Select the driver** per the policy above and record it. This also requires a JJ workspace with changes to test. Resolve its absolute root with `jj workspace root` and use it as the shell working directory for repository commands.
+2. **Determine test scope** from the argument:
+   - **PR number:** from the target workspace, use `(cd "$workspace_root" && git_dir=$(jj git root) && GIT_DIR="$git_dir" gh pr view "$pr_number" --json files -q '.files[].path')`.
+   - **`current` or empty:** select `@` as the head so the scope reflects the current JJ workspace.
+   - **Bookmark name:** resolve the named bookmark to exactly one commit and use it as the head.
+
+   For current or bookmark scope, resolve `main` to the intended base bookmark, then resolve the best common ancestor of that bookmark and the selected head with `heads(::BASE & ::HEAD)` (substitute the verified commit IDs for `BASE` and `HEAD`). List the affected paths with `(cd "$workspace_root" && jj diff --from "$ancestor_id" --to "$head_id" --name-only)`. If the intended base or head cannot be verified or the best common ancestor is not unique, report a scope blocker rather than guessing. See the [JJ command table](https://docs.jj-vcs.dev/latest/git-command-table/) and [revset documentation](https://docs.jj-vcs.dev/latest/revsets/).
 3. **Map changed files to routes, then find what the existing automated tests already assert about them.** Build the list of URLs to test. Then read the project's own tests for those routes and flows, whatever framework they use, and judge each expectation by what the assertions check, not by test or file names. An expectation is covered only where a test exercises the real behavior. Where a test mocks or stubs a boundary, such as the network, the backend, the database, or a third-party service, the behavior past that boundary is still open. An expectation no test asserts is open as well. This step changes no test.
 4. **Determine the dev server port.** `scripts/resolve-port.sh` resolves it and prints the port alone on stdout: an explicit port argument; else a `--port` flag in a `package.json` dev/start script; else `PORT=` in `.env`, `.env.local`, or `.env.development`; else `3000`. Pass an explicit port when the user gave `--port N`, or when your active project instructions already in context state the dev-server port. Do not grep instruction files for one: prose mentions in docs, examples, and troubleshooting are unreliable and false-positive-prone, while config files and `.env` are trustworthy. Each mode runs the script in the shell call that needs the port, so no port value has to survive between shell calls or be transcribed out of prose; the reference gives the command. Manual mode uses that port as-is: the user controls their own server, so do not scan for alternatives.
 5. **Verify the dev server is running** before asking the headed/headless question — a manual run with no server stops here, so asking first would waste the question.

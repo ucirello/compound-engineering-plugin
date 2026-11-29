@@ -4,20 +4,21 @@
 
 ## Before dispatching
 
-Gather two kinds of evidence for the scope, and keep the output in OS temp:
+Gather two kinds of evidence for the scope, and keep the output in a run-specific directory under the workspace root's ignored `.tmp/` (or a local `.tmp/` outside JJ):
 
 - **What changes together:** pairs of files that often change in the same commits, especially pairs in different directories.
 - **What imports what:** the import graph for the scope, with how often each file changes in that same history.
 
-The bundled script gathers both for JavaScript, TypeScript, and Python. Run it directly from the repository, passing the scope paths; do not read it first:
+The bundled script gathers both for JavaScript, TypeScript, and Python. Run it from the absolute JJ workspace root, passing workspace-relative scope paths; do not read it first:
 
 ```
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/structure-evidence.py" <scope paths>
+workspace_root="$(jj workspace root)" || exit 1
+(cd "$workspace_root" && "$PY" "$SKILL_DIR/scripts/structure-evidence.py" <scope paths>)
 ```
 
-It prints JSON. `imports_not_parsed` counts files in other languages; build their import evidence yourself. If the script fails, gather the evidence with short commands of your own.
+It prints JSON. History comes from the ancestors of `@-`, excluding merges, so the working-copy change itself does not inflate churn. `imports_not_parsed` counts files in other languages; build their import evidence yourself. If the script fails, use native JJ from the absolute workspace root (`jj log` scoped to those ancestors and `jj diff -r <revision>` for full touched paths) and local source inspection for imports. Keep fallback files under the same local `.tmp/`. Outside JJ, or when history cannot be recovered, gather what import evidence you can and mark historical churn and co-change as unavailable, not zero.
 
 When the scope is too large for one reviewer to read in full, also make an outline of it: each file's exports and function signatures, without bodies. Every reviewer gets the outline in place of the full file set, and opens the files it needs.
 
@@ -31,7 +32,7 @@ A grouping is kept only when all three of these hold after its change: pieces th
 
 A grouped change still follows Step 3. It must preserve outputs, errors, side effects, and ordering, and it must stay inside the scope. That holds for every exported function and other public interface on its own, not only for the code paths the tests exercise: code you cannot see may call it directly. So a redesign may move logic behind an export, but the export keeps its signature and does what it did before. When it cannot, do not apply it; list it as not applicable. A change that would correct a bug is reported as a possible defect, not applied as a simplification.
 
-Keep the groupings and their reasons in a file in OS temp while you work, so they survive if the context is compacted.
+Keep the groupings and their reasons in a file in the same local `.tmp/` run directory while you work, so they survive if the context is compacted.
 
 ## In the report
 

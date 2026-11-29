@@ -32,6 +32,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 | Harness | Run and wait tools | Durable beyond the session? |
 |---------|--------------------|-----------------------------|
+| OpenCode | Native background shell with completion notification returning to this session; consume the `BABYSIT_WAKE` result and re-arm as authorized. If this host cannot wake the agent, use checkpoint. | No (session-bound) unless a supported scheduler is available |
 | Claude Code (CLI) | background `Bash` + a `Monitor`/wait; or `ScheduleWakeup` under `/loop` | No (session-bound) — cron for durable |
 | Grok (CLI/TUI) | background `run_terminal_command` + `get_command_or_subagent_output`; `scheduler_create --durable` for a cross-session schedule | Yes via `scheduler_create --durable` (60s min, 7d) |
 | Cursor (CLI) | `Shell` background + `notify_on_output` sentinel (its `/loop` is user-typed, **not** skill-invocable) | No (session-bound) |
@@ -41,7 +42,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 **Checkpoint:** Use checkpoint mode only when the user requests it or nothing can wake this agent. Run one tick, persist state, report, and print the exact host-rendered resume invocation. Say monitoring is paused. Never fake a loop with a foreground `sleep` or an unmanaged detached process.
 
-**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, because `/tmp` persists across ticks. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
+**Durability:** the in-session watch dies with the session. Re-invoking from the same workspace resumes from its `.tmp/rocketclaw/ce-babysit-pr` journal. For an authorized unattended multi-day watch, use the active host's supported durable scheduler from that same workspace. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
 
 ## Choosing the wake source
 
@@ -54,6 +55,8 @@ One wake source brings this agent back for each tick. Choose it once, before the
 | Its instructions or tools leave this run no way to be woken, such as a delegated run that must not wait | Checkpoint, or in `mode:pipeline` one tick and return. |
 
 Host instructions outrank this skill's default here. Never run both sources to satisfy both rules: that breaks the one-watcher boundary and produces duplicate wakes. Ending the turn is correct when an armed wake source will bring this agent back, and wrong when nothing will.
+
+An authorized watch starts and re-arms without an extra approval prompt. A standing monitoring opt-out or live stop overrides all wake sources and re-arms, including pipeline waits and timers; release this run's active source and report rather than substituting another mechanism.
 
 The wake source decides only how control returns. Every tick still starts from a fresh snapshot and still runs `ce-resolve-pr-feedback` and `ce-debug` as usual. Marks, posture, and true stops do not change. The report adds only which PR activity may go unnoticed.
 

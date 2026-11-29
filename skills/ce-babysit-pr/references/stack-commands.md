@@ -4,6 +4,8 @@ Load this file when the active run uses a confirmed managed stack (`manager_stat
 
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
+Use the absolute workspace cwd and `GIT_DIR` preamble in `references/setup.md`. Use manager-owned mutations only when the manager is compatible with the verified colocated workspace and its state can be reconciled with JJ. Before any manager checkout or local rewrite, require a clean workspace and no unrelated tracked/untracked/ignored work at risk; if compatibility or clean alignment cannot be proven, leave a stack residual. Do not substitute an ordinary checkout or manual chain operation. Revalidate manager order and the exact JJ bookmark, remote and commit after any manager mutation before proceeding.
+
 ## After an owned push on the active layer (dependents exist)
 
 ```bash
@@ -11,7 +13,7 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name; it may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
 ## Check out a layer on a fresh checkout
 
@@ -19,7 +21,7 @@ Starting at the first dependent excludes the active target from the cascading re
 gh stack checkout <PR_NUMBER>
 ```
 
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and ordinary JJ alignment does not initialize manager state.
 
 ## Discover order / next open layer
 

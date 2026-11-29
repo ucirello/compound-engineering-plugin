@@ -39,9 +39,9 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use only a supported OpenCode long-lived session capability when available and authorized; a turn-scoped native subagent is not such a session. Never invoke another harness as a substitute. Reuse verified existing isolation unchanged. For a new group workspace, honor the dated-name, explicit `jj workspace add --colocate`, colocation verification, session adoption and safe retirement requirements in `cross-model-execution.md`'s workspace lifecycle. Unsupported naming, isolation or session ownership falls back to the main-thread path below, not an unverified checkout.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+Where authorized OpenCode long-lived sessions are available, hand each independent group to its own session and coordinate from this one.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.

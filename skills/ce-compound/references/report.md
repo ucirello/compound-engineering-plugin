@@ -40,6 +40,8 @@ Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
+Compound Pack destination: <not applicable | eligible, not applied — <writable options>>
+Coverage limitations: <none | source evidence, dispatch or validation gaps>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
@@ -60,6 +62,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+**Delegated Full handoff:** The child returns its terminal report, exact learning doc path (or `none`), and enough detail to offer any skipped interactive step without a second research or assembly pass: proposed discoverability edit and location, or pack eligibility and writable destinations. The parent relays the report and doc path first. Offer only the reported eligible steps using the normal consent rules in `references/refresh-and-discoverability.md` and `references/assembly.md`. The default learning stays where the child wrote it. If the user selects a pack destination, apply only the consented pack step (offer the verified capture as a rule, with any separately selected scaffold entry); do not rerun Full or re-edit the learning in the parent. Report any follow-up outcome or blocker. The regular no-menu rule below does not suppress these two consent prompts.
 
 ```
 ✓ Documentation complete

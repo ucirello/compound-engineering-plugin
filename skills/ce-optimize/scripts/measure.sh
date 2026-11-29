@@ -117,7 +117,15 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  scratch_root=$(jj workspace root 2>/dev/null) || scratch_root=$(pwd -P)
+  scratch_dir="$scratch_root/.tmp"
+  if [[ -L "$scratch_dir" ]]; then
+    echo "Error: refusing symlinked scratch directory: $scratch_dir" >&2
+    exit 1
+  fi
+  mkdir -p -- "$scratch_dir"
+  CENSOR_STATUS_FILE=$(mktemp "$scratch_dir/ce-optimize-censor-XXXXXX")
+  trap 'rm -f -- "$CENSOR_STATUS_FILE"' EXIT
 fi
 
 # Run the measurement command with timeout
@@ -132,9 +140,7 @@ if [[ $CENSORING -eq 1 ]]; then
     status=$(cat "$CENSOR_STATUS_FILE")
   elif [[ $status -eq 124 ]]; then
     echo "Error: measurement censored after ${CENSOR_AFTER}s (noncompetitive bound)" >&2
-    rm -f "$CENSOR_STATUS_FILE"
     exit 125
   fi
-  rm -f "$CENSOR_STATUS_FILE"
 fi
 exit "$status"

@@ -1,10 +1,10 @@
 # Fix: workspace safety, test-first, and what a failed fix means
 
-Read this before editing any file in Phase 3. SKILL.md runs the branch check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose unstaged edits SKILL.md already confirmed.
+Read this before editing any file in Phase 3. SKILL.md checks the workspace and bookmark and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose pre-existing edits SKILL.md already confirmed.
 
 *One change at a time. If you are changing multiple things, stop.*
 
-**Compound Pack rules.** Compound Packs declared in CE config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs by running this skill's resolver as one command:
+**Compound Pack rules.** Compound Packs declared in RocketClaw config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs from the target workspace's absolute root by running this skill's resolver as one command:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -33,5 +33,36 @@ Some sites cannot be fixed in this run: the change there would reverse a deliber
 **When the failing operation is dangerous no matter who calls it** (destructive, security-sensitive, or irreversible), also guard it at the operation itself, so another caller cannot reach it with the same bad state.
 
 **Conditional post-mortem** (trigger: the bug was in production, OR the pattern appears in 3+ locations): analyze how it was introduced and what let it survive. Any systemic gap found informs Phase 4's learning-capture decision.
+
+## Non-interactive commit composition
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and compare recent subjects **and bodies** from the verified history head of the target bookmark or its base for a new bookmark. From the absolute target workspace root: `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Compare several messages for prefixes or packages, casing, tense, subject/body separation, wrapping, and issue-reference placement. User and project instructions and repository-local syntax always win where they differ from Go. Apply compatible Go guidance to clarity, structure, and wrapping, not a fixed syntax. If no history exists, use explicit project/user instructions and the Go guide without inventing repository precedent. Describe the verified fix, its rationale, and applicable existing issue linkage; commit only the fix-owned files. Do not add attribution.
+
+Go source guidance (illustrative, not a repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 ---

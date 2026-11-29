@@ -13,7 +13,7 @@ Design rules (shared with the repo's other state helpers):
   - Every OPERATIONAL failure path prints a parseable STATUS WORD on line 1 and
     exits 0 — it never raises a traceback to the caller. Only genuine CLI
     misuse (bad/missing subcommand args) exits non-zero via argparse.
-  - Writes are atomic: a temp file in the state dir + os.replace (atomic on
+  - Writes are atomic: a workspace-local .tmp file + os.replace (atomic on
     POSIX), so a concurrent reader never sees a torn file.
   - The script never calls the wall clock for the values it stores EXCEPT the
     lease timestamp (staleness needs "now"). Tests pin it with --now / stamp
@@ -40,9 +40,11 @@ are emitted as inline JSON flow on a single line — itself valid YAML.
 import argparse
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 
 try:
     import fcntl  # POSIX advisory locks (macOS, Linux — this repo's Unix targets)
@@ -255,8 +257,8 @@ def load_state(path):
     ('ok', dict). A file that parses but lacks schema_version is corrupt."""
     try:
         with open(path, encoding="utf-8") as f:
-            # A machine-local state file can live under world-shared /tmp, and
-            # it is a correctness dependency (lease, cursors, closed status) as
+            # A configured state file is a correctness dependency
+            # (lease, cursors, closed status) as
             # well as an injection sink (item bodies re-read into agent
             # context). Reject a file not owned by us so a co-tenant cannot
             # plant a forged lease/cursor or attacker-authored item text. Skip
@@ -287,13 +289,31 @@ def new_state():
     return {"schema_version": SCHEMA_VERSION, "sources": {}, "items": {}}
 
 
+def scratch_dir():
+    try:
+        result = subprocess.run(["jj", "workspace", "root"], capture_output=True, text=True)
+    except FileNotFoundError:
+        result = None
+    root = Path(result.stdout.strip()) if result and result.returncode == 0 else Path.cwd()
+    parent = root
+    geteuid = getattr(os, "geteuid", None)
+    for name in (".tmp", "rocketclaw", "ce-sweep", "state-staging"):
+        parent /= name
+        parent.mkdir(mode=0o700, exist_ok=True)
+        if parent.is_symlink() or not parent.is_dir() or (
+            geteuid is not None and parent.stat().st_uid != geteuid()
+        ):
+            raise OSError(f"Unsafe sweep scratch directory: {parent}")
+    return parent
+
+
 def write_state(path, state):
     """Atomic write of the state file. Returns True on success."""
     state["schema_version"] = SCHEMA_VERSION
     text = emit_document(state)
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-sweep-", suffix=".yml")
+    fd, tmp = tempfile.mkstemp(dir=scratch_dir(), prefix="state-", suffix=".yml")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)

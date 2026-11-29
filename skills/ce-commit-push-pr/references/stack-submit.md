@@ -1,105 +1,69 @@
 # Opt-in stack construction and submit recipes
 
-Load this file only when commit-push-pr stack mode is active (the user asked for a PR stack, or a standing preference wants one). Use the `gh stack` CLI when it is present; never require a separate gh-stack skill package.
-
-This reference has two phases. Before ordinary Step 3 (commit and push), run Probe, Topology, and, when needed, Retrospective construction only; do not run Submit. Step 5 (apply and report) is the only phase that runs Submit and applies titles and bodies to PRs created in this run.
-
-A **residual** below means an unresolved item you report back to the user or the calling pipeline instead of guessing.
+Load this file only when the user or standing preference wants a stack. Before Step 3 run Probe, Topology, and Construction only; Step 5 alone runs Submit and applies descriptions. A **residual** is an unresolved item to report instead of guessing.
 
 ## Probe
 
+From the target JJ workspace's absolute root, verify colocation with `jj git colocation status`. Every repository CLI call uses `GIT_DIR=$(jj git root)` per Context. The stack manager can change the checkout as well as refs: verify that its scoped backend and worktree refer to this exact intended workspace, not the primary checkout of a linked workspace or a detached/unrelated manager context. In particular, colocation alone does not prove this in a shared store. For mutating manager calls require the expected stack/bookmark context, a clean checkout when it switches trees, and no collision with ignored or unrelated paths. After each manager mutation let JJ synchronize the colocated state and verify both tools' refs/workspace; do not edit Git metadata or invoke Git directly to manufacture compatibility.
+
 ```bash
 command -v gh
-gh stack view --json
+GIT_DIR=$(jj git root) gh stack view --json
 ```
 
-If `gh` or `gh stack` is missing, or the stack command reports that stacks are unavailable for this repo (rather than merely reporting that the current branch is not part of a stack), stop with a clear residual. Stack intent is **required** when the user explicitly demanded a multi-PR stack or a standing preference forces stacks → hard-stop. Otherwise intent is **soft** → report the residual and fall back to the ordinary single-PR create.
+If the CLI or repository does not support stacks, or the intended safe manager context cannot be verified, report a residual. Explicit stack intent or a standing preference that forces stacks hard-stops; soft intent falls back to one PR. A verified checkout merely not belonging to a stack is not an unsupported repository.
 
 ## Topology
 
-**When the user named a parent PR or branch to stack on, classify it and root the layers there.** Classify by **PR number** wherever one exists — that is what pulls a stack down from GitHub; a bare branch name resolves local stacks only. `references/gh-stack-cli.md` lists the exit codes and what each command does.
+When the user named a parent PR or bookmark, classify it and root the layers there. Prefer the PR number when one exists; a bare name resolves local stacks only. See `references/gh-stack-cli.md` for classification exits. Record the original bookmark, committed tip, and current working change **before** classification. Checkout moves the manager's working tree: classify only if safe under Probe, and keep the original snapshot and recovery references. Use the recorded original history for the layer plan, never the parent checkout. If construction needs the original clean tree after a successful parent checkout, safely return to the verified original revision with `jj new <original-tip-id>`, preserving the original bookmark; re-verify the manager context before the next stack mutation. If the manager cannot classify without putting dirty, excluded or ignored paths at risk, report that blocker.
 
-Classification moves `HEAD`, so record your work branch and its tip **before** classifying and return to them before construction. Construction reads the checked-out branch as the original; if you classify in place, it takes the parent as the original and drops your commits from the layers.
+- **Managed (exit 0):** keep the verified topology. To extend, run the scoped stack `add` from the verified named parent, never silently from the top instead. Exit 5 means that parent isn't the top; stop with a residual.
+- **Standalone (exit 2):** resolve the parent PR's exact head ID, repo, bookmark and author with the scoped PR view. Fetch its exact bookmark from the verified head remote and check against `headRefOid`. Use `jj bookmark create <parent-bookmark> -r <verified-id>` only when absent; if a local same-name bookmark points elsewhere, stop rather than reset it. A verified named bookmark without a PR can serve as trunk only. Initialize with `--base <parent-bookmark>` to leave the parent untouched, or adopt the parent first only if the PR author is the current user.
+- **Unproven:** report a residual, not a guess (including exit 6 or 9).
 
-- **In a stack** (exit 0 — parent now checked out) — plan the layers from your restored work branch, then check the parent out again and run `gh stack add` from there, so the layer sits above the parent the user named. Exit **5** means that parent is not the top: residual. Never clear it with `gh stack top`, which succeeds only by parenting the new layer onto a different layer.
-- **Standalone** (exit 2 — nothing checked out) — resolve `<parent-branch>` first: run `gh pr view "<n>" --json headRefName,headRefOid,author`, then make sure a local branch sits **at `headRefOid`**. Create it when absent. When that name already exists, verify it is at that commit and stop with a residual otherwise: the name may belong to an unrelated or stale branch, and resetting it can drop unpushed commits. From a branch with no PR, fetch and verify that ref directly; there is no PR author to check there, so the branch can only serve as a trunk. Then run `gh stack init --base "<parent-branch>" …` to keep the parent as an untouched trunk, or list the parent's branch first to adopt it as the bottom layer — the latter only when `author` is the current user.
-- **Unproven** — a residual, not a guess: a wrong "standalone" is what creates the second stack, as are exit 6 and exit 9.
+For an upstack layer use the authoritative parent tip after fetch: the confirmed remote bookmark when current, or the verified newer local parent when its work is not yet published. Never infer `origin`, detach the layer by using the default base, or interpolate unvalidated names. Pass names as literal arguments; reject names that fail `[A-Za-z0-9._/-]+` or could become options.
 
-Use the `init` form chosen here in place of the generic one shown in construction, whose `--base` would leave an adopted parent unmanaged. In construction, `<base>` is the parent's tip. `references/branch-creation.md` branches from the repo default and must not be followed when a parent was named. Require a branch name taken from a PR to match `[A-Za-z0-9._/-]+` before it reaches a command — git permits `$(...)` in branch names and double quotes do not stop expansion — and stop with a residual on a name that fails.
-
-When `gh stack view --json` confirms the current branch belongs to a managed stack, preserve that topology. If no topology exists, use retrospective construction below. When the user did not ask for a stack in this request — a standing preference alone is not asking — and the complete work is one logical change or only artificial slices are possible, refuse the stack and use the single-PR path. An explicit request is not refusable on those grounds. (Probe's soft/required split governs what to do when the CLI is missing, not whether a stack may be refused.)
-
-Any explicit new upstack branch the user already directed must base from the **authoritative parent tip** after fetch: prefer `<tracking-remote>/<parent>` when that remote tip is current for the confirmed stack layer; if the parent’s latest work is only local (not yet on the tracking remote — common before the first `gh stack submit`), base from the local parent branch instead. Create with `git checkout --no-overwrite-ignore -b "<branch-name>" "<parent-tip>"`. If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths; in `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths. For an **upstack** layer, do **not** follow `references/branch-creation.md` — that reference’s `origin/<base>` flow would detach the layer from its parent. Do not hard-code `origin/<parent>` when the tracking remote differs or the remote tip lags the local parent.
+If the current bookmark belongs to a managed stack, preserve that topology. Otherwise use the construction below. For a standing preference alone, use a single PR when the work is one logical change or only artificial slices are possible; don't refuse an explicit stack request for that reason.
 
 ## Retrospective construction
 
-Before ordinary Step 3 (commit and push), inspect the **complete change set** against the resolved base: existing commits plus tracked, staged, and untracked working changes. Derive the **smallest useful set of linear, independently reviewable layers** in dependency order, foundation first. Each layer must be coherent against its parent and must not depend on an upstack layer. Use whole-file groups or existing commit boundaries; never use `git add -p` to force a split.
+Inspect the complete change set against the verified base: committed changes and the working diff, including new files. Exclude exactly the paths named by `exclude:<paths>` and never move, switch over, or publish them. Derive the smallest useful linear chain of independently reviewable layers, in prerequisite order. Use an existing commit boundary or whole-file groups (include both paths of renames). If multiple safe topologies materially differ, ask with a concise bottom-to-top proposal; in pipeline report it as a residual. A hunk-level partition or published rewrite requires specific approval; pipeline stops instead.
 
-When one safe topology is clear, proceed without asking: explicit stack intent authorizes the necessary local branches and commits. When multiple reasonable topologies would materially change review boundaries, ask the user with a concise bottom-to-top proposal. In `mode:pipeline`, stop with that proposal as a residual instead of guessing. If the split requires hunk-level partitioning or rewriting published history, ask the user before proceeding in interactive mode. In `mode:pipeline`, do not split or rewrite; stop with a residual that describes the required partition or rewrite and the explicit confirmation needed to proceed. Never rewrite published history without explicit confirmation.
+When starting on the default bookmark without a named parent, use `references/branch-creation.md` for the safe bottom parent. When starting from a feature bookmark, fetch and verify the exact base without treating feature commits as default-bookmark work. If Topology resolved a named parent, use that exact ID instead. Preserve recovery references for the original work before any rearrangement; preserve authorship and don't reuse a bookmark at a different tip without verifying ownership and intended movement.
 
-Choose the bottom-layer path from the branch checked out when retrospective construction began. If construction starts on the resolved default branch and no parent was named, follow `references/branch-creation.md` to fetch and resolve its safe base, including the unpushed-local-commit decision. If construction starts on an existing feature branch, do not follow `references/branch-creation.md`: fetch the resolved base `<base>` from Topology — the repo default branch unless a parent was named — from its base remote, verify the fetched remote-tracking tip, and use that exact tip as the bottom parent. When Topology already resolved the parent to a verified local branch, use that instead: a fork head materialized from `refs/pull/<n>/head` has no remote-tracking branch to fetch or verify. Record the original branch and tip, preserve the original tip with a recovery ref or branch before any operation that could move it, and do not treat the feature commits between the bottom parent and original tip as unpushed commits on the local default or carry the whole feature tip into the bottom layer. Every upstack layer starts from its immediate parent through `gh stack add`.
+For uncommitted whole-file groups based on the verified bottom parent, commit each layer in order using path-scoped `jj commit` (unmatched changes stay in the next `@`); put its layer bookmark at the recorded finalized ID. If existing unpublished commits need regrouping, preserve them first and move only the planned revisions or applicable whole-file changes with JJ; verify each layer and the final combined diff before proceeding. Where the existing commit boundaries already match, create or reuse bookmarks at the verified exact tips without changing their commits. The original feature bookmark may be reused when its unchanged tip is one of those tips.
 
-For uncommitted whole-file groups on an existing feature branch, save all tracked and untracked working changes before switching branches, then restore them only on the planned layer whose parent contains their prerequisites. Keep the saved work until the constructed top is verified complete. Initialize or adopt the bottom layer at the resolved `<base>` tip or its planned commit tip, commit only its files, then add and commit each next layer in order. Files named by an `exclude:<paths>` token on the invocation belong to no layer. Never save, move, or restore them — they stay in the working tree exactly as found. Name the paths on every layer commit so a pre-staged excluded file cannot get in, and treat the "complete original change set" as the change set minus those files. If a branch switch during construction would overwrite an excluded file, stop with a residual rather than proceeding. Compose `<bottom-message>` and `<next-message>` with the same subject rule as Step 3: when a plan Implementation Unit ID is already in hand for that layer's commit, append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand.
-
-Each layer's full message goes on stdin, as in Step 3:
+For each new layer message, read and apply the full runtime message standards in `references/commit-and-push.md`, with that layer's verified history anchor; describe only that layer and include an already-known single plan Implementation Unit ID in the repository's style.
 
 ```bash
-gh stack init --base "<base>" "<bottom-branch>"
-git add <bottom-files>
-git commit -F - -- <bottom-files> <<'CE_COMMIT_MESSAGE_END'
-<bottom-message>
-CE_COMMIT_MESSAGE_END
-gh stack add "<next-branch>"
-git add <next-files>
-git commit -F - -- <next-files> <<'CE_COMMIT_MESSAGE_END'
-<next-message>
-CE_COMMIT_MESSAGE_END
+jj commit -m "<message composed from the standards above>" -- "file:<owned-layer-path>"
+jj bookmark create "<layer-bookmark>" -r <verified-finalized-layer-id>
 ```
 
-Under PowerShell:
+For a new stack, adopt prebuilt local bookmarks bottom-to-top after verifying they are visible to the scoped manager. If explicit export is needed, inspect all pending ref changes first and use `jj git export` only when it won't export unrelated ref changes. The trunk bookmark must resolve to the selected parent ID; don't move the default bookmark to manufacture that match.
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-gh stack init --base "<base>" "<bottom-branch>"
-git add <bottom-files>
-@'
-<bottom-message>
-'@ | git commit -F - -- <bottom-files>
-gh stack add "<next-branch>"
-git add <next-files>
-@'
-<next-message>
-'@ | git commit -F - -- <next-files>
+```bash
+GIT_DIR=$(jj git root) gh stack init --base "<trunk-bookmark>" "<bottom-bookmark>" "<next-bookmark>"
 ```
 
-For committed work whose existing commit boundaries already match the plan, create or reuse one branch at each planned commit tip and adopt them bottom-to-top with `gh stack init --base "<base>" "<bottom-branch>" "<next-branch>" ...`. Reuse the original feature branch only when its unchanged tip is one of those planned tips. If unpublished commits need rearrangement, keep a recovery branch at the original tip before rewriting. After construction, run `gh stack view --json`; verify the reported order matches the plan and the top layer contains the complete original change set before submit.
+For an existing managed stack, verify the clean manager checkout is on the named top parent before invoking `GIT_DIR=$(jj git root) gh stack add "<layer-bookmark>"`. The manager creates the name; do not pre-create it. Point that bookmark forward to the verified JJ layer built on this exact parent, synchronize, and re-verify the manager before extending again. If checkout, add, or synchronization would move unrelated work or cannot establish the intended manager context, stop with a residual. Do not reset, stash, remove, or hide it to get through the gate.
+
+After construction use `GIT_DIR=$(jj git root) gh stack view --json` and JJ ancestry to verify the intended parent and exact head of each layer and confirm the top diff covers the complete original owned change set. Preserve recovery state until verified. Do not submit yet.
 
 ## Submit (ready / non-draft)
 
-Apply the **Project publishing gate** before submitting the stack.
+Apply the **Project publishing gate** to the exact layer tips. Re-verify stack topology, push authority and target repo before submit. Resolve `pr_teaching_archive` / `archive:on|off` first: if on, stop with a residual before submit. The user can rerun with `archive:off`; do not silently disable requested archival or add a post-submit explainer commit.
 
-Before submit, resolve the ordinary `pr_teaching_archive` / `archive:on|off` gate. If archival is on, stop with a residual before `gh stack submit`; do not create an explainer commit after submission or silently disable requested archival. The user can rerun with `archive:off` to use the safe post-submit description path until stack archival has a manager-aware route.
-
-Before submit, inspect the stack's open PRs (`gh stack view --json` / `gh pr view`) for any **existing draft** layers. If any draft already exists that the author did not explicitly ask to open this run, do **not** pass `--open` (GitHub documents `--open` as also marking existing PRs ready for review). In that case, submit with `gh stack submit --auto` only, then treat the remaining drafts as a hard residual before babysit when babysit is on. Never mark someone's work-in-progress drafts ready.
-
-When no existing drafts are present (or the user explicitly authorized opening every layer):
+Check the stack's open PRs using scoped stack and PR views. If any existing draft wasn't explicitly authorized to become ready, use `GIT_DIR=$(jj git root) gh stack submit --auto` alone. Otherwise:
 
 ```bash
-gh stack submit --auto --open
+GIT_DIR=$(jj git root) gh stack submit --auto --open
 ```
 
-`--auto` alone creates drafts, and babysit skips drafts by default. When babysit is on, a draft-only outcome is a hard residual (or a step to mark the PRs ready) before the babysit handoff. Never treat drafts as a successfully shipped stack.
+`--auto` alone creates drafts, and babysit skips them by default. Any remaining drafts are a hard residual before babysit when babysit is on; do not report a draft-only result as shipped.
 
-After submit, map every PR created in this run back to its head branch and explicit PR URL. For each new PR, pass that URL to ordinary PR-description composition so PR mode derives the immediate parent and exact head, then apply the result with `gh pr edit "<pr-url>"`. Never rely on the restored current branch to select the PR. Existing stack PRs retain their titles and bodies unless the current invocation explicitly requested a rewrite; `mode:pipeline` keeps the documented conservative no-rewrite default. Do not invent stack-specific title improvements in this skill.
+After submit, map new PRs to their exact head branches and URLs. Compose each new PR in PR mode from its URL and apply via the scoped edit command in `references/apply-and-handoff.md`; never rely on the current bookmark to select the PR. Preserve existing PR titles and bodies by default. An explicit pipeline factual apply follows the narrow body-only path in that reference for the named PR; a broader rewrite requires separate authorization. Use the ordinary handoff eligibility and posture rules.
 
 ## Forbidden on managed members
 
-```bash
-gh pr merge …
-```
-
-Landing uses `gh stack merge` only, run by `ce-babysit-pr` under `posture:stack-land` or by the user.
-
-## Ownership
-
-Step 5 exclusively owns stack submission and the post-submit description steps above, for PRs created in this run. No earlier step submits.
+Do not use ordinary PR merge. Landing uses the scoped stack merge only, run by `ce-babysit-pr` under `posture:stack-land` or by the user.

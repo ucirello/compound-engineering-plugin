@@ -8,18 +8,25 @@ Before generating ideas, gather grounding. The dispatch set depends on the mode 
 
 **Surprise-me grounding depth.** In surprise-me mode, grounding goes deeper than specified mode — apply the 0.2 table's `1 grounding` row, and pass issue themes as first-class input rather than a footnote when issue intelligence runs. Specified mode keeps the shallower scan: the user's named subject anchors what is relevant.
 
-**Pre-resolve the scratch directory.** Generate a `<run-id>` once (8 hex chars) and reuse it for the web-research cache and the Phase 2/4 checkpoints so they share one per-run directory. Scratch lives beneath the effective user's private CE root — `/tmp/compound-engineering-<uid>` when it is usable, else the validated `$TMPDIR` fallback the block below selects — never `.context/`. Run this to validate the owner-private root, create the run directory, and capture its absolute path:
+**Pre-resolve the scratch directory.** Generate a `<run-id>` once (8 hex chars) and reuse it for the web-research cache and the Phase 2/4 checkpoints so they share one per-run directory. Set `scratch_base` to the absolute path from `jj workspace root`, or to the physical absolute current directory (`pwd -P`) when outside a JJ workspace. Scratch lives beneath that directory's `.tmp/`, never `.context/`. Run this to validate the owner-private root, create the run directory, and capture its absolute path:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/<run-id>";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+SCRATCH_ROOT="$scratch_base/.tmp/rocketclaw-$(id -u)"
+for directory in "$scratch_base/.tmp" "$SCRATCH_ROOT" "$SCRATCH_ROOT/ce-ideate"; do
+  if [ -L "$directory" ]; then
+    echo "unsafe scratch path symlink: $directory" >&2
+    exit 1
+  fi
+  (umask 077; mkdir -p "$directory") || exit 1
+  if [ ! -O "$directory" ] || [ ! -w "$directory" ]; then
+    echo "scratch path must be owned and writable by the current user: $directory" >&2
+    exit 1
+  fi
+done
+chmod 700 "$SCRATCH_ROOT" || exit 1
+SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/<run-id>"
+(umask 077; mkdir "$SCRATCH_DIR") || exit 1
+echo "$SCRATCH_DIR"
 ```
 
 Use the echoed absolute path as `<scratch-dir>` for every checkpoint write and cache read in this run. It is **not** deleted on completion — the web-research cache is reused across run-ids in a session, and in the no-repo case the deliverable itself is written here.
@@ -117,7 +124,9 @@ Consolidate all dispatched results into a short grounding summary using these se
 
 ## Model tiers (applies to every dispatch in this skill)
 
-Sub-agent dispatch is tiered by task shape, never hardcoded to a model name:
+Use OpenCode's native subagent tool for this skill's requested grounding, ideation, and verification dispatches. Under a host policy that allows delegation requested by the user or a loaded skill, these instructions supply the skill request. Respect an unconditional prohibition or actual denial; do not route around it through shell or another harness.
+
+Sub-agent dispatch is tiered by task shape, never hardcoded to a model name. When model selection is permitted, resolve the configured choice or tier against available models using `opencode.models`:
 
 - **Extraction tier** — retrieval and quoting work, such as the quick context scan and research distillers. Use the platform's cheapest capable model when the harness exposes a known override; escalate to the generation tier when the repo is large or the stack obscure.
 - **Generation tier** — evidence-driven ideation frames and basis verification. Use the platform's mid-tier model when the harness exposes a known override.
@@ -125,11 +134,11 @@ Sub-agent dispatch is tiered by task shape, never hardcoded to a model name:
 
 If model names are unknown, omit the override and inherit rather than guessing.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+When overrides are permitted, a model named by the user's or project's active instructions or the live prompt takes precedence over a model configured for the role, which in turn takes precedence over the default tier. Preserve these choices as intent even when the host cannot honor them.
 
-**Degradation rule.** When the platform's subagent primitive does not support per-agent model selection, dispatch everything on the inherited model and keep the read budgets and dossier caps — cost control then comes from structure, not tiering.
+**Degradation rule.** Delegation permission does not grant model-selection permission. If the host requires an explicit user model request and none exists, omit the `model` argument. When selection is unavailable or prohibited, dispatch on a suitable inherited model and keep the read budgets and dossier caps. Disclose any required tier or different-model pass that could not be met; separate inherited-model reviewers provide independent context, but do not constitute cross-model coverage.
 
-For every native dispatch in this skill, classify rejection by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and send any other failure to that phase's stated degraded path.
+Treat remaining nesting depth as a separate runtime constraint. Use the effective depth verified during OpenCode setup, when available, and distinguish temporary capacity, exhausted nesting depth, permission denial, missing tooling, and model-argument rejection using the native dispatch result. Queue temporary capacity-limited work. Correct an invalid pre-launch argument once if the corrected call is permitted, for example by omitting an unsupported model override when inheritance is suitable. For exhausted depth, missing tooling, or a permission denial, follow the phase's allowed degraded path and report any coverage that did not run. Do not retry a denied operation or evade a depth limit.
 
 Two overrides raise the whole ideation fleet to the ceiling tier: surprise-me mode and the `go deep` depth override (Phase 0.5).
 

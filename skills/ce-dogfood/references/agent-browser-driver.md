@@ -22,9 +22,14 @@ If the CLI exists but cannot launch its browser, follow that guide's troubleshoo
 
 Pass `--headed` so the user can watch the run, unless the machine has no display to show it on. Give each test user its own `--session <name>` so logins never leak between users.
 
-```bash
-SHOTS="$(mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX")"   # once per run; reuse for every screenshot
+Use the absolute workspace root under test (or the absolute project root outside JJ). Allocate `SHOTS` once per run and reuse it for every screenshot. If setup fails, stop with the error rather than using global temporary storage.
 
+```bash
+SHOTS="$(mkdir -p "$workspace_root/.tmp" &&
+  mktemp -d "$workspace_root/.tmp/ce-dogfood-XXXXXX")"
+```
+
+```bash
 agent-browser --headed open "http://localhost:${PORT}/<route>"
 agent-browser snapshot -i            # interactive elements with refs
 agent-browser click @e1

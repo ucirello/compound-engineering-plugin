@@ -6,9 +6,9 @@ The shape: **fetch once, judge centrally, dispatch subagents only for the fixes.
 
 ## 1. Fetch Unresolved Threads
 
-If no PR number was provided, detect from the current branch:
+For fresh feedback, use the absolute workspace root and repository-scoped `gh` setup from `SKILL.md` in each shell block. Resume uses the saved host and repository explicitly. If no PR number was provided, resolve the PR from the verified JJ bookmark and remote for this change. Inspect `@` and, if `@` is an empty working-copy change, inspect `@-` for its bookmarks and remote association. Inspect `jj bookmark list --all-remotes` and `jj git remote list` to identify the candidate head repository and ref. Query candidate PRs on the intended base repository explicitly, then verify the PR head repository, ref and SHA; stop for an ambiguous match. For example, after verifying the PR URL, number, or branch selector:
 ```bash
-gh pr view --json number -q .number
+GH_HOST="$PR_HOST" gh pr view "$verified_pr_selector" -R "$verified_base_repo" --json number -q .number
 ```
 
 Then fetch all feedback using the GraphQL script at [scripts/get-pr-comments](../scripts/get-pr-comments). Set `SKILL_DIR` to the absolute directory you loaded the ce-resolve-pr-feedback SKILL.md from — the Bash tool's CWD is the user's project, not the skill dir, and shell state does not persist between Bash calls, so set it inline in each block below that runs a bundled script. If the bundled script is missing on disk the call fails plainly; fall back to the `gh` commands shown after this block.
@@ -44,8 +44,8 @@ Returns a JSON object with these keys:
 
 If the script fails, fall back to:
 ```bash
-gh pr view PR_NUMBER --json reviews,comments
-gh api repos/{owner}/{repo}/pulls/PR_NUMBER/comments
+GH_HOST=<derived-host> gh pr view PR_NUMBER -R OWNER/REPO --json reviews,comments
+GH_HOST=<derived-host> GH_REPO=OWNER/REPO gh api repos/{owner}/{repo}/pulls/PR_NUMBER/comments
 ```
 
 ## 2. Triage: Separate New from Pending
@@ -76,7 +76,7 @@ This is where validity is decided. Judge every **new** item here, in your own co
 Working over the full set lets you do what a per-thread subagent can't:
 - **Dedup reads by file** — read a file once and judge all its threads together.
 - **Cross-item reasoning** — cluster findings by root assumption; a source (often a bot) that's wrong in one place is suspect across its siblings; converging requests from independent reviewers are a strong fix signal.
-- **Selective depth** — clear nits need only the comment plus the diff line; deep-read (callers, invariants, `git blame`/PR rationale for author intent) only where a finding is contestable or the code looks deliberate. That deep read on the contestable minority is what catches a confidently-wrong reviewer.
+- **Selective depth** — clear nits need only the comment plus the diff line; deep-read (callers, invariants, `jj file annotate` and PR rationale for author intent) only where a finding is contestable or the code looks deliberate. That deep read on the contestable minority is what catches a confidently-wrong reviewer.
 
 Produce a verdict per item and sort into three lists:
 
@@ -94,6 +94,8 @@ If the fix-list is empty (all verdicts are reply/needs-human), skip steps 4-6 an
 
 Dispatch fixers **only** for fix-list items. Reply-list and human-list items never reach a subagent.
 
+Before applying or delegating any fix, perform step 6's workspace and verified-head preparation. Pass the absolute workspace root to each fixer.
+
 ### Where each fix runs
 
 Step 3 already read the code behind every fix-list item. Dispatch fixers when the items form a real parallel batch (two or more items on disjoint files), or for an item whose fix reaches well beyond what you read (a rename across callers, a class fix over many sites). Apply every other item in this context, with the fixer prompt below as your own instructions.
@@ -102,7 +104,9 @@ Every fix-list item ends with one **per-item result** in the return format below
 
 ### Dispatch
 
-Read [references/agents/pr-comment-resolver.md](agents/pr-comment-resolver.md) and spawn a generic subagent seeded with that fixer prompt for each fix-list item you are delegating. Do not dispatch a standalone agent by type/name. The fixer only implements: the validity judgment is already done, so it implements and returns; it does not re-judge whether the fix is worthwhile.
+Read [references/agents/pr-comment-resolver.md](agents/pr-comment-resolver.md) and use OpenCode's native subagent tool to spawn a generic subagent seeded with that fixer prompt for each fix-list item you are delegating. Do not dispatch a standalone agent by type/name. The fixer only implements: the validity judgment is already done, so it implements and returns; it does not re-judge whether the fix is worthwhile.
+
+This skill explicitly requests delegation for the cases above, satisfying a user-or-skill delegation rule. Respect unconditional higher-priority restrictions. Model selection is separate: use the inherited model for these fixers; when an explicitly authorized model must be resolved, use `opencode.models` without overriding host restrictions. Check the effective `experimental.subagent_depth` against the current nesting and the user-level setup documented in `ce-setup`; package defaults alone do not establish effective depth. Classify dispatch failures from the actual error (depth/capacity, permission, model argument, or missing tool).
 
 Each fixer receives:
 - The feedback_id (thread ID or comment ID) and feedback type.
@@ -113,7 +117,7 @@ Each fixer receives:
 
 For `pr_comment` / `review_body` fix-list items (no file/line), the fixer identifies the relevant files from the comment text and the PR diff.
 
-**No subagent capability — apply the fixes yourself, sequentially.** When the harness exposes no way to dispatch (or a dispatch fails), work the fix-list in this context one item at a time, using the fixer prompt as your own instructions and producing the same per-item result. This is a supported path, not a shortfall to report as lost coverage: the decision about whether each item is valid already happened in step 3, and fixers only *implement* changes you approved, so running them here costs parallelism and context headroom — never correctness. Keep the dispatch path's discipline: one item at a time, re-read each file before editing it, and stop to re-evaluate if implementing reveals a contradiction (the `blocked` handling applies unchanged). Items you apply in this context by choice follow the same discipline.
+**Unavailable dispatch — apply the fixes yourself, sequentially.** Use the same fixer prompt and return format when delegation is unavailable or fails. Do not retry a denied operation or route around restrictions through another harness or shell. Before fallback after a launched fixer fails, confirm it has stopped and inspect any partial changes. Inline implementation preserves the orchestrator's judgment coverage; it does not replace any independent adjudication requested in step 3. Re-read each file before editing, and re-evaluate contradictions using the `blocked` handling below.
 
 This skill therefore does not depend on agent-tool authorization to complete a review. That is deliberate: it runs unattended under `ce-babysit-pr`, where a permission prompt would stall the whole loop, so it needs few tools and can still fix without dispatch.
 
@@ -149,43 +153,48 @@ Each fix runs only targeted tests on its own change. This step runs the project'
 
 3. **Red, failures touch files in the change set** -> one inline diagnose-and-fix pass. Re-run validation. If still red, escalate with a `needs-human` item containing the test output; do **not** commit.
 
-4. **Red, failures touch only files outside the change set** -> treat as pre-existing. Proceed to step 6, but add a footer to the commit message: `Note: pre-existing failure in <test> not addressed by this PR.`
+4. **Red, failures touch only files outside the change set** -> treat as pre-existing. Proceed to step 6, but record the pre-existing failure and that the PR leaves it unaddressed in the commit message.
 
 Record the validation outcome (command run, pass/fail counts, any pre-existing failures noted) for the step 9 summary.
 
 ## 6. Commit and Publication
 
-Commit only the change set, preserving unrelated work in the tree and index, with a message referencing the PR, on stdin:
+Work from the absolute workspace root. Before edits, capture the verified PR head and current JJ state. Use a working-copy change parented by that head (or by this run's verified earlier fix commit); if the snapshotted `@` itself still matches the verified PR head SHA, create a child with `jj new "$verified_head"` before editing. Before committing, verify the parent and confirm that every selected path contains only fix-owned edits. Inspect the owned diff including deletions and renames; stop if changes are conflicted, ownership is mixed within a path, or unrelated ancestors would be published. Preserve unrelated working-copy edits. See the [JJ command table](https://docs.jj-vcs.dev/latest/git-command-table/) and [CLI reference](https://docs.jj-vcs.dev/latest/cli-reference/).
 
-```bash
-git add [files in the change set]
-git commit -F - -- [files in the change set] <<'CE_COMMIT_MESSAGE_END'
-Address PR review feedback (#PR_NUMBER)
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
 
-- [list changes from per-item results]
-CE_COMMIT_MESSAGE_END
+Read the full Go guide before composing. Resolve the verified history head for the PR and inspect several recent subjects **and bodies** from the absolute workspace root, for example `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Compare prefixes, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Repository-local syntax established by project instructions and history takes precedence; apply compatible Go guidance for clarity and structure. If there is no history, follow explicit project/user instructions and Go guidance. Reference the PR, summarize the per-item fixes, and include any pre-existing validation failure identified in step 5.
+
+Go source guidance (illustrative; follow the repository's actual pattern):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
 ```
 
-Under PowerShell:
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-git add [files in the change set]
-@'
-Address PR review feedback (#PR_NUMBER)
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
-- [list changes from per-item results]
-'@ | git commit -F - -- [files in the change set]
-```
+Commit only the verified change-set paths, for example `jj commit -m "<message composed from the standards above>" -- 'root-file:"src/example.py"'`. Pass each path as a separately escaped exact file pattern, including both ends of an owned rename. Verify the new parent contains exactly the intended fix and obtain its full commit SHA with `jj log --no-graph -r '@-' -T commit_id`; confirm unrelated edits remain in the working copy.
 
 In `mode:return-to-caller`, capture the combined fix commit SHA and follow [references/return-to-caller.md](return-to-caller.md) to save every judged action and intended checklist tick. Return after saving; do not push or enter steps 7-8 for any part of this batch. A failed commit or save reports the actual local state and incomplete handoff, never completion.
 
-Ordinary and pipeline execution publish the commit before the remote tail:
-```bash
-git push
-```
-
-Read the PR's state immediately before pushing. If it is no longer open, a merge or close happened while this batch ran: do not push, and report the fix as an unpublished local commit along with the items left unaddressed.
+Ordinary and pipeline execution publish the fix before the remote tail. Immediately before pushing, read fresh PR state and verify the exact head repository (including forks), head ref, and SHA against the authorized JJ remote and bookmark. If the PR is no longer open, the head changed unexpectedly, authority is uncertain, or the push would not be a fast-forward, stop with the unpublished fix SHA and pending items. Advance only the verified local PR bookmark to the fix SHA (`jj bookmark set "$head_bookmark" -r "$fix_sha"`) and push only that bookmark (`jj git push --remote "$head_remote" --bookmark "$head_bookmark"`). Re-read the PR and confirm the fix is reachable on the verified head before any remote completion actions.
 
 ## 7. Reply and Resolve
 
@@ -214,10 +223,10 @@ GH_HOST=<derived-host> bash "$SKILL_DIR/scripts/get-thread-for-comment" PR_NUMBE
 The returned `id` is the authoritative thread ID for resolution, and `root_comment_id` is the numeric ID of the thread's first comment for the REST reply. If the thread ID differs from what `get-pr-comments` returned, use the one from this script.
 
 1. **Reply directly to the root comment over REST** using [scripts/reply-to-pr-thread](../scripts/reply-to-pr-thread). If the bundled script is missing, use the same `POST repos/{owner}/{repo}/pulls/PR_NUMBER/comments/ROOT_COMMENT_ID/replies` endpoint. Do not substitute `addPullRequestReviewThreadReply`, `gh pr review`, or a `/reviews` POST: those operations go through review-submission state, so the reply can sit unsubmitted, while a successful reply must be immediately submitted and visible.
-Feed the body from a private OS scratch file. For a fresh reply, the quoted heredoc below writes multiline Markdown without shell expansion; never use `echo "..."` or `printf` to interpret escape sequences. For a saved reply, write its exact decoded `reply_body` bytes to that file with a tool instead of running the illustrative heredoc, which would add a terminal newline. Preserve all existing line breaks, including terminal ones:
+Feed the body from a private file in a workspace-local `.tmp/` run directory. For a fresh reply, the quoted heredoc below writes multiline Markdown without shell expansion; never use `echo "..."` or `printf` to interpret escape sequences. For a saved reply, write its exact decoded `reply_body` bytes to that file with a tool instead of running the illustrative heredoc, which would add a terminal newline. Preserve all existing line breaks, including terminal ones:
 ```bash
 SKILL_DIR="<absolute path of the directory containing the ce-resolve-pr-feedback SKILL.md>";
-REPLY_BODY_FILE="<absolute private OS scratch reply file>";
+REPLY_BODY_FILE="<absolute private reply file under workspace-local .tmp/>";
 cat > "$REPLY_BODY_FILE" <<'EOF'
 > the specific sentence being addressed from the reviewer's comment
 
@@ -264,7 +273,7 @@ GH_HOST=<derived-host> bash "$SKILL_DIR/scripts/resolve-pr-thread" THREAD_ID
 These cannot be resolved via GitHub's API. Reply with a top-level PR comment referencing the original (pass `-R OWNER/REPO` — the parsed base repo — so a fork→upstream reply posts on the watched upstream PR, not the fork namespace):
 
 ```bash
-REPLY_BODY_FILE="<absolute private OS scratch reply file>";
+REPLY_BODY_FILE="<absolute private reply file under workspace-local .tmp/>";
 cat > "$REPLY_BODY_FILE" <<'EOF'
 > the specific sentence being addressed from the reviewer's comment
 
@@ -290,7 +299,7 @@ The `review_threads` array should be empty (except `needs-human` items).
 
 In resume, verify only the saved actions and report new feedback through its caller result; return to [references/resume.md](resume.md) without entering another fix cycle.
 
-**For fresh-feedback modes, if new threads remain**, check the iteration count -- counting rounds **for this PR**, not just this invocation. An orchestrator such as `ce-babysit-pr` re-invokes this skill fresh each round, so a per-invocation counter never trips; count instead the earlier review-fix commits already on the branch (`git log <base>..HEAD` subjects that address review feedback) plus this run's own cycles.
+**For fresh-feedback modes, if new threads remain**, check the iteration count -- counting rounds **for this PR**, not just this invocation. An orchestrator such as `ce-babysit-pr` re-invokes this skill fresh each round, so a per-invocation counter never trips; inspect earlier review-fix commits with `jj log -r '<verified-pr-base>..<verified-pr-head>'` and count this run's cycles without double-counting commits already in that range.
 
 - **First or second fix-verify cycle**: Repeat from step 2 for the remaining threads.
 
@@ -316,7 +325,7 @@ Not addressing (count): [what was skipped and the evidence]
 Declined (count): [what was declined and the harm or scope reason cited; name out-of-scope items separately so the user can carry them forward]
 
 Validation: [one line -- e.g., "bun test passed (893/893)" or "bun test passed with pre-existing failure in X noted"; omit when no code changes were committed]
-Diff change: [`git diff --shortstat` from the head before this run's first fix commit to the head after its last, e.g., "+42 / -7 across 3 files"; omit when no code changes were committed]
+Diff change: [`jj diff --stat --from "<head before the first fix commit>" --to "<head after the last fix commit>"`, e.g., "+42 / -7 across 3 files"; omit when no code changes were committed]
 ```
 
 If any item is `needs-human`, append a decisions section. These are rare but high-signal. Each carries the `needs-human` object composed in step 3: quoted feedback, investigation, the reason autonomous action is unsafe or ambiguous, concrete options with tradeoffs, a recommendation if any, and links to every still-open thread it covers.

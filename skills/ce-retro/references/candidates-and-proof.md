@@ -4,9 +4,9 @@
 
 ## Mine
 
-When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Dispatch one generic subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
+When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Dispatch one generic OpenCode subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
 
-When the harness exposes no subagent primitive, mine the batches yourself with the same instructions.
+This step explicitly requests delegation and satisfies a host rule that permits user- or skill-requested subagents. Follow the actual host permission and tool availability. Use the inherited model; if an explicitly requested model must be resolved and the override is allowed, look it up with `opencode.models`. Verify nesting capacity separately: use OpenCode's `/api/config` with `location[directory]` set to the absolute workspace path to inspect configuration sources and precedence for `experimental.subagent_depth`; the source entries are neither an effective-depth response nor evidence of capacity remaining in this session. The `ce-setup` OpenCode installation instructions specify the user-level depth setting; package installation alone does not enable it. If dispatch cannot start, distinguish missing tools, permission denial, model selection rejection, and depth or capacity errors from the actual response. Mine any undispatched batches yourself with the same instructions and report sessions you could not read. Do not retry a denied call or dispatch through another harness.
 
 ## Combine across sessions
 
@@ -30,7 +30,7 @@ The repo's history holds decisions too. When a commit deliberately removed the t
 
 Hold each candidate to the bar in SKILL.md. The parts that need a procedure:
 
-- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `git log`, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
+- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `jj log` scoped to the relevant history from the target workspace's absolute root, or a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
 - **The cause on the current tree.** When the cause can be checked mechanically, check it: the path a doc names does not exist, the command an instruction gives fails, nothing points to the file agents keep searching for, the check is not wired up. When it cannot be replayed, such as an instruction that caused a correction, confirm the cause is still there. When it is gone, something already fixed it.
 - **A mistake agents recovered from** weighs more when nothing reliable caught it (the user, a late full test run, or luck) than when an immediate check did.
 

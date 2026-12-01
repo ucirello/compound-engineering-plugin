@@ -8,8 +8,8 @@ LFG is otherwise hands-off and never stops to ask. The single question it may as
 
 Interpret whether the invoking conversation expresses **semantic intent to assign a pipeline stage** — planning or implementation — to a specific model or harness. This is judgment, not keyword or prompt-token matching: an explicit instruction such as "plan with fable" or "use Codex for implementation" creates an assignment, while a plain mention of Codex, Composer, Fable, or another model/harness in feature content, quoted material, comparison text, or a filename does not. Two pipeline stages are routable, each with its own carrier:
 
-- **Planning** routes to `ce-plan` as a `plan_model:<alias>` carrier. This names the **model** that authors the plan (model elevation) and nothing else. Example aliases: `fable`, `opus`. LFG has no way to pass a harness assignment to planning: an assignment that scopes a *harness* to planning ("plan with codex", "plan on cursor") is **not supported**. Stop and report it as a routing-carrier blocker (a stage assignment LFG cannot pass on) rather than encoding a harness name as `plan_model:<harness>`, which `ce-plan` cannot serve and would silently fall back to the session model. Only the implementation stage routes to a different harness.
-- **Implementation** routes to `ce-work` as an `implementation_engine` object (grammar below). This names the harness and model that write the code.
+- **Planning** routes to `ce-plan` as a `plan_model:<alias>` carrier. This names the **model** that authors the plan (model elevation) and nothing else. Example aliases: `fable`, `opus`. An assignment that scopes a *harness* to planning ("plan with codex", "plan on cursor") is **not supported**. Stop and report it as a routing-carrier blocker rather than encoding a harness name as `plan_model:<harness>`.
+- **Implementation** routes to `ce-work` as an `implementation_engine` object (grammar below). It records requested routing intent; execution stays in OpenCode.
 
 ## Resolve each directive by scope
 
@@ -28,7 +28,7 @@ When implementation resolves to one candidate, retain one transient `implementat
 - `model`: the explicit model pin, otherwise `null`
 - `source`: a caller-visible string saying where the binding came from, identifying the current LFG instruction
 
-A directive that names a bare **model** with no harness (e.g. "use fable", "with opus") is a model *pin*, not a target: encode it as the harness that serves that model family with the alias in `model`. A Claude-family model (`fable`, `opus`, `sonnet`, `haiku`) is `{"target":"claude","model":"<alias>"}`. Never put a model name in `target`. If you cannot map the named model to one of the harnesses above, that is a routing-carrier blocker, not a `null` binding that silently drops the user's instruction.
+A directive that names a bare **model** with no harness (e.g. "use fable", "with opus") is a model *pin*, not a target: encode it as `{"target":"opencode","model":"<alias>"}`. Never put a model name in `target`. Keep explicit non-OpenCode harness names in the carrier as requested-route data for preflight and reporting. Treat those harness routes as unavailable; do not translate a harness requirement into a provider/model match or invoke another harness through the shell. Preserve the candidate order, preference-versus-requirement handling, disclosure, and return gates below and in `references/work-return.md`.
 
 When the implementation instruction instead names an ordered fallback list, do not truncate it to the scalar carrier (the single-candidate object above). Instead, retain the whole ordered assignment as current-task implementation intent and pass no `implementation_engine:` object. When LFG invokes `ce-work`, that still-active current-task assignment outranks configuration, and `ce-work` normalizes and preflights the candidates in order. This is context scoped to the implementation stage, not plan content. If the host cannot preserve that context across its skill invocation, stop with a routing-carrier blocker rather than silently dropping later candidates.
 
@@ -38,7 +38,7 @@ Remove every routing directive from the feature request that enters planning, ke
 
 ## Pass the planning carrier at step 1
 
-When a planning-stage directive resolved, prefix the `ce-plan` invocation with its `plan_model:<alias>` carrier. It is structured routing data beside the request, never woven into it, so `ce-plan`'s model elevation authors the plan on the chosen model even in pipeline mode.
+When a planning-stage directive resolved, prefix the `ce-plan` invocation with its `plan_model:<alias>` carrier. It is structured routing data beside the request, never woven into it. The child skills resolve configured or requested models with `opencode.models` and execute eligible routes with native subagents. Delegation and model override are separate permissions; use the optional `model` argument only when the host permits it, and preserve any unmet route in the return. Respect actual nesting capacity and never use another dispatcher to work around a denial or depth limit.
 
 ## Pass the implementation carrier at step 2
 

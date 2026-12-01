@@ -4,39 +4,48 @@ Load this when serving a local web prototype. Isolated web runs start the helper
 
 This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that. The file is a byte-identical copy of brainstorm's helper.
 
-Use the bundled helper when the current platform can run a bundled skill script. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded (the Bash tool's cwd is the user's project, not the skill dir), and re-set it in the same command on each call since shell vars do not persist between Bash invocations. Do not resolve the helper from the user's project CWD.
+Use the bundled helper through the shell tool. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded (the shell tool's cwd is the user's project, not the skill dir), and re-set it in the same command on each call since shell vars do not persist between invocations. Do not resolve the helper from the user's project CWD.
 
 Resolve the question directory once, at the start of the run, and reuse the absolute path it prints for every later call. Do not re-derive it per command — the server keys its pidfile and its process match off `--root`, so a start and a stop that resolve differently leave an orphaned server.
 
 `RUN_SLUG` is `<date>-<short-question-slug>` for the run; `QUESTION_SLUG` is `NN-<question-slug>` for the question being built. A run that covers a second related question resolves a second question directory under the same run directory.
 
-Settle durability before you run this block; it reads both decisions once and there is no second pass. Set `RUN_KEEP="no"` when the user asked that this run not be left in the repo, and run the block as it stands — it sends the run to OS temp and nothing else changes. Otherwise, when the run is inside a git repository, probe the repo root for `.context/compound-engineering/`; if it is not covered, offer to append that one line to the repo-root `.gitignore`, appending only if the user agrees and leaving the rest of the file alone. A run that is headed for OS temp either way gets no offer.
+Settle durability before resolving the run directory. Get the absolute workspace root with `jj workspace root` from the absolute project directory; outside a JJ workspace, use the absolute local project directory instead. In JJ, verify whether the directory itself (`.context/` for durability, `.tmp/` for scratch) is excluded by the effective [JJ ignore rules](https://docs.jj-vcs.dev/latest/working-copy/#ignored-files). Evaluate the applicable ignore files locally with directory matching and rule precedence (including negation); an absent directory or an empty change does not prove exclusion. From the absolute workspace root, check for already tracked content separately with `(cd "$WORKSPACE_ROOT" && jj file list 'root:".context"' 'root:".tmp"')`; a failed check does not establish that either path is safe.
+
+If the user wants a durable run in JJ and `.context/` is not excluded, offer to append `/.context/` to the workspace-root `.gitignore` before resolving the run directory. Append only with agreement, preserve the rest of the file, and reevaluate the rules. Skip that offer when the user only wants scratch storage or there is no JJ workspace. Use in-workspace `.tmp/` only after confirming it is ignored and untracked; if needed, offer to add `/.tmp/` with the same consent and recheck. If safe scratch storage is unavailable, or the user explicitly disallows writing inside the workspace at all, use `.tmp/` under a user-authorized local directory outside the workspace or report the blocker. Do not fall back to OS temp.
+
+Set `RUN_KEEP="yes"` only when keeping the run is wanted and `.context/` is confirmed ignored and untracked. Set `TEMP_ROOT` only after establishing a safe scratch location under a verified absolute project or authorized local directory; it may be empty if none is available. An unsafe durable path can still fall back to an already verified scratch location without changing the durability decision again.
 
 ```bash
 RUN_SLUG="<YYYY-MM-DD>-<run-slug>";
-RUN_KEEP="yes";
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)";
-TEMP_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$TEMP_ROOT" ] && (umask 077; mkdir -p "$TEMP_ROOT") 2>/dev/null && [ ! -L "$TEMP_ROOT" ] && [ -O "$TEMP_ROOT" ] && [ -w "$TEMP_ROOT" ] || TEMP_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ "$RUN_KEEP" = yes ] && [ -n "$REPO_ROOT" ] && [ ! -L "$REPO_ROOT/.context" ] && [ ! -L "$REPO_ROOT/.context/compound-engineering" ] && git -C "$REPO_ROOT" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-ROOT="$REPO_ROOT/.context/compound-engineering";
-else
-ROOT="$TEMP_ROOT";
+RUN_KEEP="<yes or no>";
+WORKSPACE_ROOT="<absolute workspace root, or empty outside JJ>";
+TEMP_ROOT="<absolute verified local .tmp directory, or empty>";
+
+safe_directory() {
+  [ ! -L "$1" ] && (umask 077; mkdir -p "$1") &&
+    [ ! -L "$1" ] && [ -d "$1" ] && [ -O "$1" ] && [ -w "$1" ]
+}
+
+BASE="";
+if [ "$RUN_KEEP" = yes ] && [ -n "$WORKSPACE_ROOT" ]; then
+  CONTEXT="$WORKSPACE_ROOT/.context";
+  if safe_directory "$CONTEXT" && safe_directory "$CONTEXT/ce-prototype" &&
+     chmod 700 "$CONTEXT/ce-prototype"; then
+    BASE="$CONTEXT/ce-prototype";
+  else
+    echo "unsafe or unusable durable directory: $CONTEXT" >&2;
+  fi;
 fi;
-while :; do
-BASE="$ROOT/ce-prototype";
-if [ -L "$ROOT" ]; then echo "unsafe root symlink: $ROOT" >&2;
-elif ! (umask 077; mkdir -p "$ROOT"); then echo "could not create $ROOT" >&2;
-elif [ -L "$ROOT" ] || [ ! -O "$ROOT" ]; then echo "root is not owned by the current user: $ROOT" >&2;
-elif ! chmod 700 "$ROOT"; then echo "could not restrict $ROOT" >&2;
-elif [ -L "$BASE" ]; then echo "unsafe base symlink: $BASE" >&2;
-elif ! (umask 077; mkdir -p "$BASE"); then echo "could not create $BASE" >&2;
-elif [ ! -O "$BASE" ]; then echo "base is not owned by the current user: $BASE" >&2;
-elif ! chmod 700 "$BASE"; then echo "could not restrict $BASE" >&2;
-else break; fi;
-if [ "$ROOT" = "$TEMP_ROOT" ]; then echo "no usable run root" >&2; exit 1; fi;
-echo "falling back to $TEMP_ROOT" >&2; ROOT="$TEMP_ROOT";
-done;
+if [ -z "$BASE" ]; then
+  if [ -z "$TEMP_ROOT" ] || ! safe_directory "$TEMP_ROOT" ||
+     ! safe_directory "$TEMP_ROOT/rocketclaw" ||
+     ! safe_directory "$TEMP_ROOT/rocketclaw/ce-prototype" ||
+     ! chmod 700 "$TEMP_ROOT/rocketclaw/ce-prototype"; then
+    echo "no usable local scratch directory" >&2; exit 1;
+  fi;
+  BASE="$TEMP_ROOT/rocketclaw/ce-prototype";
+fi;
 RUN_DIR="$BASE/$RUN_SLUG"; n=1;
 while ! (umask 077; mkdir "$RUN_DIR") 2>/dev/null; do
 if [ ! -e "$RUN_DIR" ]; then echo "could not create $RUN_DIR" >&2; exit 1; fi;
@@ -47,7 +56,7 @@ chmod 700 "$RUN_DIR" || exit 1;
 echo "$RUN_DIR"
 ```
 
-Three things this block is careful about. The symlink and ownership checks run against both the **root** — the directory sitting in a shared or world-writable location — and the `ce-prototype` directory beneath it, because that one survives between runs: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target rather than anything inside the validated root. Every check is inside the retry loop, so an unsafe in-repo path at either level falls back to OS temp rather than aborting — a hostile or misconfigured `.context` costs the run its durability, not the run itself, and only a temp root that also fails is fatal.
+The symlink and ownership checks run from parent to child: `mkdir -p` can follow an existing symlink, and `chmod` would then change its target. A bad `.context` path falls back to verified local scratch. Only the skill-owned `ce-prototype` directory and the run directory have their permissions changed.
 
 Creating the directory is how it is claimed — never test whether the name is free and then write, which two runs starting together both pass. There is no rejoin: this block runs once per invocation, so a second question never re-derives the run directory and can neither split into a suffixed sibling nor adopt a finished run's directory.
 
@@ -72,7 +81,7 @@ node "$SKILL_DIR/scripts/light-webserver.js" start --root "$PROTO_DIR" --annotat
 
 The server takes `--root` on trust — it resolves the path and creates it, and checks nothing — so each call re-checks the directory it is about to hand over. The path arrives here by transcription across separate shell invocations, and a mistyped or stale one would otherwise be written to unverified.
 
-Append `--foreground` to that `start` command for foreground mode. Status and stop take the same anchor and the same `PROTO_DIR` — and because neither persists between Bash invocations, each must re-set both in its own call rather than reuse the `start` block's values:
+Append `--foreground` to that `start` command for foreground mode. Status and stop take the same anchor and the same `PROTO_DIR` — and because neither persists between shell invocations, each must re-set both in its own call rather than reuse the `start` block's values:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -93,7 +102,7 @@ A default start reloads only when the newest screen changes; it must not continu
 Write screens under:
 
 ```text
-<repo>/.context/compound-engineering/ce-prototype/<YYYY-MM-DD>-<run-slug>/
+<repo>/.context/ce-prototype/<YYYY-MM-DD>-<run-slug>/
   decisions.md               # run capsule for the next skill; not a plan
   01-<question-slug>/
     screens/
@@ -107,7 +116,7 @@ Write screens under:
     state/
 ```
 
-The fallback root takes the same shape under `/tmp/compound-engineering-<uid>/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
+The fallback root takes the same shape under local `.tmp/rocketclaw/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
 
 ## Handoff
 

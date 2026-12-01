@@ -23,10 +23,11 @@ Also stop with the missing prerequisite when Xcode, its command-line tools, a va
 ## Discover and launch
 
 1. Discover projects and workspaces, then list schemes for the selected project. An empty argument or `current` selects the default or last-used scheme; a named argument selects that scheme. Ask only when no such scheme can be resolved or project discovery itself remains materially ambiguous.
+   Create a run-specific evidence directory under the repository workspace's `.tmp/`. In a JJ workspace, resolve its root with `(cd "$absolute_workspace_root" && jj workspace root)` from the target workspace; outside a JJ repository, use `.tmp/` under the selected project's directory. Use this directory for temporary files and evidence, including setup failures. When XcodeBuildMCP manages its own output paths, save a copy of relevant evidence in the run directory.
 2. List simulators. Reuse a compatible booted simulator when practical; otherwise prefer an available iPhone 15 Pro and boot it by UUID. Wait until it is ready.
 3. Build the simulator app with the selected project/workspace and scheme. On failure, report the relevant build errors and stop; do not install or launch a missing artifact.
 4. From the successful build result, retain the app path and bundle identifier. Install the app, launch it, and start simulator log capture for that bundle.
 
-Any failure before the app is visibly launched with log capture running is a setup blocker: preserve its evidence, report it, and stop later stages.
+Any failure before the app is visibly launched with log capture running is a setup blocker: preserve its evidence, report it, and stop later stages. If discovery has not resolved a project, use the invocation workspace's `.tmp/`, or `.tmp/` under the invocation directory outside a JJ repository.
 
-At handoff, retain the project/workspace, scheme, simulator identity, app identity, and log-capture handle needed by `test-and-report.md`.
+At handoff, retain the project/workspace, scheme, simulator identity, app identity, evidence directory, and log-capture handle needed by `test-and-report.md`.

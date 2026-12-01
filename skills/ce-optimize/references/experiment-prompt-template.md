@@ -1,6 +1,6 @@
 # Experiment Worker Prompt Template
 
-This template is used by the orchestrator to dispatch each experiment to a subagent or Codex. Variable substitution slots are filled at spawn time.
+This template is used by the orchestrator to dispatch an experiment to a native OpenCode subagent or a detached worker. Variable substitution slots are filled at spawn time.
 
 ---
 
@@ -69,7 +69,7 @@ Recent experiments and their outcomes (for context -- avoid re-trying approaches
 4. Do NOT run the measurement harness (the orchestrator handles this)
 5. Do NOT commit (the orchestrator will commit the winning diff before merge if this experiment succeeds)
 6. Do NOT modify files outside the mutable scope
-7. When done, run `git diff --stat` so the orchestrator can see your changes
+7. When done, run `(cd "$workspace_root" && jj diff --stat)` from the verified absolute experiment workspace root so the orchestrator can see your changes
 8. If you discover you need an unapproved dependency, note it and stop
 
 Focus on implementing the hypothesis well. The orchestrator will measure and evaluate the results.
@@ -78,20 +78,20 @@ Focus on implementing the hypothesis well. The orchestrator will measure and eva
 
 ## Delta for `execution.backend: remote`: measure and report
 
-A remote worker has its own checkout on its own machine, so the orchestrator cannot measure its tree. Append this block to the template above (inside the same prompt) and replace the template's instruction 4 ("Do NOT run the measurement harness") with it. Nothing else in the template changes: scope, constraints, and dependency rules are identical.
+A remote worker has its own workspace on its own machine, so the orchestrator cannot measure its tree. Include the full [change-description instructions](change-descriptions.md) in the remote prompt. Append this block inside the same prompt and replace instructions 4, 5 and 7 with the remote measurement, commit and reporting instructions below. The remote worker additions in the opening brief supersede its local-only prohibition on measurement and committing. Scope, constraints and dependency rules remain identical.
 
 ```
 <remote-worker>
 You are running detached, on your own checkout. The orchestrator will not see your tree; it sees only the branch you push and the result you report.
 
-Base: commit {base_sha} on branch {optimization_branch}. Before changing anything, verify your HEAD is exactly {base_sha}. If it is not, check it out; if you cannot, stop and report that.
+Base: commit {base_sha} on bookmark {optimization_branch}. Use JJ from the absolute root of the verified worker workspace. Before changing anything, verify the working copy is empty directly above {base_sha}; if necessary fetch the exact expected bookmark from the verified remote with `jj git fetch` and use `jj new {base_sha}` from a clean workspace. Stop if alignment would affect unrelated changes or the exact base cannot be verified. Verify that `{result_ref}` is vacant or is a recorded ref owned by this experiment; never overwrite an unrelated ref.
 
 After implementing the hypothesis, measure PAIRED on this machine, using the immutable harness as-is:
-1. Baseline: check out {base_sha} (stash or branch your change), run `{measurement_command}` {sample_count} time(s), record every sample.
-2. Candidate: restore your change, run the same command the same number of times, record every sample.
+1. Baseline: measure the exact {base_sha} in a separate verified workspace using the experiment workspace lifecycle, run `{measurement_command}` {sample_count} time(s), and record every sample.
+2. Candidate: in the experiment workspace run the same command the same number of times and record every sample.
 Alternate baseline and candidate runs when {sample_count} > 1. Never edit the measurement command, its working directory, or any file in the immutable scope; a changed harness makes your result unusable.
 
-Commit your mutable-scope changes, and nothing else, with the message `optimize({spec_name}): exp-{iteration} <hypothesis, short>`. That commit is the candidate; its SHA is `head_sha`.
+Follow the supplied change-description instructions for both changes. Compose the candidate description from repository standards, covering the hypothesis and experiment, and use `jj commit -m "<message composed from the standards above>" <verified-mutable-paths>` from the absolute experiment workspace root. Record the candidate commit's full ID as `head_sha`. Verify the new working copy is empty before writing the result.
 
 Then write `result.yaml` at the repo root of your checkout with exactly this shape:
   experiment: {iteration}
@@ -103,7 +103,7 @@ Then write `result.yaml` at the repo root of your checkout with exactly this sha
   candidate: { gates: {...}, metrics: { <name>: { aggregate: <n>, samples: [...] } }, diagnostics: {...} }
   correctness: <checks you ran and their results, or "none">
 Include the harness's per-case `cases` object and any cost, tokens, or latency fields in each snapshot only when the harness emits them; do not compute them yourself.
-Commit `result.yaml` alone on top of the candidate commit, so the pushed tip's parent is `head_sha`, and push to `{result_ref}`. Do not push to {optimization_branch} or any other branch.
+Describe the measurement receipt using the same standards and commit `result.yaml` alone on top of the candidate with `jj commit -m "<message composed from the standards above>" result.yaml`. Verify the tip's parent is `head_sha` and its only changed path is `result.yaml`, create or advance the verified run-owned `{result_ref}` bookmark to that tip, and publish only that bookmark with `jj git push --remote <verified-remote> --bookmark {result_ref}` (explicitly allow a new bookmark only when required and authorized). Do not push to {optimization_branch} or any other bookmark.
 
 Your final message is the structured result: the pushed ref, head_sha, machine, and the two aggregates. Report an unapproved dependency, a base mismatch, or a harness you could not run as a blocker instead of a result.
 </remote-worker>
@@ -128,7 +128,7 @@ The worker's numbers are its own claim. The orchestrator runs `decide.mjs` on th
 | `{source_digest}` | `source-digest.md` in the run's scratch directory | What workers need to know about the target's material and current approach |
 | `{failure_cases}` | `worst_cases` on the current best (kept experiment entry, or baseline) | The cases relevant to this hypothesis, with reasons; "none recorded" when absent |
 | `{recent_experiment_summaries}` | Rolling window (last 10) from experiment log | Compact summaries: hypothesis, outcome, learnings |
-| `{base_sha}` (remote only) | `git rev-parse optimize/<spec-name>` at dispatch | The commit the worker must start from and measure as baseline |
+| `{base_sha}` (remote only) | Full commit ID of verified `optimize/<spec-name>` bookmark from `jj log` at dispatch | The commit the worker must start from and measure as baseline |
 | `{optimization_branch}` (remote only) | `optimize/<spec-name>` | Named so the worker knows what not to push to |
 | `{result_ref}` (remote only) | `optimize-exp/<spec-name>/exp-<NNN>` | The branch the worker pushes; the orchestrator fetches it to collect |
 | `{measurement_command}` (remote only) | Spec `measurement.command` (+ `working_directory`) | Run verbatim; the harness is immutable |
@@ -136,8 +136,6 @@ The worker's numbers are its own claim. The orchestrator runs `decide.mjs` on th
 
 ## Notes
 
-- This template works for subagent, Codex, and remote dispatch. No platform-specific assumptions. Only `remote` appends the measure-and-report delta.
-- For Codex dispatch: write the filled template to a temp file and pipe via stdin (`cat /tmp/optimize-exp-XXXXX.txt | codex exec --skip-git-repo-check - 2>&1`).
-- For subagent dispatch: pass the filled template as the subagent prompt.
+- For native subagent dispatch, pass the filled template as the subagent prompt. Only `remote` uses the measure-and-report delta; include the lifecycle instructions for its baseline workspace.
 - Keep `{recent_experiment_summaries}` concise -- 2-3 lines per experiment, last 10 only. Do not include the full experiment log.
 - The worker should NOT read the full experiment log or strategy digest. It receives only what the orchestrator provides.

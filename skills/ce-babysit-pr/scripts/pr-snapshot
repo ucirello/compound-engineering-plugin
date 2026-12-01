@@ -47,6 +47,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from urllib.parse import quote, urlsplit
 
 IS_WINDOWS = sys.platform == "win32"
@@ -296,18 +297,69 @@ def _run(cmd):
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
-
-
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
+    workspace_root, git_dir = _gh_context()
+    env["GIT_DIR"] = git_dir
     return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
+        cmd, cwd=workspace_root, capture_output=True, text=True, encoding="utf-8", env=env,
     )
+
+
+@lru_cache(maxsize=1)
+def _gh_context():
+    def locate(args, cwd):
+        result = subprocess.run(["jj", *args], cwd=cwd, capture_output=True, text=True, check=True)
+        path = result.stdout.strip()
+        if not os.path.isabs(path):
+            raise ValueError("JJ did not return an absolute path")
+        return path
+
+    try:
+        root = locate(["workspace", "root"], os.getcwd())
+        return root, locate(["git", "root"], root)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"could not resolve the JJ workspace for gh: {error}") from error
+
+
+def _transport_base_oid(owner, name, ref, host):
+    """Fetch just the exact branch into a detached JJ operation; never move the workspace."""
+    workspace_root, git_dir = _gh_context()
+    url = f"https://{host or 'github.com'}/{quote(owner, safe='')}/{quote(name, safe='')}.git"
+    digest = hashlib.sha256(f"{url}\n{ref}".encode()).hexdigest()[:24]
+    remote = f"ce-babysit-base-{digest}"
+    env = dict(os.environ, GIT_DIR=git_dir, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+               GIT_ASKPASS="", SSH_ASKPASS="")
+    settings = {
+        f"remote.{remote}.url": url,
+        "credential.helper": "",
+        f"credential.{url}.helper": "!gh auth git-credential",
+    }
+    try:
+        start = int(env.get("GIT_CONFIG_COUNT", "0"))
+        for index, (key, value) in enumerate(settings.items(), start):
+            env[f"GIT_CONFIG_KEY_{index}"] = key
+            env[f"GIT_CONFIG_VALUE_{index}"] = value
+        env["GIT_CONFIG_COUNT"] = str(start + len(settings))
+        cmd = ["jj", "--ignore-working-copy", "--no-pager", "--color=never"]
+        options = {"cwd": workspace_root, "env": env, "capture_output": True, "text": True,
+                   "encoding": "utf-8", "timeout": 30}
+        fetched = subprocess.run([
+            *cmd, "--no-integrate-operation", "--config", "git.abandon-unreachable-commits=false",
+            "--config", f'remotes.{remote}.auto-track-bookmarks="~*"',
+            "git", "fetch", "--remote", f"exact:{remote}", "--branch", f"exact:{ref}",
+        ], **options)
+        operation = re.search(r"Operation left uncommitted .*: ([0-9a-f]+)$",
+                              fetched.stderr, re.MULTILINE)
+        if fetched.returncode != 0 or not operation:
+            return None
+        ref_symbol = f"{json.dumps(ref, ensure_ascii=False)}@{remote}"
+        result = subprocess.run([
+            *cmd, "--at-operation", operation[1], "log", "--no-graph", "-r", ref_symbol,
+            "-T", 'commit_id ++ "\\n"',
+        ], **options)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    oid = result.stdout.strip()
+    return oid if result.returncode == 0 and _valid_oid(oid) else None
 
 
 def _run_checked(cmd, label):
@@ -479,8 +531,9 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     `baseRefOid` is retained only as historical PR metadata. Current identity comes from both the
     PR's `baseRef.target.oid` and an exact Git-ref read; a usable generated test merge must then
     name that base and the observed PR head as its two parents. Some valid private-repository OAuth
-    sessions return 404 from the REST Git-ref endpoint, so that response falls back to the Git
-    transport while preserving exact-ref matching and non-interactive failure behavior.
+    sessions return 404 from the REST Git-ref endpoint, so try the exact REST branch endpoint,
+    then a native JJ transport probe for the same branch. Never accept a tag, default branch,
+    or unverified local bookmark instead.
     """
     historical_oid = (merge_identity or {}).get("baseRefOid")
     head_oid = (merge_identity or {}).get("headRefOid")
@@ -517,31 +570,19 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     ])
     current_oid = (r.stdout or "").strip()
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
-        exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
+        r = _run([
+            "gh", "api", *_host_args(host), f"repos/{owner}/{name}/branches/{quote(ref, safe='')}",
+        ])
         try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
-    if r.returncode != 0 or not _valid_oid(current_oid):
+            branch = json.loads(r.stdout) if r.returncode == 0 else {}
+            current_oid = branch["commit"]["sha"] if branch["name"] == ref else None
+        except (KeyError, TypeError, ValueError):
+            current_oid = None
+        if not _valid_oid(current_oid):
+            current_oid = _transport_base_oid(owner, name, ref, host)
+    elif r.returncode != 0:
+        return base
+    if not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
     if not (_valid_oid(graphql_oid) and _valid_oid(head_oid)):
@@ -1394,7 +1435,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted in the local state directory across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):

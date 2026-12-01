@@ -84,29 +84,31 @@ AGENT_SURFACE_PATTERN = re.compile(
 )
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    # surrogateescape keeps paths holding non-UTF-8 bytes (Latin-1 filesystems) from crashing the decode.
+def jj(*args: str) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
-        ["git", *args],
+        ["jj", "--no-pager", "--color=never", *args],
+        cwd=repo_root(),
         capture_output=True,
-        encoding="utf-8",
-        errors="surrogateescape",
         check=False,
     )
 
 
-def valid_commit(ref: str | None) -> bool:
+def commit_id(ref: str | None, *, snapshot: bool = False) -> str | None:
     if not ref:
-        return False
-    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0
-
-
-def unique_merge_base(base: str, head: str) -> str | None:
-    result = git("merge-base", "--all", base, head)
-    candidates = [line for line in result.stdout.splitlines() if line]
-    if result.returncode != 0 or len(candidates) != 1:
         return None
-    return candidates[0]
+    options = (
+        ("--config", 'snapshot.auto-track="none()"')
+        if snapshot else ("--ignore-working-copy",)
+    )
+    result = jj(*options, "log", "--no-graph", "-r", ref, "-T", 'commit_id ++ "\\n"')
+    candidates = [line for line in result.stdout.splitlines() if line]
+    if (
+        result.returncode != 0
+        or len(candidates) != 1
+        or not re.fullmatch(rb"[0-9a-f]{40,64}", candidates[0])
+    ):
+        return None
+    return candidates[0].decode("ascii")
 
 
 DEFAULT_DOCS_ROOT = "docs"
@@ -132,18 +134,18 @@ def repo_root() -> Path:
     """The repository root, matching how docs_root is resolved everywhere else.
 
     docs_root is repo-relative (``<repo-root>/<docs_root>``), so the corpus
-    check must resolve against the git toplevel, not the current working
-    directory. ce-code-review can run from a subdirectory (``git diff`` still
-    works there), where ``Path.cwd()`` would join docs_root under the subdir and
-    wrongly report the corpus absent. Fall back to cwd when git can't answer.
+    check and all subsequent JJ commands must run from the workspace root
+    even when the helper is launched from a subdirectory.
     """
-    # fsdecode, not git()'s UTF-8: the toplevel is reused as a filesystem path and must round-trip to its bytes.
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"], capture_output=True, check=False
-    )
-    toplevel = os.fsdecode(result.stdout.strip())
-    if result.returncode == 0 and toplevel:
-        return Path(toplevel).resolve()
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], capture_output=True, check=False
+        )
+        toplevel = os.fsdecode(result.stdout.removesuffix(b"\n"))
+        if result.returncode == 0 and toplevel:
+            return Path(toplevel).resolve()
+    except FileNotFoundError:
+        pass
     return Path.cwd().resolve()
 
 
@@ -166,17 +168,17 @@ def has_learnings_corpus(docs_root: str | None) -> bool:
 
 
 PACKS_RESOLVER = Path(__file__).resolve().parent / "packs-resolve.py"
-# Parse-only mode does no git or cache work, so this bound only guards against a
+# Parse-only mode does no source or cache work, so this bound only guards against a
 # wedged interpreter; the helper is meant to be cheap and must never hang scope.
 PACKS_RESOLVER_TIMEOUT = 30.0
 
 
 def declared_packs() -> tuple[bool | None, int]:
-    """Whether the local CE config declares Compound Packs, from the config alone.
+    """Whether the local RocketClaw config declares Compound Packs, from the config alone.
 
     Runs the sibling resolver in `--declared-only` mode, which parses the
-    `packs:` list from both CE config layers and shape-checks each entry with no
-    git or cache work. Its `declared` is true when any entry parsed or the block
+    `packs:` list from both config layers and shape-checks each entry with no
+    source or cache work. Its `declared` is true when any entry parsed or the block
     is malformed -- a broken declaration is still one the learnings pass must
     surface in Coverage. ``None`` means the helper could not tell (resolver
     missing, crashed, timed out, or answered without `declared`); the caller
@@ -280,25 +282,40 @@ def matching_classes(
     ]
 
 
-def numstat_path(name: str) -> str:
-    """Return the destination path from a `git diff --numstat` rename display name."""
-    if " => " not in name:
-        return name
-    if "{" in name and "}" in name:
-        prefix, rest = name.split("{", 1)
-        old_new, suffix = rest.split("}", 1)
-        _, new = old_new.split(" => ", 1)
-        # A collapsed segment (`a/{b => }/c`) leaves an empty side, so the
-        # rebuilt path would carry `//` and miss every path-class pattern.
-        return re.sub(r"/{2,}", "/", f"{prefix}{new}{suffix}")
-    _, new = name.split(" => ", 1)
-    return new
+DIFF_ENTRIES = (
+    'json(self.path()) ++ "\\t" ++ self.status() ++ "\\t" '
+    '++ if((self.status() == "removed" && self.source().executable()) '
+    '|| self.target().executable(), "x", "-") ++ "\\t" '
+    '++ if(self.source().conflict() || self.target().conflict() '
+    '|| self.source().file_type() == "git-submodule" '
+    '|| self.target().file_type() == "git-submodule", "?", "-") ++ "\\n"'
+)
+
+
+def patch_counts(patch: bytes) -> list[int | None]:
+    """Read added-plus-deleted hunk lines, independently of patch path quoting."""
+    counts: list[int | None] = []
+    in_hunk = False
+    # Split only on LF; carriage returns embedded in a source line are data.
+    for line in patch.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            counts.append(0)
+            in_hunk = False
+        elif not in_hunk and counts and line.startswith((b"Binary files ", b"GIT binary patch")):
+            counts[-1] = None
+        elif counts and line.startswith(b"@@ "):
+            in_hunk = True
+        elif in_hunk and counts[-1] is not None and line.startswith((b"+", b"-")):
+            counts[-1] += 1
+    return counts
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
-    parser.add_argument("--head")
+    head_group = parser.add_mutually_exclusive_group()
+    head_group.add_argument("--head", help="captured remote review head")
+    head_group.add_argument("--local-head", help="captured local review head (default: @)")
     parser.add_argument("--docs-root", default="docs")
     args = parser.parse_args()
 
@@ -306,45 +323,49 @@ def main() -> int:
     # best-effort fetch left it empty; the local config is not that tree's config.
     repo = repo_signals(args.docs_root, local_scope=args.head is None)
 
-    if not valid_commit(args.base):
+    try:
+        # Snapshot the local head first when the caller has not already captured it.
+        if args.head is None and args.local_head is None:
+            head = commit_id("@", snapshot=True)
+        else:
+            head = commit_id(args.head if args.head is not None else args.local_head)
+        base = commit_id(args.base)
+    except OSError:
+        print(json.dumps(fail_closed("jj unavailable", repo), sort_keys=True))
+        return 0
+    if base is None:
         print(json.dumps(fail_closed("invalid base endpoint", repo), sort_keys=True))
         return 0
-    if args.head is not None and not valid_commit(args.head):
+    if head is None:
         print(json.dumps(fail_closed("invalid head endpoint", repo), sort_keys=True))
         return 0
 
-    diff_args = [args.base]
-    if args.head:
-        merge_base = unique_merge_base(args.base, args.head)
-        if merge_base is None:
-            print(json.dumps(fail_closed("merge base unavailable or ambiguous", repo), sort_keys=True))
-            return 0
-        diff_args = [merge_base, args.head]
-
-    # Unquoted non-ASCII paths keep extension checks and manifest paths usable.
-    numstat = git("-c", "core.quotePath=false", "diff", "--numstat", *diff_args)
-    raw = git("-c", "core.quotePath=false", "diff", "--raw", *diff_args)
-    if numstat.returncode != 0 or raw.returncode != 0:
-        print(json.dumps(fail_closed("git diff failed", repo), sort_keys=True))
+    # Both renderers walk the same tree diff in the same order. Use native
+    # paths/status/modes and read only hunk counts and binary markers from the
+    # patch. The two immutable endpoints keep both renderings on the same range.
+    diff_args = ("--ignore-working-copy", "diff", "--from", base, "--to", head)
+    entries = jj(*diff_args, "-T", DIFF_ENTRIES)
+    patch = jj(*diff_args, "--git")
+    if entries.returncode != 0 or patch.returncode != 0:
+        print(json.dumps(fail_closed("jj diff failed", repo), sort_keys=True))
         return 0
-
-    executable_mode_paths: set[str] = set()
-    deleted_paths: set[str] = set()
-    for line in raw.stdout.splitlines():
-        if "\t" not in line:
-            continue
-        meta, path_field = line.split("\t", 1)
-        fields = meta.lstrip(":").split(" ")
-        if len(fields) < 2:
-            continue
-        if fields[-1] == "D":
-            deleted_paths.add(path_field)
-        old_mode, new_mode = fields[0], fields[1]
-        mode = old_mode if new_mode == "000000" else new_mode
-        if not mode.endswith("755"):
-            continue
-        for path in path_field.split("\t"):
-            executable_mode_paths.add(path)
+    try:
+        facts = []
+        for entry in entries.stdout.split(b"\n"):
+            if entry:
+                path, status, executable, uncountable = entry.split(b"\t")
+                facts.append((
+                    json.loads(path),
+                    status == b"removed",
+                    executable == b"x",
+                    uncountable == b"?",
+                ))
+        counts = patch_counts(patch.stdout)
+        if len(facts) != len(counts):
+            raise ValueError("diff entry count mismatch")
+    except ValueError:
+        print(json.dumps(fail_closed("could not match JJ diff entries and counts", repo), sort_keys=True))
+        return 0
 
     files: list[str] = []
     executable_lines = 0
@@ -354,29 +375,21 @@ def main() -> int:
     uncounted = 0
     deleted_files: list[str] = []
     deleted_exec_nontest_lines = 0
-    for line in numstat.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        added, deleted, name = parts[0], parts[1], parts[2]
-        resolved_name = numstat_path(name)
+    for (resolved_name, removed, executable, uncountable), total in zip(facts, counts):
+        if uncountable:
+            total = None
         files.append(resolved_name)
         ext = Path(resolved_name).suffix.lower()
-        is_exec = ext in CODE_EXTENSIONS or resolved_name in executable_mode_paths
+        is_exec = ext in CODE_EXTENSIONS or executable
         is_test = bool(TEST_PATTERN.search(resolved_name))
-        if resolved_name in deleted_paths:
+        if removed:
             deleted_files.append(resolved_name)
-            if deleted.isdigit():
-                changed_lines += int(deleted)
+            if total is not None:
+                changed_lines += total
                 if is_exec and not is_test:
-                    deleted_exec_nontest_lines += int(deleted)
+                    deleted_exec_nontest_lines += total
             continue
-        if added == "-" or deleted == "-":
-            uncounted += 1
-            continue
-        try:
-            total = int(added) + int(deleted)
-        except ValueError:
+        if total is None:
             uncounted += 1
             continue
         changed_lines += total

@@ -48,7 +48,9 @@ Documentation complete
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
-When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
+For a delegated Full capture, include the absolute learning doc path when a doc exists, source session title/ID and whether it was read successfully, and which passes were unavailable or replaced inline. Before the terminal signal, report the unapplied interactive steps: the discoverability target and proposed minimal edit, if needed, and whether a Compound Pack destination can be offered under `references/assembly.md`, with the eligible options. Do not ask questions or apply either change in the delegated session.
+
+When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op. For delegated Full, report whether the source export was read or what blocked it; include the path if a learning already written by this run was verified and left in place:
 
 ```
 ✗ Documentation skipped (non-interactive mode)
@@ -60,6 +62,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+For an interactive context-pressure handoff, first relay the delegated Full report and learning doc path (or the actual reason it skipped). Then offer only the applicable interactive steps it reported. Show the proposed discoverability edit and get the usual consent under `references/refresh-and-discoverability.md`. For an eligible Compound Pack destination, use the usual choice and consent under `references/assembly.md`; if selected, create and validate the pack-shaped rule at the chosen writable destination without changing the learning the child already wrote. Do not run Full a second time or re-edit that learning in the parent. When native delegation was unavailable and the parent used Lightweight, report the specific blocker and use the same-session retry advice in `references/lightweight.md`.
 
 ```
 ✓ Documentation complete
@@ -114,7 +118,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Phase 1 subagents write product files into `docs/` or edit tracked paths | Phase 1 subagents write only scratch artifacts under `<run-dir>/` and return the path; the capture orchestrator (which may be the delegated Full run) writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

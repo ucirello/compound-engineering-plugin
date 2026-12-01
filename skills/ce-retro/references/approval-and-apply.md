@@ -27,13 +27,46 @@ For each approved item `ce-retro` owns:
 
 1. Make the edit.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. Commit it alone with JJ, selecting only that item's files. Follow the composition and path-scope instructions below. Do not push.
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
 When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported `context_ignore_confirmed: false`, add `--dest-root <this run's scratch directory>` so the copy stays out of tracked files. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+
+### Compose and commit each approved item
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and examine several recent subjects and bodies from the relevant task history. Resolve the history head from the repository and current work; for example, from the target workspace's absolute root, run `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Project instructions and repository-local syntax take precedence; use compatible Go advice to improve clarity and structure. If there is no history, use explicit project and user instructions and the Go guide without inventing a local precedent. Describe the friction the item removes.
+
+Go source guidance (illustrative; use the repository's actual pattern):
+
+> Commit messages, also known as CL (changelist descriptions), should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Check `jj status` and `jj diff` from the target workspace's absolute root. If you cannot isolate exactly the item's paths and preserve unrelated work or an existing working-copy description or bookmark that belongs to it, leave the edit uncommitted and report why. Otherwise run `jj commit -m "<message composed from the standards above>" -- <approved literal path filesets>` from that root, passing one quoted exact `file:"relative/path"` fileset per approved file. Verify that the committed change contains only the item's paths and any unrelated changes remain in the working copy.
 
 ## Route the rest
 

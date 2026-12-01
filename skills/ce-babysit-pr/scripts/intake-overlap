@@ -4,11 +4,10 @@
 Answers "did the base move under this PR's paths since it branched off" from
 freshly fetched refs:
 
-  intake-overlap --repo-dir DIR --remote NAME --base BRANCH --pr N
+  intake-overlap --repo-dir DIR --repo HOST/OWNER/REPO --remote NAME --base BRANCH --pr N
 
-Fetches the base branch and refs/pull/<N>/head into refs/ce-babysit/intake/<N>/,
-takes their merge-base, and compares the PR's changed paths with the base's
-changes since then. Overlap kinds:
+Fetches the base branch and the PR's exact head commit, then compares the PR's
+changed paths with the base's changes since their merge-base. Overlap kinds:
 
   same-path       a base change (either rename name) is a PR path (either name)
   directory-gone  a PR path's ancestor directory existed at the merge-base and
@@ -20,37 +19,32 @@ cannot be answered (fetch failure, no merge-base); unknown sets "error" and stil
 exits 0. Only usage errors exit non-zero.
 """
 import argparse
+import hashlib
 import json
 import os
 import posixpath
 import re
 import subprocess
 import sys
+from collections import Counter
+from functools import lru_cache
+from urllib.parse import quote, urlsplit
 
 FETCH_TIMEOUT_SECONDS = 300
-GIT_TIMEOUT_SECONDS = 120
-
-STATUS_NAMES = {
-    "A": "added",
-    "C": "copied",
-    "D": "deleted",
-    "M": "modified",
-    "R": "renamed",
-    "T": "type-changed",
-}
+COMMAND_TIMEOUT_SECONDS = 120
+OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 
 _BAD_BRANCH = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|/\.|\.lock$|^/|/$|\.$")
 
 
-class GitError(Exception):
+class IntakeError(Exception):
     pass
 
 
-def git(repo_dir, *args, timeout=GIT_TIMEOUT_SECONDS, check=True):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+def run(repo_dir, *args, timeout=COMMAND_TIMEOUT_SECONDS, env=None, binary=False):
     try:
         r = subprocess.run(
-            ["git", "-C", repo_dir, *args],
+            args, cwd=repo_dir,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -58,60 +52,197 @@ def git(repo_dir, *args, timeout=GIT_TIMEOUT_SECONDS, check=True):
             timeout=timeout,
         )
     except subprocess.TimeoutExpired:
-        raise GitError(f"git {args[0]} timed out after {timeout}s")
+        raise IntakeError(f"{args[0]} {args[1]} timed out after {timeout}s")
     except OSError as e:
-        raise GitError(f"could not run git: {e}")
-    out = r.stdout.decode("utf-8", errors="replace")
-    if check and r.returncode != 0:
-        err = r.stderr.decode("utf-8", errors="replace").strip()
-        raise GitError(f"git {args[0]} failed ({r.returncode}): {err}")
-    return r.returncode, out
+        raise IntakeError(f"could not run {args[0]}: {e}")
+    if r.returncode != 0:
+        error = r.stderr.decode("utf-8", errors="replace").strip()
+        raise IntakeError(f"{args[0]} {args[1]} failed ({r.returncode}): {error}")
+    return r.stdout if binary else r.stdout.decode("utf-8", errors="replace")
 
 
-def refs_for(pr):
-    prefix = f"refs/ce-babysit/intake/{pr}"
-    return f"{prefix}/base", f"{prefix}/head"
+def jj(repo_dir, *args, **kwargs):
+    return run(repo_dir, "jj", "--ignore-working-copy", "--no-pager", "--color=never",
+               *args, **kwargs)
 
 
-def fetch(repo_dir, remote, base, pr, extra=()):
-    base_ref, head_ref = refs_for(pr)
-    git(
-        repo_dir, "fetch", "--no-tags", "--quiet", *extra, remote,
-        f"+refs/heads/{base}:{base_ref}",
-        f"+refs/pull/{pr}/head:{head_ref}",
-        timeout=FETCH_TIMEOUT_SECONDS,
-    )
-    return git(repo_dir, "rev-parse", "--verify", base_ref)[1].strip(), \
-        git(repo_dir, "rev-parse", "--verify", head_ref)[1].strip()
+def pull_refs(repo_dir, repo, pr):
+    host, owner, name = repo.split("/")
+    env = dict(os.environ, GIT_DIR=jj(repo_dir, "git", "root").strip(), NO_COLOR="1")
+    env.pop("CLICOLOR_FORCE", None)
+    env.pop("GH_FORCE_TTY", None)
+    out = run(repo_dir, "gh", "api", "--hostname", host,
+              f"repos/{quote(owner, safe='')}/{quote(name, safe='')}/pulls/{pr}", env=env)
+    try:
+        pull = json.loads(out)
+        return pull["base"], pull["head"]
+    except (KeyError, TypeError, ValueError) as e:
+        raise IntakeError(f"could not resolve PR #{pr} base and head: {e}")
+
+
+def fetch_branch(repo_dir, namespace, url, branch, github_auth=False):
+    # Use dedicated untracked remote bookmarks, so a read-only assessment does not advance a
+    # tracked local bookmark or edit the repository's remote configuration. The synthetic URL is
+    # scoped to this process, but the fetched commit remains available to the assessment.
+    digest = hashlib.sha256(namespace.encode()).hexdigest()[:24]
+    remote = f"ce-babysit-intake-{digest}"
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError as e:
+        raise IntakeError("invalid inherited GIT_CONFIG_COUNT") from e
+    settings = {f"remote.{remote}.url": url}
+    if github_auth:
+        env["GIT_DIR"] = jj(repo_dir, "git", "root").strip()
+        settings[f"credential.{url}.helper"] = "!gh auth git-credential"
+    for index, (key, value) in enumerate(settings.items(), count):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
+    env["GIT_CONFIG_COUNT"] = str(count + len(settings))
+    jj(repo_dir, "--config", "git.abandon-unreachable-commits=false",
+       "--config", f'remotes.{remote}.auto-track-bookmarks="~*"',
+       "git", "fetch", "--remote", f"exact:{remote}", "--branch", f"exact:{branch}",
+       timeout=FETCH_TIMEOUT_SECONDS, env=env)
+    symbol = f"{json.dumps(branch, ensure_ascii=False)}@{remote}"
+    oid = jj(repo_dir, "log", "--no-graph", "-r", symbol, "-T", 'commit_id ++ "\\n"').strip()
+    if not OID.fullmatch(oid):
+        raise IntakeError(f"could not fetch an exact OID for refs/heads/{branch}")
+    return oid
+
+
+def fetch(repo_dir, repo, remote, base, pr):
+    base_ref, head_ref = pull_refs(repo_dir, repo, pr)
+    try:
+        head = head_ref["ref"]
+        expected = head_ref["sha"]
+        head_repo = head_ref["repo"] or {}
+        head_url = head_repo.get("clone_url")
+        host, base_repo = repo.split("/", 1)
+        if (base_ref["ref"] != base
+                or str(base_ref["repo"]["full_name"]).lower() != base_repo.lower()):
+            raise IntakeError("the PR no longer targets the selected base repository and branch")
+        if not (isinstance(head, str) and head and not _BAD_BRANCH.search(head)
+                and isinstance(expected, str) and OID.fullmatch(expected)):
+            raise IntakeError(f"invalid head branch or OID for PR #{pr}")
+        if head_url and (urlsplit(head_url).scheme != "https"
+                         or urlsplit(head_url).netloc.lower() != host.lower()):
+            raise IntakeError(f"invalid head repository URL for PR #{pr}")
+    except (AttributeError, KeyError, TypeError, ValueError) as e:
+        raise IntakeError(f"could not identify the exact PR #{pr} head: {e}")
+
+    remotes = dict(line.split(maxsplit=1) for line in jj(repo_dir, "git", "remote", "list").splitlines()
+                   if line.strip())
+    base_url = remotes.get(remote, remote)
+    base_oid = fetch_branch(repo_dir, f"{repo}/{pr}/base", base_url, base)
+    try:
+        if not head_url:
+            raise IntakeError(f"no head repository URL for PR #{pr} at {expected}")
+        same_repository = str(head_repo.get("full_name")).lower() == base_repo.lower()
+        head_oid = fetch_branch(repo_dir, f"{repo}/{pr}/head",
+                                base_url if same_repository else head_url, head,
+                                github_auth=not same_repository)
+    except IntakeError as fetch_error:
+        # A deleted head branch/repository can leave the exact PR commit already imported.
+        # Use only the OID independently obtained from GitHub, even if no bookmark supplies it.
+        try:
+            head_oid = jj(repo_dir, "log", "--no-graph", "-r", expected,
+                          "-T", 'commit_id ++ "\\n"').strip()
+        except IntakeError:
+            raise fetch_error
+        if head_oid != expected:
+            raise fetch_error
+    if head_oid != expected:
+        raise IntakeError(f"PR #{pr} head changed or refs/heads/{head} does not contain the "
+                          f"observed PR tip: expected {expected}, fetched {head_oid}")
+    return base_oid, head_oid
 
 
 def merge_base(repo_dir, a, b):
-    code, out = git(repo_dir, "merge-base", a, b, check=False)
-    return out.strip() if code == 0 and out.strip() else None
+    out = jj(repo_dir, "log", "--no-graph", "-r", f"fork_point({a} | {b}) ~ root()",
+             "-T", 'commit_id ++ "\\n"').splitlines()
+    if len(out) > 1:
+        raise IntakeError("multiple merge bases between base and PR head")
+    return out[0] if out else None
 
 
 def changes(repo_dir, a, b):
-    """[(status, old, new)] for `git diff -M a b`; old == new unless renamed/copied."""
-    out = git(repo_dir, "-c", "diff.renameLimit=0", "diff", "--no-ext-diff",
-              "--name-status", "-M", "-z", a, b)[1]
-    tokens = out.split("\0")
+    """[(status, old, new)]; old == new unless renamed/copied."""
+    template = ('status ++ "\\0" ++ source.path() ++ "\\0" ++ target.path() ++ "\\0" ++ '
+                'source.file_type() ++ "\\0" ++ target.file_type() ++ "\\0" ++ '
+                'if(source.normal_value(), source.normal_value().object_id()) ++ "\\0" ++ '
+                'if(target.normal_value(), target.normal_value().object_id()) ++ "\\0"')
+    out = jj(repo_dir, "diff", "--from", a, "--to", b, "-T", template)
+    fields = out.split("\0")[:-1]
+    if len(fields) % 7:
+        raise IntakeError("invalid JJ diff entry")
+    result, removed, added = [], {}, {}
+    for i in range(0, len(fields), 7):
+        status, old, new, old_type, new_type, old_oid, new_oid = fields[i:i + 7]
+        if status == "removed":
+            removed[old] = (old_type, old_oid)
+            continue
+        if status == "added":
+            added[new] = (new_type, new_oid)
+            continue
+        if status == "modified" and old_type != new_type:
+            status = "type-changed"
+        result.append((status, old, new))
+    return result + pair_renames(repo_dir, a, b, removed, added)
+
+
+def pair_renames(repo_dir, a, b, removed, added):
+    """Recover rename pairs for backends that report ordinary additions and deletions."""
+    @lru_cache(maxsize=None)
+    def content(revision, path):
+        data = jj(repo_dir, "file", "show", "-r", revision, "--",
+                  f"file:{json.dumps(path, ensure_ascii=False)}", binary=True)
+        # Count shared chunks weighted by bytes, bounded by line ends or 64 bytes.
+        chunks = Counter(line[start:start + 64] for line in data.splitlines(keepends=True)
+                         for start in range(0, len(line), 64))
+        return len(data), chunks
+
+    exact, candidates = [], []
+    for old, (old_type, old_oid) in removed.items():
+        for new, (new_type, new_oid) in added.items():
+            if old_type != new_type:
+                continue
+            basename_match = posixpath.basename(old) == posixpath.basename(new)
+            if old_oid == new_oid:
+                exact.append((not basename_match, old, new))
+            elif old_type == "file":
+                candidates.append((basename_match, old, new))
+
     result = []
-    i = 0
-    while i < len(tokens) and tokens[i]:
-        letter = tokens[i][0]
-        if letter in ("R", "C"):
-            old, new = tokens[i + 1], tokens[i + 2]
-            i += 3
-        else:
-            old = new = tokens[i + 1]
-            i += 2
-        result.append((STATUS_NAMES.get(letter, letter), old, new))
+    for _, old, new in sorted(exact):
+        if old in removed and new in added:
+            result.append(("renamed", old, new))
+            del removed[old], added[new]
+
+    similar = []
+    for basename_match, old, new in candidates:
+        if old not in removed or new not in added:
+            continue
+        old_size, old_chunks = content(a, old)
+        new_size, new_chunks = content(b, new)
+        max_size = max(old_size, new_size)
+        if not max_size or min(old_size, new_size) * 2 < max_size:
+            continue
+        shared_bytes = sum(len(chunk) * count for chunk, count in (old_chunks & new_chunks).items())
+        if shared_bytes * 2 >= max_size:
+            similar.append((-shared_bytes / max_size, not basename_match, old, new))
+
+    for _, _, old, new in sorted(similar):
+        if old in removed and new in added:
+            result.append(("renamed", old, new))
+            del removed[old], added[new]
+    result.extend(("deleted", path, path) for path in removed)
+    result.extend(("added", path, path) for path in added)
     return result
 
 
 def directories(repo_dir, commit):
-    out = git(repo_dir, "ls-tree", "-r", "-d", "--name-only", "-z", commit)[1]
-    return {d for d in out.split("\0") if d}
+    out = jj(repo_dir, "file", "list", "-r", commit, "-T", 'path ++ "\\0"')
+    return {directory for path in out.split("\0") for directory in ancestors(path)}
 
 
 def ancestors(path):
@@ -158,7 +289,7 @@ def overlap_reasons(pr_changes, base_changes, dirs_at_mb, dirs_at_base):
     ]
 
 
-def assess(repo_dir, remote, base, pr):
+def assess(repo_dir, repo, remote, base, pr):
     result = {
         "base_oid": None,
         "head_oid": None,
@@ -168,21 +299,16 @@ def assess(repo_dir, remote, base, pr):
         "error": None,
     }
     try:
-        base_oid, head_oid = fetch(repo_dir, remote, base, pr)
+        repo_dir = jj(repo_dir, "workspace", "root").strip()
+        if not os.path.isabs(repo_dir):
+            raise IntakeError("JJ did not return an absolute workspace root")
+        base_oid, head_oid = fetch(repo_dir, repo, remote, base, pr)
         result.update(base_oid=base_oid, head_oid=head_oid)
 
         mb = merge_base(repo_dir, base_oid, head_oid)
         if mb is None:
-            shallow = git(repo_dir, "rev-parse", "--is-shallow-repository")[1].strip() == "true"
-            if not shallow:
-                result["error"] = "no merge-base between base and PR head (unrelated histories)"
-                return result
-            base_oid, head_oid = fetch(repo_dir, remote, base, pr, extra=("--unshallow",))
-            result.update(base_oid=base_oid, head_oid=head_oid)
-            mb = merge_base(repo_dir, base_oid, head_oid)
-            if mb is None:
-                result["error"] = "no merge-base between base and PR head after unshallowing"
-                return result
+            result["error"] = "no common commit between the fetched base and PR head"
+            return result
         result["merge_base"] = mb
 
         if mb == base_oid:
@@ -198,7 +324,7 @@ def assess(repo_dir, remote, base, pr):
         result["reasons"] = reasons
         result["overlap"] = bool(reasons)
         return result
-    except GitError as e:
+    except IntakeError as e:
         result["error"] = str(e)
         return result
 
@@ -206,6 +332,7 @@ def assess(repo_dir, remote, base, pr):
 def main():
     p = argparse.ArgumentParser(prog="intake-overlap")
     p.add_argument("--repo-dir", required=True)
+    p.add_argument("--repo", required=True, help="PR base repository: HOST/OWNER/REPO")
     p.add_argument("--remote", required=True)
     p.add_argument("--base", required=True)
     p.add_argument("--pr", type=int, required=True)
@@ -219,8 +346,10 @@ def main():
         p.error("--base must be a valid branch name")
     if not os.path.isdir(args.repo_dir):
         p.error("--repo-dir must be an existing directory")
+    if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
+        p.error("--repo must be HOST/OWNER/REPO")
 
-    print(json.dumps(assess(args.repo_dir, args.remote, args.base, args.pr)))
+    print(json.dumps(assess(os.path.abspath(args.repo_dir), args.repo, args.remote, args.base, args.pr)))
 
 
 if __name__ == "__main__":

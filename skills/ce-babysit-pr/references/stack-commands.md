@@ -2,7 +2,7 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
-Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
+Always non-interactive. Run repository-scoped `gh` from the absolute JJ workspace root using the `GIT_DIR=$(jj git root)` setup in `references/setup.md`. Prefer JSON/view probes and explicit branch names. Substitute `<tracking-remote>` with the stack bookmarks' verified tracking remote. Before any manager mutation, prove that the manager sees the intended checked-out stack layer and cannot operate on another workspace's working tree or refs instead. A linked workspace's shared backend may resolve a different Git checkout. If the active setup cannot prove compatibility, report an upstack or stack-land residual and preserve recovery state.
 
 ## After an owned push on the active layer (dependents exist)
 
@@ -11,15 +11,11 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual. Re-read the exact local and remote tips from JJ after the manager transaction, importing verified colocated bookmark updates with `jj git import` as needed.
 
-## Check out a layer on a fresh checkout
+## Align a layer in a JJ workspace
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the exact head bookmark, remote and commit checks in `references/setup.md` and align the JJ working copy there. Resolve manager membership by PR number, since a branch name only resolves stacks already known locally. A successful GraphQL membership lookup does not establish that a Git-oriented manager command can safely mutate this JJ workspace. Use an available documented manager setup that leaves workspace alignment and unrelated bookmarks intact; otherwise report the manager compatibility residual before delegating a push.
 
 ## Discover order / next open layer
 

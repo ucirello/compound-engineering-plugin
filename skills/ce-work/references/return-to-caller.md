@@ -16,20 +16,20 @@ Return:
 - `implementation_engine_binding`: the resolved one-run `mode`, `target`, `model`, and `source`, or `null` when native execution was selected without a binding
 - `requested_route` and `actual_route`: target plus harness/intermediary identity, kept separate when fallback or same-family substitution occurred
 - `requested_model` and `actual_model`: the model that was requested and the model identity the route's receipt reports as served (`unverified` when the route supplies no trustworthy receipt)
-- `requested_effort`: the reasoning effort requested for the external worker, or `null` when none was requested or execution was native
+- `requested_effort`: the reasoning effort requested for the cross-model worker, or `null` when none was requested
 - `fallback_reason`: `null` when none, otherwise the observed route-unavailable or substitution reason
-- `run_id`: durable external run identifier, or `null` for native execution
-- `source_kind` and `source_digest`: what the controller recorded as the implementation source (`plan` plus its digest for a plan; `prompt` for a bare prompt or work statement)
-- `unit_receipts`: route, model, detached-process, integration, verification, canonical-commit, and cleanup state for each attempted unit
+- `run_id`: durable cross-model run identifier, or `null` when no such run started
+- `source_kind` and `source_digest`: the implementation source recorded in the manifest (`plan` for a plan; `prompt` for a bare prompt or work statement, with its pinned digest when a run record exists)
+- `unit_receipts`: route, model, native worker terminal, integration, verification (including `ignored_state`), canonical-commit, and cleanup state for each attempted unit
 - `plan_checkpoint`: the disclosed checkpoint commit when the selected plan was the only canonical dirt, otherwise `null`
 - `blockers`: every named blocker, or an empty list when none remain. Stop before every in-scope unit is complete only for a named blocker; a finished intake or a progress point is not one.
-- `recovery_path`: the run/workspace location the controller preserved and checked, when recovery remains; otherwise `null`
+- `recovery_path`: the verified run/workspace location preserved when recovery remains; otherwise `null`
 - `settled_decision_conflicts`: conflicts with `session-settled:`-labeled KTDs or Key Decisions encountered during implementation — each entry names the labeled entry, the evidence, and how it was routed (proceeded-and-flagged vs blocker); empty when none
 - `behavior_change`: whether behavior-bearing code changed
 - `simplified_through`: present only when a phase-boundary `ce-simplify-code` pass ran; the commit SHA its latest pass covered, as `references/implementation-loop.md` records it. Omit the field otherwise.
 - `standalone_shipping_skipped: true`
 
-When native execution was selected without a binding or fallback, the route fields still appear, with fixed values: `actual_route` is `native`; `implementation_engine_binding`, `requested_route`, `requested_model`, `requested_effort`, `fallback_reason`, `run_id`, `source_digest`, `unit_receipts`, and `plan_checkpoint` are `null`. Write them in one line without explanation. Do not compute a digest or build receipts for such a run; those come only from the cross-model controller.
+When native execution was selected without a binding or fallback, the route fields still appear, with fixed values: `actual_route` is `native`; `implementation_engine_binding`, `requested_route`, `requested_model`, `requested_effort`, `fallback_reason`, `run_id`, `source_digest`, `unit_receipts`, and `plan_checkpoint` are `null`. Write them in one line without explanation. Digests and cross-model receipts come only from the durable run record.
 
 Return `status: complete` only when behavior-bearing work has verification evidence or a deliberate exception. Before returning it, re-open the plan and re-check its active units, Verification Contract, and Definition of Done against the diff, because context may have been compacted to a summary that dropped detail. Remove code left over from approaches that did not pan out. If a previous return-to-caller run implemented code but omitted evidence, a later same-plan return-to-caller run should use the idempotency check to inspect the existing work, complete the evidence, and return without reimplementing.
 

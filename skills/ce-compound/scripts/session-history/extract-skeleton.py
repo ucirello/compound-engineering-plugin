@@ -4,6 +4,7 @@
 Usage:
   cat <session.jsonl> | python3 extract-skeleton.py
   cat <session.jsonl> | python3 extract-skeleton.py --output PATH
+  python3 extract-skeleton.py --opencode --output PATH < source-session.json
 
 Auto-detects platform (Claude Code, Codex, Cursor, Pi, or oh-my-pi (omp)) from the JSONL structure.
 Extracts:
@@ -30,6 +31,11 @@ import json
 import re
 
 parser = argparse.ArgumentParser(add_help=True)
+parser.add_argument(
+    "--opencode",
+    action="store_true",
+    help="Read an OpenCode session export or a message API page as JSON.",
+)
 parser.add_argument(
     "--output",
     metavar="PATH",
@@ -575,14 +581,51 @@ def handle_cursor(obj):
                 pending_tools.append({"ts": "", "name": name, "target": target})
 
 
-# Auto-detect platform from first few lines, then process all
+def write_opencode_skeleton(source):
+    """Render only conversation text and bounded tool results from V2."""
+    if not isinstance(source, dict):
+        raise ValueError("Expected an OpenCode export object or message page.")
+    messages = source.get("messages", source.get("data"))
+    if not isinstance(messages, list):
+        raise ValueError("No OpenCode messages array found.")
+    stats["lines"] = len(messages)
+    for message in messages:
+        role = message["type"]
+        if role == "user":
+            if message["text"].strip():
+                print(f"[user] {message['text']}\n---")
+                stats["user"] += 1
+        elif role == "assistant":
+            for part in message["content"]:
+                if part["type"] == "text" and part["text"].strip():
+                    print(f"[assistant] {part['text']}\n---")
+                    stats["assistant"] += 1
+                elif part["type"] == "tool":
+                    state = part["state"]
+                    error = state.get("error", {}).get("message", "")
+                    result = " ".join(
+                        item["text"][:240] for item in state.get("content", [])[:3]
+                        if item["type"] == "text"
+                    )
+                    preview = " ".join(f"{error} {result}".split())[:240]
+                    print(f"[tool] {part['name']} -> {state['status']}: {preview}")
+                    stats["tool"] += 1
+
+
+if args.opencode:
+    try:
+        write_opencode_skeleton(json.load(sys.stdin))
+    except (KeyError, TypeError, AttributeError, ValueError):
+        parser.error("Unrecognized or invalid OpenCode export or message page.")
+
+# Auto-detect JSONL platform from first few lines, then process all
 detected = None
 buffer = []
 # omp files physically begin with a fixed-width type:'title' slot line before
 # the pi-shaped type:'session' header; bare pi files start with the header.
 seen_title_slot = False
 
-for line in sys.stdin:
+for line in (() if args.opencode else sys.stdin):
     line = line.strip()
     if not line:
         continue
@@ -632,7 +675,7 @@ for obj in objects:
 # Flush any remaining buffered tools
 flush_tools()
 
-if stats["lines"] >= 200 and stats["tool"] == 0:
+if not args.opencode and stats["lines"] >= 200 and stats["tool"] == 0:
     stats["warning"] = "no tool calls recognized in a long session; the format may have changed, so read the raw file"
 
 print(json.dumps({"_meta": True, **stats}))

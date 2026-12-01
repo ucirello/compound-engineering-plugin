@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+LFG decides the route outcome from the return fields. A return whose `implementation_engine_binding.mode` is `require` and whose actual route or model fails to meet the requested route or model stops the pipeline as blocked, reporting the requested and actual values and `fallback_reason`; `require` is the caller's instruction, and fallback work does not ship against it. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the return's `changed_files` are present in the committed work, including newly added files that review would otherwise omit. Inspect the JJ working-copy diff and the verified committed scope from the absolute work workspace root. If any run-owned changes remain, invoke `ce-commit` with their exact paths and follow its repository-history and Go message procedure, then continue. Preserve unrelated edits; when they share a file, isolate the owned edits before committing.
 
 ## Verification evidence
 

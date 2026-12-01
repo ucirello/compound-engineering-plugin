@@ -1,10 +1,43 @@
 # Fix: workspace safety, test-first, and what a failed fix means
 
+## Scoped JJ commit for non-interactive modes
+
+Before composing, read https://go.dev/wiki/CommitMessage in full and inspect several recent full descriptions (subjects and bodies) in the target workspace. Use the verified pre-fix bookmark tip or other history head appropriate to the task: `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Repository-local syntax and explicit project or user instructions win; apply compatible Go guidance to clarity and structure. With no history, use explicit instructions and Go guidance without inventing a precedent.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Go source guidance (illustrative, subordinate to the repository's actual pattern):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Describe the verified bug fix (including the CI failure it addresses, when applicable) and any required existing issue reference. Before committing, check that `@` contains the fix-owned file changes, no overlapping unauthorized edits or conflicts, and no unrelated bookmark that would follow the rewrite. Verify the intended bookmark points to `@` or its intended single parent, so advancing it cannot pick up intermediate commits outside this fix. Use `(cd "$workspace_root" && jj commit -m "<message composed from the standards above>" <exact-fix-owned-filesets>)`; require a nonempty selection of literal workspace-relative file paths. This leaves changes outside the selected paths in the new working-copy change. Verify the resulting fix commit and scope and capture its full commit ID for `head_sha`. If the intended feature bookmark does not already point to that fix commit, advance it only from the verified pre-fix tip to the fix commit with `jj bookmark move <verified-bookmark> --from <verified-pre-fix-tip> --to <verified-fix-commit-id>` from the absolute root. If the bookmark cannot be verified or advanced safely, stop and report the actual local state under the mode's existing contract. Never move an unrelated bookmark.
+
 Read this before editing any file in Phase 3. SKILL.md runs the branch check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose unstaged edits SKILL.md already confirmed.
 
 *One change at a time. If you are changing multiple things, stop.*
 
-**Compound Pack rules.** Compound Packs declared in CE config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs by running this skill's resolver as one command:
+**Compound Pack rules.** Compound Packs declared in RocketClaw config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs by running this skill's resolver as one command:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

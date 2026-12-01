@@ -147,7 +147,9 @@ discover_pi() {
 # scheme and is current again since omp 17.2.9 (#7646 restored it and removed
 # automatic migration), so buckets in the wild use both shapes. Canonicalize
 # with physical paths so symlinked cwds resolve to the same bucket, mirroring
-# omp's resolveEquivalentPath. Prints nothing when the cwd cannot be resolved.
+# omp's resolveEquivalentPath. The tmp path is read only to decode historical
+# omp bucket names; this function creates no temporary data. Prints nothing
+# when the cwd cannot be resolved.
 encode_omp_raw_cwd() {
     local cwd canon_home canon_tmp rel
     cwd="$(cd "$1" 2>/dev/null && pwd -P)" || return 0

@@ -4,9 +4,9 @@ A completed Bake-off includes a fresh subagent running `ce-pov` in warm/guest mo
 
 ## Choose available model access
 
-Use the active host's actual delegation and model-selection capabilities. Prefer native fresh-context dispatch when it can serve the desired judge; a host with multiple model families needs no external process. Otherwise use an available authenticated model CLI or established model-access adapter within the existing authority. Discover supported invocation, model selection, read scope, result collection, and cancellation from the available capability or its current help. Do not guess model IDs or flags, install tools, change credentials, or create a new dispatch framework for one assessment. An existing caller adapter owns its mechanics when used. Before external judge dispatch, the dispatch owner briefly names the recipient and the material it will inspect, unless that recipient and scope are already disclosed. Keep this to who reviews what; omit operational detail.
+Follow the skill's Native dispatch rules. Use `opencode.models` to resolve the desired judge model when override is permitted and dispatch a fresh OpenCode subagent with the supported read scope, result collection, and cancellation. An inherited-model judge is suitable when the brief does not require a different model. Before dispatch to an external model provider, briefly name the recipient and the material it will inspect, unless that recipient and scope are already disclosed.
 
-Use the best authorized route that fits the remaining budget; a missing preferred interface does not establish that independent judgment is unavailable. If no route can supply a fresh judge and return or cancel within budget, report incomplete. Do not silently replace it with same-context self-review or expand the budget. Track actual dispatch and completion, and distinguish observed model identity from requested identity.
+Use the best authorized native route that fits the remaining budget. If no suitable route can supply a fresh judge and return or cancel within budget, report incomplete, including any required model coverage that was unavailable. Do not silently replace it with same-context self-review or expand the budget. Track actual dispatch and completion, and distinguish observed model identity from requested identity.
 
 ## Assessment and reconciliation
 

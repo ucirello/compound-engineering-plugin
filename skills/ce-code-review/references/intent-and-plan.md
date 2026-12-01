@@ -29,14 +29,15 @@ that no claimed U-ID is missing from the plan.
 
 Understand what the change is trying to accomplish. The source of intent depends on which Stage 1 path was taken:
 
-**PR/URL mode:** Use the PR title, body, and linked issues from `gh pr view` metadata. Supplement with commit messages from the PR if the body is sparse.
+**PR/URL mode:** Use the PR title, body, and linked issues from Stage 1 metadata. If the body is sparse, supplement with full PR commit descriptions from the captured range when available, or the PR commits metadata via Stage 1's repository-scoped `review_gh`.
 
-**Branch mode:** Run `git log --oneline ${BASE}..<branch-ref>` using the resolved merge-base and resolved branch ref from Stage 1. Use `<branch-ref>` (the resolved `origin/<branch>` or fetched ref), not the raw `<branch>` argument — a remote-only branch has no matching local ref, so the raw name would fail or read a stale same-named local branch.
+**Branch mode:** Read full descriptions for the exact Stage 1 comparison base and resolved branch head, using the command below. Never use the raw branch argument in place of the captured head; the raw name may be absent or stale.
 
 **Standalone (current branch):** Run:
 
 ```
-echo "BRANCH:" && git rev-parse --abbrev-ref HEAD && echo "COMMITS:" && git log --oneline ${BASE}..HEAD
+(cd "$workspace_root" &&
+  jj --ignore-working-copy log --no-graph -r "$DIFF_A..$DIFF_B" -T 'commit_id.short() ++ " " ++ description ++ "\n"')
 ```
 
 Combined with conversation context (plan section summary, PR description), write a 2-3 line intent summary:
@@ -58,6 +59,8 @@ Locate the plan document so Stage 6 can verify requirements completeness. Check 
 2. **PR body.** If PR metadata was fetched in Stage 1, scan the body for paths matching `<root>/plans/*.{md,html}` (unified plans may be markdown or HTML). If exactly one match is found and the file exists, use it as `plan_source: explicit`. If multiple plan paths appear, treat as ambiguous — demote to `plan_source: inferred` for the most recent match that exists on disk, or skip if none exist or none clearly relate to the PR title/intent. Always verify the selected file exists before using it — stale or copied plan links in PR descriptions are common.
 3. **Auto-discover.** Extract 2-3 keywords from the branch name (e.g., `feat/onboarding-skill` -> `onboarding`, `skill`). Glob `<root>/plans/*` and filter filenames containing those keywords. If exactly one match, use it. If multiple matches or the match looks ambiguous (e.g., generic keywords like `review`, `fix`, `update` that could hit many plans), **skip auto-discovery** — a wrong plan is worse than no plan. If zero matches, skip.
 
+In remote scope, enumerate and read repository-relative plan paths at the captured reviewed head using `jj --ignore-working-copy file list` and `file show`, from the absolute workspace root. Do not substitute an unrelated local copy when the reviewed revision cannot be read; report that limit. An explicitly supplied external plan is caller context, not source evidence from the reviewed tree.
+
 **Confidence tagging:** Record how the plan was found:
 - `plan:` argument -> `plan_source: explicit` (high confidence)
 - Single unambiguous PR body match -> `plan_source: explicit` (high confidence)
@@ -72,4 +75,4 @@ When the discovered plan's Key Technical Decisions carry `session-settled:` anno
 
 Use the project's active instructions already in context plus the current diff and source. Give each reviewer only the context relevant to its review focus; the `project-standards` reviewer reads the actual standards sources. If a reviewer cannot scope the affected area from the diff and supplied context, allow one targeted probe.
 
-In `pr-remote` / `branch-remote`, current source and any targeted probe must use `git show` against the supplied reviewed head ref, or the supplied diff hunks when no head ref is available; never inspect workspace paths.
+In `pr-remote` / `branch-remote`, use `jj --ignore-working-copy file show -r "<reviewed-head>" -- 'file:"<path>"'` at the absolute workspace root, or the supplied hunks when no head ref is available. Never inspect local workspace paths as reviewed source.

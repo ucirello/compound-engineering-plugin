@@ -15,7 +15,7 @@ Every refresh judges worth as well as accuracy: a lesson should live in one plac
 
 ## Artifact Root
 
-Resolve `<root>` when you first compose a `<root>/solutions/` path, following the Artifact Root section of `SKILL.md`. Pass the resolved `<root>/solutions/` path to any subagent, not the config. Every subagent spawn omits the `mode` parameter, so the user's permission settings apply.
+Resolve `<root>` when you first compose a `<root>/solutions/` path, following the Artifact Root section of `SKILL.md`. Pass the resolved `<root>/solutions/` path to any subagent, not the config. Use native OpenCode subagents under the user's permissions and the dispatch rules in `references/modes.md`.
 
 ## Scope
 
@@ -27,7 +27,7 @@ Candidates are the `.md` files under `<root>/solutions/`, excluding `README.md` 
 
 Check each learning against the current codebase, then check the set for overlap, supersession, and contradiction. A contradiction misleads actively, so it outranks individual staleness.
 
-Judge a learning's code citations against the repository's default branch, where the learning lives, not against a working tree that may hold unmerged work. A citation that matches the default branch has not drifted. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number.
+Judge a learning's code citations against the verified revision of the repository's default bookmark, where the learning lives. From the absolute workspace root, resolve that revision and read its files with `jj file show -r <verified-default-revision> -- <path>`; a dirty working copy cannot establish drift against that revision. Pass the root and resolved revision into investigation and replacement prompts. If the default cannot be verified, record the check as unresolved. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number.
 
 A knowledge-track learning sometimes points at a guidance file it names or links, such as a skill's `SKILL.md`, a runbook, or an instruction file. Compare only guidance the learning names. Never search the guidance layer for one.
 
@@ -59,7 +59,7 @@ Edits apply silently in every mode. The report's `CONCEPTS.md` line records what
 
 ## Commit
 
-Skip if nothing changed. Otherwise stage **only** the files this refresh modified, and commit in the repo's convention. **Read `references/refresh/commit.md`** for the per-mode branch decision and the git-failure fallback.
+Skip if nothing changed. Otherwise commit **only** the changes this refresh made. **Read `references/refresh/commit.md`** for the per-mode bookmark decision, runtime message standards, and JJ-failure fallback.
 
 ## Discoverability Check
 

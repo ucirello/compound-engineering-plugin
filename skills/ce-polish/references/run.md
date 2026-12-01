@@ -1,16 +1,20 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Use [JJ for Git experts](https://docs.jj-vcs.dev/latest/git-experts/) and the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace). Discover the absolute workspace root with `jj workspace root`; run subsequent JJ commands from the absolute root of the workspace they operate on.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+If the user named a PR, resolve its head repository, branch, and commit with `GIT_DIR=$(jj git root) gh pr view <number> --json headRefName,headRefOid,headRepository,headRepositoryOwner` from the workspace root; stop if `jj git root` cannot resolve the backing repository. Use `jj bookmark list --all-remotes` and `jj log` to resolve the requested branch or exact PR head unambiguously. If the head is absent and a configured remote is verified to be its source, fetch only that branch with `jj git fetch --remote <verified-remote> --branch 'exact:<branch>'`, then verify the requested revision again. Stop if the requested head cannot be verified locally.
+
+Use `jj workspace list` to check whether a registered workspace already owns the target: consider the workspace's working-copy change and its feature-bookmark lineage, including an empty working-copy change on top of the target. Resolve its path with `jj workspace root --name <verified-name>`. Adopt that existing workspace using OpenCode's session move capability when available; from the adopted absolute root, verify the root and, for a harness-provided isolated workspace, its colocation with `jj git colocation status`. If ownership is ambiguous, the workspace cannot be adopted, or required colocation is missing, report the blocker and stop. Preserve the existing workspace name and files.
+
+Only switch the current workspace to the target when no other workspace owns it. If the current workspace is already on the verified feature, stay there; otherwise confirm it has no working-copy edits or conflicts and use `jj new <verified-target>` to start an editable change on that target without rewriting it. With no argument, stay in the current workspace. Before starting anything, verify the working copy belongs to the intended feature-bookmark lineage, rather than the repository's default branch or an unidentifiable line of work. Report and stop when a safe feature workspace cannot be reached; don't create another workspace or move uncommitted user changes.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Run them from the selected workspace's absolute root. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +52,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle. From the selected workspace root, create a log directory with `workspace_root=$(jj workspace root) && mkdir -p "$workspace_root/.tmp" && mktemp -d "$workspace_root/.tmp/ce-polish-XXXXXX"` and write the server's output there.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

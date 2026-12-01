@@ -1,10 +1,8 @@
 # `ce-worktree`
 
-> Put the work in an isolated git worktree without disturbing the current checkout.
+> Put the work in an isolated Jujutsu workspace without disturbing the current checkout.
 
-`ce-worktree` is the **isolation** skill, a git-workflow tool rather than a core-loop step. Most coding harnesses already create a worktree at session start, so the common case is that you are already isolated. The skill checks that first, then prefers the harness's own worktree tool, and only falls back to plain `git worktree add` when neither applies. Nesting a worktree inside another one, or creating one the harness cannot see, is worse than working where you already are.
-
-There is no bundled script. The agent runs inline git from the project directory, so the same instructions work on Claude Code, Codex, Gemini, OpenCode, and Pi.
+`ce-worktree` is the **isolation** skill. It checks for existing isolation first, then prefers the harness's supported colocated JJ workspace capability. When the harness supports agent-created isolation, the agent can use [`jj workspace`](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace) directly and adopt the workspace through the harness's session mechanism.
 
 ---
 
@@ -12,22 +10,22 @@ There is no bundled script. The agent runs inline git from the project directory
 
 | Question | Answer |
 |----------|--------|
-| What does it do? | Makes sure isolation exists. Detects an existing worktree, prefers the harness tool, else `git worktree add` under `.worktrees/<branch>` |
+| What does it do? | Detects existing isolation or creates a colocated JJ workspace under the local `.tmp/` workspace layout |
 | When to use it | Starting work that should stay off the current checkout, or when `ce-work` / `ce-code-review` offers a worktree |
-| What it produces | Either "already isolated, work here" or a new isolated worktree, with path and branch reported |
+| What it produces | Either "already isolated, work here" or a new isolated JJ workspace, with its registered name, absolute path, and revision reported |
 | Skip when | Single-task work that fits on a branch in the current checkout |
 
 ---
 
 ## Example invocations
 
-Empty or a work description means **new work**. `isolate` plus a ref means **attach**. If this checkout is already a linked worktree, every form works in place rather than nesting.
+Empty or a work description means **new work**. `isolate` plus a ref means **attach**. Reuse verified existing isolation rather than nesting.
 
 ```text
-# New work. Detect isolation first. If none, create .worktrees/<named-branch> from trunk.
+# New work. Detect isolation first; otherwise create a dated workspace from verified trunk.
 /ce-worktree for the account-notifications feature
 
-# Already isolated (common in Orca or Cursor): report path and branch, stay here
+# Already isolated: report the existing workspace name, path, and revision
 /ce-worktree
 
 # Attach a worktree to an existing branch
@@ -40,7 +38,7 @@ Empty or a work description means **new work**. `isolate` plus a ref means **att
 /ce-worktree isolate abcdef1
 ```
 
-Git allows a branch in only one worktree at a time. If the named ref is already checked out somewhere, the skill reports that path and stops instead of forcing a second worktree. Work there, or ask for a detached worktree at the same commit if you truly need a separate tree.
+Treat workspace identity separately from revision selection. Preserve existing PR and source bookmarks and avoid disturbing any other workspace attached to them.
 
 ---
 
@@ -48,32 +46,37 @@ Git allows a branch in only one worktree at a time. If the named ref is already 
 
 "Make a worktree" is often the wrong default, because the agent is usually already in one:
 
-- Creating a worktree from inside a linked worktree resolves the new one against the main clone, in a directory tree you are not using
-- A behind-the-back `git worktree add` is invisible to the harness (Orca, Cursor, and similar). It cannot list, open, or clean up that tree
-- If `.worktrees/` is not gitignored, the extra tree shows up in `git status` and can be committed
-- Auto-generated names like `worktree-jolly-beaming-raven` hide what the tree is for
+- Nesting a new workspace may discard the benefits of existing isolation.
+- A workspace the harness has not adopted may be invisible to its tools and lifecycle.
+- Workspace files belong under the local ignored `.tmp/` parent.
+- Meaningful names make isolated work easy to identify and resume.
 
 ## The Solution
 
 Isolation is an ordered decision, not a create script.
 
-**1. Detect existing isolation.** The skill compares the resolved absolute git dir against the resolved absolute common git dir. A raw string compare is not enough. From a subdirectory, one side can come back absolute and the other relative, which looks like "already isolated" when it is not. When the two differ, `git rev-parse --show-superproject-working-tree` splits the cases: non-empty means submodule (treat as a normal checkout), empty means linked worktree. Already isolated means report path and branch and work in place. In attach mode, check the named ref out here rather than nesting.
+**1. Detect existing isolation.** Resolve the absolute `jj workspace root` and verify its registered identity and harness ownership. Reuse and report the existing name, even if it has no date prefix. Do not rename, recreate, or modify existing isolation to satisfy new-workspace rules. In attach mode, verify the requested revision and use the existing workspace only when it is safe to do so.
 
-**2. Prefer the harness tool.** If the harness has a worktree primitive (`EnterWorktree`, `/worktree`, `--worktree`, or similar), the skill uses it and stops, so the harness still owns the tree.
+**2. Prefer the harness tool.** Request the verified base and dated name through the harness's supported colocated JJ workspace capability. Verify the registration, destination basename, and `jj git colocation status` from the created absolute root. If required naming or colocation cannot be supported, report the compatibility blocker through the skill's existing decision path; respect harness ownership.
 
-**3. Git fallback.** Only when neither applies. From the repo root, the skill runs `git check-ignore -q .worktrees/` (trailing slash required), adds the `.gitignore` line if needed, fetches the base (non-fatal if there is no `origin` or the branch is local-only), and creates the tree with a meaningful branch name.
+**3. Use the JJ workspace command when permitted.** Confirm local `.tmp/` is ignored, resolve the exact base, and set the absolute destination to `$workspace_root/.tmp/worktrees/$name`:
 
-The two modes share the fallback. **New work** creates `feat/...` or `fix/...` from origin's default branch. **Attach** checks out the named branch, tag, commit, or PR. A PR is fetched to a local `pr-<n>` branch, then that branch is added as the worktree. A detached `FETCH_HEAD` is not used, because later fix commits would not update the PR. When you need fork-safe push tracking, the fallback is a detached add followed by `gh pr checkout`.
+```bash
+(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$verified_base" "$absolute_destination")
+(cd "$absolute_destination" && jj git colocation status)
+```
 
-If `git worktree add` fails on sandbox or permissions, the skill does **not** continue in the current checkout. You chose isolation for a reason. It reports the failure and asks whether to work here anyway or stop.
+Use the same `YYYYMMDD-<meaningful-kebab-case-slug>` for the registered workspace name and destination basename. Capture the local creation date once, normalize caller-supplied names without double-prefixing, and check both registered names and destination paths for collisions before appending `-2`, `-3`, and so on. Preserve the selected name across retries, resumes, and midnight. Resolve the actual trunk for new work and the requested branch, tag, commit, or PR head for attach. Keep PR/source bookmarks unchanged by workspace naming. For repository-scoped `gh`, run from the target workspace with `GIT_DIR=$(jj git root)`.
+
+Verify isolation and adopt it through the harness's supported session mechanism before continuing. If creation fails on sandbox or permissions, report it and use the existing work-here-or-stop decision.
 
 ---
 
 ## Quick Example
 
-You are in an Orca-managed worktree created at session start. `ce-work` offers isolation. `/ce-worktree` sees that the absolute git dir and the common dir differ, and the submodule guard is empty. You are already isolated. It reports the path and branch and continues in place.
+You are in a verified harness-managed workspace. `ce-work` offers isolation. `/ce-worktree` reports its existing name and path and continues in place.
 
-In a plain terminal checkout with no native tool, the same "new work" prompt confirms `.worktrees/` is ignored, fetches the base, runs `git worktree add -b feat/login .worktrees/feat/login origin/main`, and `cd`s in.
+For new isolation, examples are `20261008-fix-email-validation` for a task, `20261008-pr-214` for a PR, and `20261008-review-efcb657` for a revision. On October 8, a caller name of `20261001-Fix_Email_Validation` normalizes to `20261008-fix-email-validation`. A collision with `20261008-pr-214` can yield `20261008-pr-214-2`; keep that name when resuming the next day. The PR's bookmark stays the same.
 
 ---
 
@@ -89,13 +92,13 @@ Skip it when:
 - The work fits on a branch in the current checkout
 - You are already isolated and do not need a second, parallel workspace (the skill detects this)
 
-Why a skill at all, when the agent already knows `git worktree add`? The skill is the order: detect first, defer to the harness, do not nest or create phantom state. `ce-work` and `ce-code-review` share that order by calling this skill.
+The skill coordinates isolation in order: detect first, defer to the harness, and verify the workspace before use. `ce-work` and `ce-code-review` share that order by calling this skill.
 
 ---
 
 ## Chain Position
 
-On-demand isolation. Callers pass a meaningful branch name (`feat/...`, `fix/...`, `refactor/...`), not a random label.
+On-demand isolation. Callers supply a meaningful task, PR, or revision slug and preserve the selected dated identity on resume.
 
 ```text
 /ce-work         ->  /ce-worktree   (optional isolation before implementation)
@@ -109,20 +112,18 @@ On-demand isolation. Callers pass a meaningful branch name (`feat/...`, `fix/...
 | Argument | Effect |
 |----------|--------|
 | _(empty)_ | Detect isolation. If none, new-work fallback needs a name from context. |
-| `<work description>` | New work: create a named branch worktree from trunk |
-| `isolate <branch\|tag\|commit>` | Attach a worktree to that ref |
-| `isolate PR <n>` | Attach a worktree to that PR head on local `pr-<n>` |
+| `<work description>` | New work: create a dated JJ workspace from verified trunk |
+| `isolate <branch\|tag\|commit>` | Attach a JJ workspace to the verified revision |
+| `isolate PR <n>` | Attach a JJ workspace to the verified PR head |
 
-List, remove, and switch are plain git. The skill does not wrap them:
+Stop workers before cleanup and move any active harness session to a surviving workspace. Verify the exact registered name, absolute path, run ownership, authorization, and integration where required. Preserve recovery references and copy and read back required evidence outside the target. Check tracked changes, conflicts, and ignored or untracked files; the removal snapshot does not protect ignored or untracked content. Leave unrelated, ambiguous, referenced, or non-disposable state intact and follow harness-owned lifecycle rules.
 
 ```bash
-git worktree list
-git worktree remove .worktrees/<branch>
-cd .worktrees/<branch>
-cd "$(git rev-parse --show-toplevel)"
+(cd "$surviving_workspace_root" && jj workspace list)
+(cd "$surviving_workspace_root" && jj workspace remove "$verified_workspace_name")
 ```
 
-To clean up when you are done, leave with `cd "$(git rev-parse --show-toplevel)"`, then `git worktree remove .worktrees/<branch>`. If the remote tracking branch is gone, `git fetch --prune` and `git branch -d <branch>` after you confirm it is merged.
+Verify both deregistration and directory disappearance. If cleanup is incomplete, preserve remaining state and report the blocker. Use `jj workspace forget` only to unregister while preserving files. Handle bookmark deletion separately; keep recovery, archive, best, and any still-needed bookmarks.
 
 ---
 

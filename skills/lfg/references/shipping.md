@@ -1,6 +1,6 @@
 # Shipping (LFG steps 9–11)
 
-The shipping steps are the last stretch of the run: commit, push, PR, CI, and close-out. LFG's SKILL.md defines the shipping precondition (the `git remote` check) and the two invocation strings. This file defines everything else: which handoff runs, what LFG passes into it, what it does with the result, and how the run closes out.
+The shipping steps are the last stretch of the run: commit, push, PR, CI, and close-out. LFG's SKILL.md defines the shipping precondition (the `jj git remote list` check) and the two invocation strings. This file defines everything else: which handoff runs, what LFG passes into it, what it does with the result, and how the run closes out.
 
 ## Step 9 — a project-defined process may replace the default handoff
 
@@ -12,11 +12,13 @@ The project's active instructions may name a process for that handoff: a named s
 
 Pass the recorded plan path from step 1 into the `ce-commit-push-pr` invocation, along with any proceeded-and-flagged `settled_decision_conflicts` entries from step 2, so the PR body can include its settled-decisions provenance line and its note that work proceeded under a flagged conflict. On a one-pass statement there is no plan and no brief: pass the statement as PR-description context instead. On the defect route there is no plan and no brief: pass the debug return's `root_cause` and `issue_of_record` as PR-description context instead, per `references/debug-return.md`, so the PR body carries the diagnosis and links or closes the ticket. Also pass step 6's `## Unapplied review findings` section, when one exists, as PR-description context to be rendered as a dedicated section verbatim. That section is the record of unapplied findings; a run that opened a PR without it has lost them. Check the plan's execution profile for whether it ships as one PR or several. When it ships as several, ask for a stack and name its layers: one per PR group, bottom to top in merge order, each with its units and, when its `Waits on:` line names a deployment that must be live first, that deploy dependency as PR-description context. `ce-commit-push-pr` picks the stack's babysit posture from land intent in this request, so the merge grant is decided here. When the user granted merging, include land intent so it hands off `posture:stack-land`. When any layer carries a deploy dependency, leave land intent out so it hands off `posture:stack-ready`, because no skill observes deployments; the close-out then lists each layer whose deployment the user must confirm before it merges. The stack handoff in step 10 then applies.
 
-This commits any remaining changes, pushes the branch, and opens a pull request, non-interactively because of the `mode:pipeline` token. If it prints a `New concepts:` trailer after the PR URL, record the concept name(s) for step 11. If a PR already exists for the branch (check with `gh pr view --json number,url,state 2>/dev/null`), skip PR creation but still commit and push any uncommitted changes. Pipeline mode leaves an existing PR body alone by default, so the description context above would be lost there; after the push, invoke `ce-commit-push-pr mode:pipeline` again in its description-update mode on that PR with the same context, so the record reaches the reviewer without a confirmation prompt.
+This commits the remaining run-owned changes, pushes the verified bookmark, and opens a pull request in `mode:pipeline`. If it prints a `New concepts:` trailer after the PR URL, record the concept name(s) for step 11. Check for an existing PR against the verified head repository and bookmark (`GIT_DIR="$git_dir" gh pr view "$bookmark" --json number,url,state,headRefName,headRefOid,headRepository`, with `git_dir` resolved as in SKILL.md). If an eligible PR already exists, skip creation and still commit and push the run-owned changes. After the push, explicitly request that `ce-commit-push-pr mode:pipeline` apply the factual shipping context above to that PR, preserving unrelated user-authored text and issue links. This update is part of the authorized pipeline, so no preview or reconfirmation is needed. Optional rewrites still need approval; a standalone description-only request stays draft-only unless application was explicitly requested. Neither a declined rewrite nor its approval is a prerequisite for otherwise authorized monitoring.
 
-**Per the shipping precondition, when no remote is configured, do NOT invoke `ce-commit-push-pr` or a project-defined shipping process.** The default's commit step pushes unconditionally (`git push -u origin HEAD`), so a literal invocation would still hit the impossible push. Instead commit the files this run changed, by name (the work source's files, the review fixes, and any captured learning), and skip the push and PR creation entirely. Never `git add -A`: a file that was already dirty before the run, or one the defect route's `pre_fix_scope` lists, stays uncommitted and is named in the report.
+**Per the shipping precondition, when no remote is configured, do NOT invoke `ce-commit-push-pr` or a project-defined shipping process.** Instead invoke `ce-commit` with the explicit owned paths (the work source's files, the review fixes, and any captured learning), using its repository-history and Go message-composition procedure. Skip the push and PR creation entirely. A file that was already dirty before the run, or one the defect route's `pre_fix_scope` lists, stays outside this commit and is named in the report; if owned edits cannot be isolated without including unrelated work, stop safely rather than committing the whole path.
 
 ## Step 10 — stack handoff from step 9
+
+The head verification, clean-alignment and authorization rules below apply to both stack and single-PR monitoring. If the user opted out of monitoring for this run, carry that opt-out into step 9 and skip both step-10 paths. Report CI as unwatched; do not claim it was decided.
 
 If step 9's `ce-commit-push-pr` completed a stack-mode submit and handed off `ce-babysit-pr` on the **bottom open non-draft** PR with `posture:stack-ready` or `posture:stack-land`:
 
@@ -30,7 +32,7 @@ If step 9's `ce-commit-push-pr` completed a stack-mode submit and handed off `ce
 
 Otherwise invoke `ce-babysit-pr mode:pipeline <pr-url>` on the current open PR. It runs the bounded pipeline loop: it watches CI, repairs real (convergent) failures via `ce-debug mode:pipeline` without ever weakening, skipping, or mocking an assertion, resolves any review comments that arrived via `ce-resolve-pr-feedback mode:pipeline`, and stops when CI is decided or its budget (default 3 fix rounds) is hit. This replaces LFG's former hand-rolled CI loop; do not reimplement CI-watching here.
 
-Invoke it unconditionally whenever an open PR exists **and** step 9 did not already hand off stack babysit. That includes a run under a standing `auto_babysit: false`: that setting opts out of the open-ended watch handed off after a PR is opened, not of this bounded loop that produces the pipeline's "CI decided" result. A run whose CI looks likely-clean is not a reason to skip babysit and poll `gh pr checks` yourself. Green CI at one instant is not this step's goal: babysit also resolves review comments across the PR's life, so a passing check while advisory checks (e.g. Bugbot) are still pending or comments are unhandled is not "done" and never substitutes for the invocation.
+Invoke the bounded loop whenever an open PR exists **and** step 9 did not already hand off stack babysit, unless monitoring for this run was declined. Preserve a standing `auto_babysit: false` opt-out from the separate open-ended watch; it does not opt out of this bounded pipeline loop. Verify the exact pushed head repository, bookmark, remote, and commit before babysitting. Aligning a clean workspace to that head and starting or re-arming already-authorized monitoring need no new approval; an empty `@` directly above the verified head is already aligned. Preserve unrelated tracked and ignored work and stop safely on a dirty or conflicted workspace that needs alignment, an ambiguous head, or a permission denial. A run whose CI looks likely-clean is not a reason to substitute direct polling for babysit: advisory checks and review comments still count.
 
 Collect its structured result (`{ status, fixes_applied, residuals }`).
 
@@ -46,7 +48,7 @@ Everything below happens before LFG outputs `<promise>DONE</promise>`. Write the
 
 ### Rendering the user-runnable invocations
 
-For the two handoffs below, default to `/ce-explain <name>` / `/ce-babysit-pr <pr-url>`. Use `$ce-explain <name>` / `$ce-babysit-pr <pr-url>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
+For the two handoffs below, use the registered OpenCode commands `/ce-explain <name>` and `/ce-babysit-pr <pr-url>`. Render the invocation as inline code.
 
 ### New concepts
 
@@ -54,7 +56,7 @@ If step 9 recorded a `New concepts:` trailer, first echo one line per concept: `
 
 ### The open PR
 
-If an open PR exists, add one line pointing the user to the interactive watch-to-merge (pipeline mode stopped at "CI decided," not "merged"): `PR is moving — run <rendered ce-babysit-pr invocation> to watch it through review to merge.`
+If an open PR exists and the user did not opt out of monitoring, add one line pointing them to the interactive watch-to-merge: `PR is moving — run <rendered ce-babysit-pr invocation> to watch it through review to merge.` If the user opted out, report the open PR URL and that CI was not watched.
 
 When step 9/10 used a stack handoff, render that invocation for the **bottom open non-draft** PR URL with the same `posture:stack-ready` or `posture:stack-land` token — never a bare current-branch URL that would supersede stack scope.
 

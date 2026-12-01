@@ -8,7 +8,7 @@ For each learning in scope, read it and cross-reference its claims against the c
 
 After individual docs, evaluate the set: overlaps, supersession (an older narrow doc a newer doc subsumes), and outright contradictions — between docs, or between a learning and a guidance file it names — contradictions actively mislead and outrank individual staleness. Note category-shape problems (a directory whose docs span unrelated themes, a near-empty category) as report-only observations — never restructure directories or create categories.
 
-**Subagents.** Use them for context isolation, choosing the lightest approach that fits: main thread for small scopes, parallel investigation subagents for 3+ independent docs, batches for broad sweeps; docs that overlap or share a root issue are investigated together, not parallelized. When spawning any subagent, omit the `mode` parameter so the user's permission settings apply, and include in its prompt:
+**Subagents.** Use native OpenCode subagents for context isolation, choosing the lightest approach that fits: main thread for small scopes, parallel investigation subagents for 3+ independent docs, batches for broad sweeps; docs that overlap or share a root issue are investigated together, not parallelized. Apply the delegation, model, and depth rules in `references/modes.md`, and include the clauses below in each prompt.
 
 ## Subagent prompt
 
@@ -20,8 +20,8 @@ Every investigation subagent's prompt carries these clauses verbatim, plus the c
 >
 > If the learning is knowledge-track and names or links a guidance file (a skill's `SKILL.md`, a runbook, a root instruction file), read that file and, when it states a different order or a contradictory rule for the same procedure, return both conflicting quotes plus which side current code follows — or that code witnesses neither. Read only guidance the learning names; do not search for one, and do not edit it.
 >
-> Check the learning's code citations against the repository's default branch, where the learning lives, not against a working tree that may hold unmerged work. A citation that matches the default branch has not drifted. When a cited line number no longer points at what the learning describes, recommend citing the function, class, or config key that defines it instead of a new line number.
+> Check the learning's code citations with `jj file show -r <verified-default-revision> -- <path>` from the supplied absolute workspace root. A citation that matches that revision has not drifted. When a cited line number no longer points at what the learning describes, recommend citing the function, class, or config key that defines it instead of a new line number.
 
 Two subagent roles: **investigation** subagents are read-only and return evidence + a recommended action; **replacement** subagents write successor docs (one per Replace or Split candidate, run one at a time, sequentially). The orchestrator merges results, resolves contradictions, and performs all deletions and metadata edits centrally.
 
-Classify a rejected subagent dispatch by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and if another launch failure survives correction, perform that pass in the orchestrator with the same inputs and report the substitution.
+Correct a pre-launch argument rejection once when permitted and leave temporary capacity-limited work queued. If an investigation or replacement pass cannot launch, perform it in the orchestrator with the same inputs and safeguards and report the substitution. Report any required independence or routing coverage that could not be met.

@@ -35,9 +35,10 @@ agent-browser fill @e1 "text"
 agent-browser type @e1 "text"
 agent-browser press Enter
 
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+# Capture evidence from the absolute workspace root; choose filenames for the route.
+mkdir -p .tmp/ce-test-browser
+agent-browser screenshot .tmp/ce-test-browser/out.png
+agent-browser screenshot --full .tmp/ce-test-browser/out-full.png
 
 # Navigation and waits
 agent-browser back

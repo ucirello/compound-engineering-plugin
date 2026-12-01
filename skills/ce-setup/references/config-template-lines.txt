@@ -1,3 +1,4 @@
+# Historical template lines used by config-refresh to distinguish old generated text from team notes.
 #
 #     effort: high
 #     model: "gpt-5.6"
@@ -54,10 +55,10 @@
 # Codex and Claude at high, native Grok at xhigh, Antigravity at high (it takes
 # Codex and Claude at high, native Grok at xhigh, OpenCode with no variant.
 # Codex and Claude at high, native Grok at xhigh. OpenCode and Cursor routes
-# Compound Engineering -- local config
-# Compound Engineering -- repo config
-# Copy to .compound-engineering/config.local.yaml in your project root.
-# Copy to .compound-engineering/config.yaml in your project root (team defaults).
+# RocketClaw -- local config
+# RocketClaw -- repo config
+# Copy to .rocketclaw/config.local.yaml in your project root.
+# Copy to .rocketclaw/config.yaml in your project root (team defaults).
 # Cross-harness: setting a key means every harness you run these skills in will
 # Cursor routes take no effort. A map in config.local.yaml replaces this one.
 # Declared, never scanned: an entry names a source (repo-relative path,
@@ -67,8 +68,7 @@
 # Feedback sources swept by /ce-sweep. Generic key: other skills may read this list.
 # HTML styling. CLI arguments override these defaults; pipeline contexts
 # HTML styling. Precedence: a format request in your prompt for that run wins
-# New PRs include a generic Compound Engineering badge by default. Set false to
-# Optional override: .compound-engineering/config.local.yaml, same keys.
+# Optional override: .rocketclaw/config.local.yaml, same keys.
 # Ordinary keys: local wins when set, then this file, then the skill default.
 # Per-skill output format default. Selects the exclusive format the artifact
 # Preferred peer for ce-doc-review and ce-code-review when their conditional
@@ -88,7 +88,7 @@
 # Unlike every other setting here, an unusable value does NOT fall through to the
 # When a PR introduces a concept new to the codebase, the generated PR
 # When on, /ce-plan and /ce-brainstorm dispatch their reasoning-heavy step (plan
-# Where to put it: prefer the TRACKED `.compound-engineering/config.yaml` (not
+# Where to put it: prefer the TRACKED `.rocketclaw/config.yaml` (not
 # Written automatically when you decline the Spiral setup offer in /ce-promote.
 # `auto`. Conversation instructions still win, and the skills skip routes that
 # `cross_model_model` and `cross_model_effort` pin the model and reasoning
@@ -147,7 +147,7 @@
 # disable-model-invocation) always force `md`.
 # docs_root fails closed on an unusable value.
 # docs_root is repo layout -- set it only here; local docs_root is ignored.
-# docs_root: .compound-engineering/artifacts   # repo-relative dir (default: docs)
+# docs_root: .rocketclaw/artifacts   # repo-relative dir (default: docs)
 # effort of whichever peer target runs; unset keeps the skills' editorial
 # effort. A map in config.local.yaml replaces this one.
 # elevation.
@@ -238,7 +238,7 @@
 # sweep_ack_cap: 25                                 # max acks per source per run before the circuit breaker
 # sweep_lease_ttl_minutes: 60                       # single-writer lease staleness threshold
 # sweep_shared_branch: false                        # true: push-gated lease for shared-docs-branch topology
-# sweep_state_path: docs/feedback-sweep/state.yml   # committed (multi-agent) or /tmp path (solo)
+# sweep_state_path: docs/feedback-sweep/state.yml   # committed (multi-agent) or workspace-local .tmp path (solo)
 # switch. Per-skill so you can enable one without the other. You can also just
 # take no effort. A map in config.local.yaml replaces this one.
 # task/session/project instructions and LFG's provenance-bearing binding may

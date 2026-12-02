@@ -4,7 +4,7 @@ This reference owns the path from invocation to a launched app with log capture 
 
 ## Availability gate
 
-Confirm that the active harness exposes XcodeBuildMCP's simulator-listing capability and that the call succeeds. Host-specific MCP tool prefixes are adapters, not the contract.
+Confirm that the current OpenCode session exposes XcodeBuildMCP's simulator-listing capability and that the call succeeds. Host-specific MCP tool prefixes are adapters, not the contract.
 
 If the capability is absent or errors, stop before discovery or build. Report that XcodeBuildMCP must be installed and connected, with these setup options for the user to run:
 
@@ -16,7 +16,7 @@ npx:
   npx -y xcodebuildmcp@latest mcp
 ```
 
-Then tell the user to add XcodeBuildMCP as an MCP server and restart the agent. Testing does not authorize installing or configuring it for them.
+Then tell the user to add XcodeBuildMCP as an MCP server in OpenCode and restart OpenCode. Testing does not authorize installing or configuring it for them.
 
 Also stop with the missing prerequisite when Xcode, its command-line tools, a valid project/workspace, or an iOS simulator is unavailable.
 
@@ -26,6 +26,8 @@ Also stop with the missing prerequisite when Xcode, its command-line tools, a va
 2. List simulators. Reuse a compatible booted simulator when practical; otherwise prefer an available iPhone 15 Pro and boot it by UUID. Wait until it is ready.
 3. Build the simulator app with the selected project/workspace and scheme. On failure, report the relevant build errors and stop; do not install or launch a missing artifact.
 4. From the successful build result, retain the app path and bundle identifier. Install the app, launch it, and start simulator log capture for that bundle.
+
+Store run-owned evidence files, including setup errors, in a run-specific directory under the workspace's `.tmp/rocketclaw/ce-test-xcode/` (`$(jj workspace root)/.tmp/rocketclaw/ce-test-xcode/` in a JJ workspace; run the lookup from the target workspace's absolute root). Outside a JJ workspace, use the project-local `.tmp/rocketclaw/ce-test-xcode/`. Use this location for output paths you control; if the adapter produces evidence elsewhere, copy it into the evidence directory.
 
 Any failure before the app is visibly launched with log capture running is a setup blocker: preserve its evidence, report it, and stop later stages.
 

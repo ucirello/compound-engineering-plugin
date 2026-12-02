@@ -25,3 +25,5 @@ Surface these to the user during setup so the recordings they share later are ea
 ## After install
 
 When the user returns with their first zip, route to `references/quick-bug-report.md` or `references/extensive-analysis.md` per the SKILL.md routing rules. Do not run the analyzer in the setup path — there is nothing to analyze yet.
+
+Optional parallel source mapping during extensive analysis requires permission to delegate and sufficient subagent depth in the user's OpenCode configuration.

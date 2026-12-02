@@ -6,10 +6,10 @@ Read this when Phase 2.45 runs. The doc just written becomes permanent, trusted 
 
 Two claim categories verify against different trees:
 
-- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**: the branch it ships on, including this session's work. On an ordinary branch that is the local working tree. When the working tree also holds changes that will not merge with the learning, such as other unmerged branches applied in a GitButler workspace, read from that branch's ref instead (`git show <ref>:<path>`), and name the tree used in the run report.
-- **Merge-state claims** ("fixed in #1608", "landed", "shipped") verify against **remote truth**. The checkout may predate a merge, so `gh pr view` (or the tracker equivalent) is primary and local git reachability is only the fallback. The script's `INFO: worktree is N commits behind …` line tells you how much to distrust the local tree for this category.
+- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**: the task's change, including this session's work. Normally that is the local working tree. If it also holds unrelated changes, read the verified task revision instead (`jj file show -r <revision> -- <path>`), and name the revision in the run report.
+- **Merge-state claims** ("fixed in #1608", "landed", "shipped") verify against **remote truth**. The checkout may predate a merge, so `gh pr view` (or the tracker equivalent) is primary and local JJ reachability is only the fallback. The script's `INFO: worktree is N commits behind …` line tells you how much to distrust the local tree for this category.
 
-Before running the script, optionally run `git fetch --quiet` (best-effort; skip silently on failure or offline, because the network is never a correctness dependency). When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
+From the absolute JJ workspace root, optionally run `jj git fetch --quiet` before running the script (best-effort; skip silently on failure or offline, because the network is never a correctness dependency). Verify `jj git root` succeeds before running repository-scoped `gh`, and prefix each call with `GIT_DIR=$(jj git root)`. When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
 
 ## Step 1: Adjudicate the mechanical flags
 
@@ -44,12 +44,13 @@ Build its prompt from this template:
 ```
 You are a grounding validator for documentation about to enter a permanent
 knowledge store. You are read-only: never edit files. Inspect with Read,
-Grep, Glob, git (non-mutating), and gh when available.
+Grep, Glob, JJ (read-only), and gh when available. Run from the absolute
+target workspace root and check `jj git root` before calling gh.
 
 Inputs: the doc content below, the CONCEPTS.md entries below (if any), and
 this staleness context: <INFO line from the mechanical script, or "none">,
-and the tree to verify code against: <"working tree", or a git ref to
-read with git show <ref>:<path>>.
+and the tree to verify code against: <"working tree", or a JJ revision to
+read with jj file show -r <revision> -- <path>>.
 
 Check every factual claim in three categories:
 
@@ -61,9 +62,10 @@ Check every factual claim in three categories:
    (defining source not found).
 
 2. MERGE-STATE CLAIMS — assertions that a change landed ("fixed in",
-   "merged", "shipped in", "resolved by #N"). Primary check: gh pr view
-   <n> --json state,mergedAt,baseRefName (remote truth). Fallback: git
-   reachability from the upstream default branch. Verdict: verified,
+   "merged", "shipped in", "resolved by #N"). Primary check:
+   GIT_DIR=$(jj git root) gh pr view <n> --json state,mergedAt,baseRefName
+   (remote truth). Fallback: JJ reachability from the upstream default
+   bookmark. Verdict: verified,
    contradicted (e.g. PR open, not merged), or unverifiable (offline / no
    gh) — mark unverifiable as "degraded", do not guess.
 

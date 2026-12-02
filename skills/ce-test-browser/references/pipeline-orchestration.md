@@ -18,26 +18,28 @@ Multiple agents may run on the same machine, so never assume the resolved port i
 Run the whole thing as **one** command. Shell variables do not survive between separate Bash calls, so the port resolution, the free scan, and the startup all happen inside this block — it seeds `PORT` by capturing the script's output, not from anything an earlier step printed. Add the explicit port as a second argument when the user gave `--port N` or your in-context project instructions state the dev-server port.
 
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh" --free);   # append the explicit port as a further argument when you have one
+SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>"
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh" --free) || exit 1  # append the explicit port when you have one
+mkdir -p .tmp || exit 1
+LOG=$(mktemp "$PWD/.tmp/dev-server-${PORT}.XXXXXX") || exit 1
 echo "Using dev server port: $PORT"
 
-# start in the background (the scan guarantees this port is free), then wait up to 30s
+# Start in the background, then wait up to 30s.
 echo "Starting dev server on port ${PORT}..."
 if [ -f "bin/dev" ]; then
-  PORT=${PORT} bin/dev > /tmp/dev-server-${PORT}.log 2>&1 &
+  PORT=${PORT} bin/dev > "$LOG" 2>&1 &
 elif [ -f "bin/rails" ]; then
-  bin/rails server -p ${PORT} > /tmp/dev-server-${PORT}.log 2>&1 &
+  bin/rails server -p "${PORT}" > "$LOG" 2>&1 &
 elif [ -f "package.json" ]; then
-  PORT=${PORT} npm run dev > /tmp/dev-server-${PORT}.log 2>&1 &
+  PORT=${PORT} npm run dev > "$LOG" 2>&1 &
 fi
 for i in $(seq 1 30); do
   lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1 && break
   sleep 1
 done
 if ! lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
-  echo "Server did not start in 30s. Last output:"
-  tail -20 /tmp/dev-server-${PORT}.log 2>/dev/null
+  echo "Server did not start in 30s. Last output from $LOG:"
+  tail -20 "$LOG"
   exit 1
 fi
 ```

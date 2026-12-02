@@ -11,9 +11,40 @@ Being invoked by an orchestrator is **not** itself authorization. You mutate und
 - **Phase 0 (triage):** If an issue fetch fails, do not ask the user to paste content. Proceed with the input you have and note the gap in the return. Do not ask "what have you tried"; infer prior attempts from the input.
 - **Phase 1 (reproduce):** When reproduction cannot run in this environment (a CI- or production-only failure), do not ask for access, artifacts, or a go-ahead. Continue on the best evidence already in reach: the failing job's logs, captured artifacts, the seeded log tails. If a gap-free root cause is still established, the ordinary statuses apply. If not, return `needs-human` with a `decision_context` naming what reproduction requires and what was tried.
 - **Phase 2 (root cause + fix gate):** There is no "Fix it now / Diagnosis only" question. The caller invoked this skill to fix, so **fix by default, but only convergent fixes** (see the boundary below). A divergent fix is deferred, not applied. When Phase 1's tracker and PR-history search finds an open PR or other fix in flight for this same bug, on a branch other than the one you are fixing, apply nothing and return `diagnosed-no-fix` with its link in `summary`; a second fix would only duplicate it.
-- **Phase 3 (workspace/branch):** Operate on the current branch. The orchestrator decides branch context, so never prompt to create a branch and never prompt about uncommitted work. Commit the fix using the project's commit message conventions already in context; otherwise follow the recent log pattern, then use conventional commits (`fix(ci): <summary>` for a CI failure, `fix: <summary>` otherwise). User override wins. Read the branch's PR state immediately before pushing. If the branch has a PR and it is merged or closed, do not push and return `fixed-not-pushed` with that reason; otherwise push the fix. Never weaken, skip, or mock a failing assertion to make it pass. Repair the real issue or defer.
+- **Phase 3 (workspace/bookmark):** Operate from the absolute root of the caller's verified JJ workspace on a working-copy change based on the expected PR head. Do not rewrite that head; if the workspace cannot safely support an append-only fix, return `needs-human`. Never prompt to create a workspace or about uncommitted work. Commit only the verified fix-owned paths using `jj commit -m "<message composed under the guidance below>" -- <fix-owned-paths>` and verify the resulting fix commit ID and that unrelated changes stayed out. Read the PR state and remote head immediately before pushing, using the checked workspace-scoped `gh` rule in `investigate.md`. If the PR is merged or closed, the expected head changed, or a fast-forward cannot be proved, do not push and return `fixed-not-pushed` with that reason. Otherwise advance only the verified PR bookmark to the verified fix commit and use `jj git push --remote <verified-remote> --bookmark <verified-bookmark>` within inherited scope. A rejected push stops at `fixed-not-pushed`. Never weaken, skip, or mock a failing assertion to make it pass. Repair the real issue or defer.
 - **Phase 4 (handoff):** No prompt. Emit the structured return below as the last thing this skill writes, then skip the compound offer. The return ends this skill, not the turn. The caller runs in this same session, and its next step follows the return.
 - **Post-fix simplify and review steps:** Skip them in pipeline to bound cost and nesting depth; the orchestrator scopes review at its own level. Keep the Phase 3 tests.
+
+### Compose the fix commit
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and inspect several recent full commit messages from the target workspace's absolute root with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Anchor at the verified task/PR history, and compare subject prefixes, casing, tense, separation, body wrapping and issue-reference placement. Repository-local syntax established by project instructions and history always wins over Go guidance; use compatible guidance for clarity and structure. If no history exists, follow explicit user/project instructions and Go guidance without inventing a precedent. Describe the verified bug fix and its check or issue where relevant.
+
+Go source guidance (illustrative only):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 ## The fix-authority boundary: convergent vs divergent
 

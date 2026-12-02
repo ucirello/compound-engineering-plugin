@@ -19,6 +19,8 @@ If `status` is `failed`, stop shipping and report `reason`. If `degraded`, note 
 
 Only when the caller reached this file **without** already running review (no review output in hand): invoke `ce-code-review` once, then proceed to apply. Do not invoke when the caller already ran review (e.g., ce-work shipping step 3a).
 
+Let the loaded review skill request its reviewers under a user-or-skill delegation rule; check remaining nesting depth and override permission separately. Use suitable inherited-model reviewers when allowed, without counting them as cross-model independence. Distinguish observed permission denials from unavailable tools, override rejections and depth limits. Keep required independent coverage incomplete when the review cannot supply it; a fallback or later fix does not complete that review.
+
 Invoke the skill explicitly. Do not treat a casual "review my changes" prompt as a substitute unless the harness routed it to `ce-code-review`.
 
 ```
@@ -71,7 +73,7 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Do not re-run `ce-code-review`
 - Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), then follows the commit-composition and path-scope procedure in `implementation-loop.md` for the verified fixes, recording the applied finding numbers. The orchestrator integrates isolated outputs before committing. Repeat until all batches complete.
 
 ### Summary (required)
 

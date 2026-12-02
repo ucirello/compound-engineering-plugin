@@ -1,10 +1,10 @@
 # Fix: workspace safety, test-first, and what a failed fix means
 
-Read this before editing any file in Phase 3. SKILL.md runs the branch check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose unstaged edits SKILL.md already confirmed.
+Read this before editing any file in Phase 3. SKILL.md runs the workspace and bookmark check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose pre-existing edits SKILL.md already confirmed.
 
 *One change at a time. If you are changing multiple things, stop.*
 
-**Compound Pack rules.** Compound Packs declared in CE config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs by running this skill's resolver as one command:
+**Compound Pack rules.** Compound Packs declared in RocketClaw config are rules that work in their domain must honor, and no plan has checked this fix against them. Before the first edit, including a test edit, resolve the declared packs from the absolute target workspace root by running this skill's resolver as one command:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

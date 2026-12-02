@@ -1,21 +1,17 @@
-# Choosing the model for a spawned subagent
+# Choosing the model for a native reviewer
 
-This rule decides the model and reasoning effort for every subagent this skill spawns: reviewers, the lite reviewer, checks, leaves, and validators. Read it before the first spawn. The orchestrator itself keeps the session model.
+Check three separate controls before dispatch:
 
-**Default tier.** The step that spawns the subagent names its default tier. In Codex (the host whose subagent tool is `spawn_agent`), the default tier for every subagent is instead `gpt-6.1-terra` with reasoning effort `high`, passed as the spawn's `model` and `reasoning_effort`. That replaces the step's tier, including a step that would otherwise run the subagent on the session model or a cheaper tier. In Antigravity (the host whose subagent tool is `invoke_subagent`), pass the tool's accepted `Model` tier for the step's role: `inherit` for session-model subagents (use `pro` only when explicitly requested for complex work), `flash` for mid-tier and multi-step extraction subagents, and `flash_lite` only for trivial single-judgment checks such as single-shot skip triage; omit `effort`, which `invoke_subagent` does not take.
+1. **Delegation permission.** Use the OpenCode native `subagent` tool only when the parent's effective `subagent` permission allows the chosen agent ID. If a grant is needed, follow the native approval flow. The child uses its own permissions.
+2. **Nesting depth.** Users must merge `"experimental": { "subagent_depth": 3 }` into their user-level OpenCode configuration, preserving unrelated settings and any higher existing value. The package's config does not configure a consuming project. This limit governs how far native delegation can nest from the current session. It is independent of the document's lite/full review and reviewer reasoning effort.
+3. **Model override permission and capability.** Use only override fields exposed and permitted by the native tool. Resolve requested `provider/model` and reasoning variant against the OpenCode model catalog. A delegation grant does not authorize a model override. An already configured neutral OpenCode subagent with exactly the requested `agents.<id>.model` (`provider/model#variant`) can provide the route when no per-call override is available. If an ordinary reviewer cannot obtain its requested override, report that precisely and use the inherited session model if delegation is still allowed. A cross-model reviewer requires its resolved route and never falls back to inheritance.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
-
-**Configured model.** `review_subagents` in CE config is the model configured for this subagent's role. Read it under this rule:
+Use the live user instruction, then active project instructions, then the checkout's `review_subagents.opencode` entry. Its optional `model` and `effort` fields apply to every ordinary reviewer, including lite and focused verification. An unspecified field inherits the configured native default. The dispatch tier is a preference only when a configured model is available for that role; never invent model IDs or hardcode replacements. If a requested override is refused, one ordinary-review attempt may omit it and inherit; name the refused override and resulting coverage. Capacity rejection is handled by the queue.
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary RocketClaw YAML keys from the two workspace files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
-- **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
-- **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
+- Read `<workspace-root>/.rocketclaw/config.local.yaml`, then `config.yaml`. Locate the root with `jj root` from the absolute target workspace or document directory. Skip missing files; a document outside a workspace can still be reviewed using native defaults.
+- Use the first active value. For scalars, empty is unset and an invalid value continues to the next layer, then the default. A present list or map, including an empty one, replaces the whole key. Ignore non-string `model` and `effort` fields.
+- Read `docs_root` from `config.yaml` only. Packs have their own concatenation rule.
 <!-- ce-config-layers:end -->
-
-The key maps a harness name (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`) to an entry with an optional `model` and an optional `effort`. Only the entry for the current harness applies, and it applies to every subagent this skill spawns. A field the entry leaves out keeps the default tier's value. A field that is not a string is ignored. On a host whose subagent tool accepts only a fixed tier enum (such as Antigravity's `inherit`, `pro`, `flash`, `flash_lite`), configure one of those values rather than a raw model ID. Pass an effort only when the spawn tool takes one; otherwise say in Coverage that the configured effort was not applied.
-
-**Refused model.** When the spawn is refused because the requested model or effort is not available, spawn that subagent once more with no model or effort override, so it inherits the session model. Do not try a different model. Say in Coverage which model was refused and, when the error lists them, which models the host offers. A spawn refused because the host is at its active-agent limit is not this case; the spawning step's own capacity handling covers it.

@@ -2,7 +2,7 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
-Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
+Always non-interactive. Run every command from the verified absolute JJ workspace root with `GIT_DIR=$(jj git root)` checked and exported as in `references/setup.md`. Use JSON/view probes and explicit branch names. Substitute `<tracking-remote>` with the verified stack bookmarks' actual tracking remote; never default to `origin` when the run resolved a different remote. A manager operation that touches the checkout requires verified colocation (`jj git colocation status`), a clean workspace, and evidence that the manager recognizes this worktree and target. Treat incompatibility as a stack residual. Re-probe with JJ after manager writes; verify bookmark OIDs and workspace state before resuming.
 
 ## After an owned push on the active layer (dependents exist)
 
@@ -11,15 +11,17 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote all branch and remote arguments. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
-## Check out a layer on a fresh checkout
+## Initialize the manager for a confirmed layer
+
+Use JJ's exact-head alignment in `references/setup.md`. When remote confirmation found the stack but the local manager has not loaded it, a compatible manager may initialize it in the verified clean colocated workspace:
 
 ```bash
 gh stack checkout <PR_NUMBER>
 ```
 
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally. This is a manager setup operation, never a discovery probe; afterwards verify exact JJ head alignment, clean state, and the expected manager membership. If the manager cannot identify the intended workspace or safely initialize there, leave a residual.
 
 ## Discover order / next open layer
 

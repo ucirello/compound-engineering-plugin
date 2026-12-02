@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+Run repository commands from the absolute root of the target JJ workspace. Verify the feature revision (e.g. the shipped PR head or the relevant bookmark), and prefer shipped history over unrelated working-copy changes.
+
+- **Merged/active PR** — after verifying `jj git root` succeeds from that workspace, use `GIT_DIR="$(jj git root)" gh pr view <PR-number-or-URL> --json title,body,url`. A verified PR source bookmark also works as the branch argument. Use an explicit identifier because the Git checkout may be detached; if no PR can be identified, use the other sources.
+- **The diff** — verify the target branch and feature revisions with `jj log`, then run `jj diff --from <base> --to <feature> --stat`. For branch comparison, `<base>` is the verified common ancestor of the target and feature (find it with `jj log -r 'heads(ancestors(<target>) & ancestors(<feature>))'`). If already merged, use the PR's verified base and head or the shipped change's actual parent and revision instead. Skim the notable changes so the claim matches what shipped.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `jj log -r 'ancestors(<verified-feature-revision>)' -n 15` for the arc of the change
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 
@@ -33,8 +35,8 @@ Default to an X post (or short thread) plus a one-line changelog / release blurb
 Detect Spiral's state with two quick, non-blocking commands:
 
 ```bash
-which spiral
-spiral auth status --json 2>/dev/null
+command -v spiral
+spiral auth status --json
 ```
 
 - No binary -> **Absent**
@@ -42,13 +44,15 @@ spiral auth status --json 2>/dev/null
 - `"authenticated": false` -> **Unauthed**
 - Output isn't JSON (older CLI that ignores `--json`) -> ready iff it contains `spiral_sk_`, else unauthed
 
+Capture the status output and errors through the shell tool; don't include raw auth diagnostics in the drafts.
+
 **Ready** -> Path A (Spiral ready). **Absent or Unauthed** -> Path 0 (Offer Spiral setup), then Path A if setup completes, else Path B (Direct drafting). Never let a Spiral failure, timeout, or odd output block or slow the skill — when in doubt, treat it as not-ready and continue.
 
 ### Path 0 — Offer Spiral setup (once, declinable)
 
 Go straight to Path B when running non-interactively — there is no human to answer. Otherwise offer setup **once**: read `references/spiral-cli.md` and follow its Path 0 section for the opt-out check, the blocking question, the agent-run `spiral login --json` flow (the API key never passes through the agent, and the user never pastes one into chat), the install path, and how the opt-out is recorded. Skip to Path B only when *that* check finds a recorded opt-out. That section defines what counts as recorded; a naive config scan misreads `ce-setup`'s commented template example as one, silently suppressing the offer.
 
-Two properties that section depends on: **any dismissal records the opt-out**, so a single first-run decline stops the offer for good in this repo, and a decline always proceeds to Path B rather than blocking. If a human is present but no blocking-question tool is in the current tool list, fall back to a numbered list of the two options in chat and wait — do not skip the offer, and never call a user-facing question tool to discover whether one exists.
+An explicit dismissal records the opt-out when the local config can be written safely, and a decline always proceeds to Path B. If a human is present but no blocking-question tool is in the current tool list, fall back to a numbered list of the two options in chat and wait — do not skip the offer, and never call a user-facing question tool to discover whether one exists.
 
 ### Path A — Spiral ready (voice-matched)
 

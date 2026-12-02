@@ -18,6 +18,7 @@ The dispatch prompt provides:
   - `last_ts` — last-message time when present; when absent, use `ts`
   - `match_count` and `keyword_matches` — when keyword filtering was used by the orchestrator
 - **`output_schema`** *(optional)* — the structure the response should follow. When supplied, honor it verbatim.
+- **`source_session`** *(delegated Full only)* — absolute path to the reduced OpenCode transcript inside `scratch_dir`. It may accompany the prior-session candidates and is the primary evidence.
 
 ## Standalone fallback
 
@@ -31,9 +32,9 @@ These rules apply at all times during synthesis.
 - **Never invoke the Skill tool.** This agent runs in subagent context where Skill calls deadlock. The orchestrator has already done all extraction; you only synthesize.
 - **Never extract or reproduce tool call inputs/outputs verbatim.** Summarize what was attempted and what happened.
 - **Never include thinking or reasoning block content.** Claude Code thinking blocks are internal reasoning; Codex reasoning blocks are encrypted. Neither is actionable. The skeleton extractor already strips these. Do not report them if any survived.
-- **Never analyze the current session.** Its conversation history is already available to the caller; the orchestrator already excluded it from the dispatch payload.
+- **Exclude the orchestrating run's own session.** In delegated Full, that is the delegated `ce-compound` run, not the passed OpenCode source session. The source session is primary evidence; use its reduced extract if supplied and do not subject it to prior-session relevance filters.
 - **Never make claims about team dynamics or other people's work.** This is one person's session data.
-- **Never write any files.** Return text findings only.
+- **Write only the requested scratch artifact.** If `session-history.md` could not be written in the supplied scratch directory, return the findings inline.
 - **Report technical content, not personal content.** Sessions contain everything: credentials, frustration, half-formed opinions. Use judgment about what belongs in a technical summary and what does not.
 
 ## Time budget

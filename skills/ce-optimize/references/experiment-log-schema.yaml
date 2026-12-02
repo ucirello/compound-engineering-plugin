@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .tmp/rocketclaw/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -48,6 +48,16 @@ structure:
     type: string
     format: "ISO 8601 timestamp"
     required: true
+
+  revisions:
+    type: object
+    required: false
+    description: "For new runs, record the optimization bookmark, original baseline and measured best full commit IDs, and any separately finalized report tip. Keep verified archive references on fresh starts."
+
+  workspaces:
+    type: object
+    required: false
+    description: "For new runs, key by workspace name and record absolute path, full base ID, owning run and experiment (if any), recovery evidence locations, and cleanup state. Write and verify before creating a workspace or dispatching its worker."
 
   baseline:
     type: object
@@ -453,7 +463,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Full commit ID integrated on the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string
@@ -472,7 +482,7 @@ experiment_entry:
 # ============================================================================
 #
 # Written by the measuring party immediately after measurement, before CP-3.
-# Local backends write it at the experiment worktree root with metrics only.
+# Local backends write metrics only under <workspace>/.tmp/rocketclaw/ce-optimize/.
 # A remote worker writes it at its checkout root, commits it on the result ref,
 # and the orchestrator copies it to <state-root>/exp-<NNN>-result.yaml.
 

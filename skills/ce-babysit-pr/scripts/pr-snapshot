@@ -33,6 +33,7 @@ Subcommands:
 so the diff logic is testable without a live PR.
 """
 import argparse
+import base64
 import errno
 import hashlib
 import json
@@ -47,7 +48,9 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -289,24 +292,44 @@ def _iso(dt):
     return dt.isoformat()
 
 
-def _run(cmd):
-    # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
-    # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
+@lru_cache(maxsize=1)
+def _workspace_scope():
+    """Resolve the backing Git directory from the actual JJ workspace root."""
     env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=os.getcwd(), env=env, capture_output=True,
+            text=True, encoding="utf-8", timeout=30, check=True,
+        )
+        root = result.stdout.strip()
+        if not os.path.isabs(root) or not os.path.isdir(root):
+            raise ValueError("jj workspace root did not return an existing absolute directory")
+        result = subprocess.run(
+            ["jj", "git", "root"], cwd=root, env=env, capture_output=True,
+            text=True, encoding="utf-8", timeout=30, check=True,
+        )
+        git_dir = result.stdout.strip()
+        if not os.path.isabs(git_dir) or not os.path.isdir(git_dir):
+            raise ValueError("jj git root did not return an existing absolute directory")
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        raise SystemExit(f"could not scope gh to the JJ workspace: {e}") from e
+    return root, git_dir
+
+
+def _run(cmd, timeout=None):
+    # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output.
+    root, git_dir = _workspace_scope()
+    env = os.environ.copy()
+    env["GIT_DIR"] = git_dir
+    env.pop("GIT_WORK_TREE", None)
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
-
-
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
     return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
+        cmd, cwd=root, capture_output=True, text=True, encoding="utf-8", env=env,
+        timeout=timeout,
     )
 
 
@@ -473,6 +496,53 @@ query($owner:String!,$repo:String!,$pr:Int!){
     return value if isinstance(value, dict) else None
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never forward the gh credential to a different URL.
+        return None
+
+
+def _read_advertised_ref(owner, name, host, exact_ref):
+    """Read one exact ref from the authenticated smart-HTTP advertisement."""
+    host = host or "github.com"
+    if not re.fullmatch(r"[A-Za-z0-9.-]+(?::[0-9]+)?", host):
+        return None
+    try:
+        token = _run(["gh", "auth", "token", "--hostname", host], timeout=30)
+        if token.returncode or not token.stdout.strip():
+            return None
+        credential = base64.b64encode(f"x-access-token:{token.stdout.strip()}".encode()).decode()
+        url = (f"https://{host}/{quote(owner, safe='')}/{quote(name, safe='')}.git"
+               "/info/refs?service=git-upload-pack")
+        request = Request(url, headers={"Authorization": f"Basic {credential}"})
+        with build_opener(_NoRedirect()).open(request, timeout=30) as response:
+            if response.headers.get_content_type() != "application/x-git-upload-pack-advertisement":
+                return None
+            matches = []
+            for _ in range(100_000):
+                header = response.read(4)
+                if not header:
+                    break
+                size = int(header, 16)
+                if size == 0:
+                    continue
+                if size < 4:
+                    return None
+                record = response.read(size - 4)
+                if len(record) != size - 4:
+                    return None
+                fields = record.partition(b"\0")[0].split()
+                if len(fields) == 2 and fields[1] == exact_ref.encode():
+                    oid = fields[0].decode("ascii")
+                    if _valid_oid(oid):
+                        matches.append(oid)
+            else:
+                return None
+            return matches[0] if len(matches) == 1 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     """Bind GitHub's mergeability observation to an independently probed current base ref.
 
@@ -480,7 +550,8 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     PR's `baseRef.target.oid` and an exact Git-ref read; a usable generated test merge must then
     name that base and the observed PR head as its two parents. Some valid private-repository OAuth
     sessions return 404 from the REST Git-ref endpoint, so that response falls back to the Git
-    transport while preserving exact-ref matching and non-interactive failure behavior.
+    smart-HTTP ref advertisement while preserving exact-ref matching and non-interactive failure
+    behavior.
     """
     historical_oid = (merge_identity or {}).get("baseRefOid")
     head_oid = (merge_identity or {}).get("headRefOid")
@@ -515,33 +586,10 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
         f"repos/{owner}/{name}/git/ref/heads/{encoded_ref}",
         "--jq", ".object.sha",
     ])
-    current_oid = (r.stdout or "").strip()
+    current_oid = (r.stdout or "").strip() if r.returncode == 0 else None
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
-        exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
-        try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
-    if r.returncode != 0 or not _valid_oid(current_oid):
+        current_oid = _read_advertised_ref(owner, name, host, f"refs/heads/{ref}")
+    if not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
     if not (_valid_oid(graphql_oid) and _valid_oid(head_oid)):
@@ -1394,7 +1442,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted in the workspace's local .tmp across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):

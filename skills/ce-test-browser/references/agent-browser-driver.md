@@ -36,8 +36,10 @@ agent-browser type @e1 "text"
 agent-browser press Enter
 
 # Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+mkdir -p .tmp
+evidence_dir=$(mktemp -d "$PWD/.tmp/browser-evidence.XXXXXX") || exit 1
+agent-browser screenshot "$evidence_dir/viewport.png"
+agent-browser screenshot --full "$evidence_dir/full-page.png"
 
 # Navigation and waits
 agent-browser back

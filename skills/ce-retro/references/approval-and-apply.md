@@ -15,7 +15,7 @@ Write the full detail of every item to `candidates.md` in the run's scratch dire
 
 Propose at most about five items, the highest-cost survivors. When more survive, end the account with one line such as "8 smaller items are in candidates.md", and offer them only if the user asks. The cap limits how many items are proposed, not how much each one holds: never combine separate frictions into one item or one commit to fit under it. Close with one line saying how many problems were looked at and left out, and that `candidates.md` lists why. Every proposed item appears in `candidates.md`, and nothing in `candidates.md` is left unmentioned.
 
-Then ask once, through the host's blocking question tool, with these choices: approve every item in a group, approve or reject by number with any corrections, or go through the items one at a time. The question refers to items by number and title only; the account already explained them. When the host has no blocking question tool, show the same choices numbered in chat and wait for the reply.
+Then ask once, through OpenCode's question tool, with these choices: approve every item in a group, approve or reject by number with any corrections, or go through the items one at a time. The question refers to items by number and title only; the account already explained them. When the question tool is unavailable, show the same choices numbered in chat and wait for the reply.
 
 A rejection needs a reason the next run can read. When the user gives none, record "rejected without a reason".
 
@@ -27,17 +27,48 @@ For each approved item `ce-retro` owns:
 
 1. Make the edit.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. From the absolute workspace root, review `jj diff --summary -r @` and the full diff for the item's paths. When `@` is the intended undescribed working-copy change and no bookmark points to it, run `jj commit -m "<message>" -- <item paths>` with explicit `file:` filesets for those paths. Confirm the resulting parent contains just the item's diff and any other changes are still in `@`. If `@` already has a description or bookmark, leave the edit uncommitted and explain why. Do not push.
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
 When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+### Compose the commit message
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Read the full guide and verify the task's base or target revision. Inspect recent full subjects and bodies from that history with `jj log --no-graph -r 'ancestors(<verified-revision>, 12)' -T 'commit_id ++ "\n" ++ description ++ "\n"'`. Follow the repository's local syntax and explain what friction the item removes.
+
+Go source guidance, subordinate to repository-local syntax:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. The default backup lives in the shared ledger outside the tracked tree; `--dest-root <this run's scratch directory>` keeps it with the run instead. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
 
 ## Route the rest
 
-Invoke each owner through the host's skill mechanism, one item per invocation, passing the item's paraphrased evidence, the proof, and the target. Wait for each to finish before the next, and record its result.
+Invoke each owner through OpenCode's skill mechanism, one item per invocation, passing the item's paraphrased evidence, the proof, and the target. Wait for each to finish before the next, and record its result.
 
 - **`ce-compound`:** invoke it interactively, since this run is attended whenever it routes, and pass the lesson as its context. Its terminal line decides the ledger state: `Documentation complete` means accepted, and `Documentation skipped` means it declined: record routed-skipped with its reason.
 - **`ce-setup` with `standards`:** record the item as routed, with what it wrote or why it stopped.

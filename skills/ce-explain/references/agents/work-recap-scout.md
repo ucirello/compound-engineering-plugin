@@ -6,9 +6,9 @@ Dispatch context supplies: `{window}` (a date range, relative window, or since-r
 
 Work through these sources for the window, cheapest first:
 
-1. **Git activity** — `git log` over the window (subjects, shas, dates, authors), and for the substantial commits, a stat-level view of what they touched. Group obviously-related commits (a feature branch's commits, a fix and its follow-ups) rather than listing them flat.
-2. **Merged and open PRs** — only when a PR interface is reachable (a `gh` CLI that responds, a connector/MCP tool). This portion is capability-gated: when no interface is reachable, note "PR evidence unavailable" in one line and move on — never treat the missing interface as an error and never guess PR state from branch names.
-3. **Project docs** — plans, brainstorms, and solution docs added or modified in the window (`<root>/plans/`, `docs/brainstorms/`, `<root>/solutions/`, or wherever this repo keeps them). These carry the *why* behind the git activity — quote the decision or problem statement, not the whole doc.
+1. **Repository activity** — run `jj log` from the absolute target workspace root with a revset that preserves the verified history head and exact window. For dates, intersect the head's ancestry with `committer_date` bounds; for a since-ref, exclude that verified ref's ancestry from the head's ancestry. Read subjects, commit IDs, dates, and authors; use `jj diff --stat -r "$revision"` for the substantial commits. Group obviously-related commits (a feature bookmark's commits, a fix and its follow-ups) rather than listing them flat.
+2. **Merged and open PRs** — only when a PR interface is reachable (a `gh` CLI that responds, a connector/MCP tool). For repository-scoped `gh`, run from the absolute target workspace root, check `GIT_DIR=$(jj git root)` succeeds, and export it for the call. This portion is capability-gated: when no interface is reachable, note "PR evidence unavailable" in one line and move on — never treat the missing interface as an error and never guess PR state from bookmark names.
+3. **Project docs** — plans, brainstorms, and solution docs added or modified in the window (`<root>/plans/`, `docs/brainstorms/`, `<root>/solutions/`, or wherever this repo keeps them). These carry the *why* behind the repository activity — quote the decision or problem statement, not the whole doc.
 
 ## Output
 

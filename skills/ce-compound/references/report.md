@@ -48,6 +48,8 @@ Documentation complete
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
+For delegated Full, also report source-history availability, any unapplied discoverability gaps (including vocabulary), and pack-destination eligibility and options from `references/assembly.md` when applicable. Put these before the terminal signal. The orchestrator resolves pack eligibility without prompting or writing a pack rule.
+
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
 
 ```
@@ -60,6 +62,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+For delegated Full, relay the subagent's report and learning path (or its skip reason), including any incomplete checks. For a reported discoverability gap, offer the normal consent-based instruction-file edit from `references/refresh-and-discoverability.md`. For a reported eligible pack destination, offer the options in `references/assembly.md`; the existing learning stays in place, and only explicit selection authorizes writing the pack rule and any required pack declaration. Do not run a second Full pass or rewrite, move, or delete the learning in the parent.
 
 ```
 ✓ Documentation complete

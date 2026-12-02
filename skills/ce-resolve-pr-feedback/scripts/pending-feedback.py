@@ -205,8 +205,14 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
 
 
 def github_json(host: str, endpoint: str) -> dict:
+    root = subprocess.run(
+        ["jj", "git", "root"], capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    require(root.returncode == 0 and bool(root.stdout.strip()),
+            root.stderr.strip() or "Could not locate the workspace Git directory with jj git root")
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
+        env={**os.environ, "GIT_DIR": root.stdout.rstrip("\n")},
         capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
@@ -257,7 +263,12 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            scratch = Path.cwd() / ".tmp"
+            scratch.mkdir(exist_ok=True)
+            path = Path(tempfile.mkdtemp(dir=scratch, prefix="ce-pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

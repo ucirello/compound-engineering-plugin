@@ -6,14 +6,45 @@ This is not `mode:pipeline`. Pipeline mode serves the babysitter on a PR branch 
 
 ## What stays the same
 
-Phases 0 through 3 run as the body defines them, with the investigation rigor unchanged: the causal-chain gate, reproduction, the escalation table, the test-first fix sequence in `references/fix.md`, and the issue-of-record rule. The **Branch** rule in Phase 3 applies in full: on the default branch, detached, or unsure, create a feature branch named from the bug before the first edit and say which branch you moved to. `/lfg fix this bug` invoked on `main` must not commit to `main`. The pre-fix scope record and the fix-owned file list are kept, because the return is built from them: the caller ships only what the user offered, and this return is the only place it can learn what was already in the tree or on the branch before the fix.
+Phases 0 through 3 run as the body defines them, with the investigation rigor unchanged: the causal-chain gate, reproduction, the escalation table, the test-first fix sequence in `references/fix.md`, and the issue-of-record rule. Follow Phase 3's **Workspace and bookmark** rule and the linked workspace lifecycle. On the default bookmark, unbookmarked, or ambiguous, establish a separate feature workspace before the first edit. `/lfg fix this bug` invoked at the default bookmark must not advance it. Keep the pre-fix scope record and fix-owned file list because the caller ships only what the user offered.
 
 ## What changes
 
 - **Phase 0:** if an issue fetch fails, continue with the input you have and record the gap in the return. Never ask the user to paste content.
 - **Phase 2 gate:** there is no fix-choice question. The caller's invocation authorized the fix, so proceed to Phase 3 with a **convergent** fix only. A **divergent** fix, one that would reverse a deliberate contract, behavior, or product decision, including a "failing" test that asserts intended behavior, is deferred as `needs-human` with a `decision_context`, never applied. When Phase 1's tracker and PR-history search finds an open PR or other fix in flight for this same bug, on a branch other than the one you are fixing, apply nothing and return `diagnosed-no-fix` with its link in `summary`; a second fix would only duplicate it. Never route to `ce-brainstorm`; a design problem is a `needs-human` residual. When reproduction cannot run in this environment, continue on the best evidence in reach; if the causal chain still has a gap, return `needs-human` naming what reproduction requires and what was tried.
-- **Phase 3:** apply the fix on the feature branch, verify it as `references/fix.md` defines (red then green where a test can run here; otherwise the reproduction check or characterization that file allows, recorded in the evidence), and commit only the fix-owned files. Follow the project's commit message conventions already in context; otherwise follow the recent log pattern, then conventional commits (`fix: <summary>` for this bug). User override wins. Do not push. A file the fix must touch that already carries the user's uncommitted edits stops the run before the first edit to it: return `blocked` naming the file, with nothing applied, since no commit could separate their edits from the fix and the caller cannot answer for the user. That holds for the reported site; another site of the same mistake in such a file is left and returned as a residual, as `references/fix.md` says. A caller's statement that the user offered those edits does not change this. Edits the caller made itself for the work the user asked for, before invoking this skill, are not the user's. When they sit in a fix-owned file, commit that file with the fix and list it in `pre_fix_scope.caller_edits`; caller edits in other files stay untouched in `dirty_files`. The pre-fix scope record makes this known before Phase 3 edits anything.
+- **Phase 3:** apply the fix in the verified feature workspace, verify it as `references/fix.md` defines (red then green when feasible; otherwise record the allowed characterization), and use `jj commit -m "<message composed under the guidance below>" -- <fix-owned-paths>`. Verify the fix commit ID and place only the task-owned feature bookmark on it, without moving any reused source bookmark. Keep the workspace available and pass its location to the caller in `summary` if it changed. Do not push. A required file carrying the user's uncommitted edits blocks before any edit to it: return `blocked` naming the file. At another site of the same mistake, leave such a file untouched and include a residual. Caller-owned edits for this same task in fix-owned files may be committed with the fix and must appear in `pre_fix_scope.caller_edits`; caller edits in other files stay untouched in `dirty_files`. Check this before isolation so a fresh workspace cannot hide pre-existing edits.
 - **Phase 4:** skip the Debug Summary block, the post-fix polish and review steps (`references/post-fix-handoff.md`), the commit/PR routing, and the learning-capture offer. Emit the structured return below as the last thing this skill writes. The return ends this skill, not the turn. The caller runs in this same session, and its next step follows the return.
+
+### Compose the fix commit
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and inspect several recent full messages with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'` from the target workspace's absolute root. Anchor this sample to the verified task history and compare prefixes, casing, tense, subject/body separation, wrapping and issue-reference placement. Repository-local syntax established by project instructions and history always wins. Apply compatible Go guidance for clarity and structure; when there is no history, use explicit project/user instructions and Go guidance without inventing local precedent. Describe the verified bug fix and its issue where required.
+
+Go source guidance (illustrative only):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 ## Structured return
 
@@ -26,10 +57,10 @@ The return is machine-readable; the caller parses it and branches on the exact `
   "root_cause": "<the causal chain, trigger to symptom, with file:line references>",
   "changed_files": ["<fix-owned files, tests included>"],
   "head_sha": "<sha of the fix commit, when fixed>",
-  "branch": "<branch the fix was committed on, when fixed>",
+  "branch": "<feature bookmark name, when fixed>",
   "prevention_signal": "<the proposed log field, metric, or assertion, or null>",
   "pre_fix_scope": {
-    "head": "<HEAD before the fix commit>",
+    "head": "<full pre-fix commit ID anchoring the fix diff>",
     "dirty_files": ["<files already modified or untracked before Phase 3 that are not fix-owned; left untouched>"],
     "caller_edits": ["<fix-owned files that already carried the calling session's own uncommitted edits, committed with the fix>"],
     "commits_beyond_base": ["<commits the branch carried beyond the default branch before the fix, oldest first; empty on a fresh branch>"],

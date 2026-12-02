@@ -26,29 +26,59 @@ The summary must contain:
 
 ### 4.3 Preserve and Offer Next Steps
 
-The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
-The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
+Preserve the optimization bookmark (`optimize/<spec-name>`), the verified best and original baseline revisions, and existing archive bookmarks. The experiment log and strategy digest stay under `<state-root>` for resume and audit; export evidence that readers following the bookmark need.
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** From the verified absolute optimization workspace root, check its working copy for existing changes and conflicts. After a clean check, use `jj new "<verified-bookmark-tip>"` if the current working copy is not already based on that tip. Resolve `<root>` in that workspace using the body's Artifact Root rule and write the 4.2 summary to `<root>/optimize/<spec-name>-report.md`. Finalize only the report with `jj commit`, following [Composition](#composition), and advance the optimization bookmark to that verified revision. Keep the measured best ID separately in the ledger. Report the path with the summary; the user may name a different tracked path.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
-1. **Run `ce-code-review`** on the cumulative diff (baseline to final), on the optimization branch. Do not commit or push from this step.
+1. **Run `ce-code-review`** from the verified optimization workspace against the exact cumulative diff from original baseline to measured final revision. Do not commit or push from this step.
 2. **Run `ce-compound`** to document the winning strategy as an institutional learning.
-3. **Create PR** from the optimization branch to the default branch.
+3. **Create PR** from the optimization bookmark to the verified default branch using `ce-commit-push-pr`. Pass the evidence report and exact revisions. Follow [Composition](#composition); invoke repository-scoped `gh` only from the absolute optimization workspace root with `GIT_DIR=$(jj git root)` after verifying that lookup succeeded.
 4. **Continue**: re-enter Phase 3, state re-read first.
 5. **Done**: leave the branch for manual review.
 
-For option 1, load `ce-code-review` on the optimization branch, interactive or `mode:agent`, and land eligible fixes under the bar below before moving to the next option.
+For option 1, load `ce-code-review` in the optimization workspace, interactive or `mode:agent`, and apply eligible fixes under the bar below before moving to the next option.
 
 **Mechanical-apply bar:** apply any finding with a concrete `suggested_fix` that is a clear, reversible improvement. Push back (keep, don't apply) when the reviewer is wrong, noting why. Defer anything whose right fix needs a design or product decision (architecture direction, contract shape, behavior change needing sign-off) and any finding with no concrete fix to act on. Tell the user what was deferred. Confirm evidence still matches at `file:line` before editing. After applying, run tests (at least targeted tests for what changed; broader suite for multi-file edits). Do not commit or push from this step. Leave the diff on the optimization branch for the Create PR option.
-Option 4 (continue) re-enters Phase 3 with the current state, state re-read from disk first.
+Option 4 (continue) re-enters Phase 3 after re-reading the ledger. Keep any published/report tip reachable; use the measured best as the comparison reference. If the bookmark also contains report or review changes, measure its exact bytes before using that tip as the next candidate base and retain the distinct comparison identity.
 
 ### 4.4 Cleanup
 
-Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
+Once CP-5 is written, keep `experiment-log.yaml`, `spec.yaml`, the strategy digest and referenced evidence; tell the user where they are. Clean up only redundant result markers, judge cache entries and scratch payloads with no remaining audit or recovery role. A run that is not final (`waiting` or `blocked`) keeps everything for resume.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove only individually identified, disposable files owned by this run, using the host and user's preferred file-removal mechanism. Preserve raw evidence needed by the report, ledger, archive or future recovery. Remove workspaces only via the verified [workspace lifecycle](loop.md#workspace-lifecycle); preserve the optimization workspace while the user or any active session still needs it.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
 Do NOT delete experiment worktrees that are still being referenced.
+
+### Composition
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing a commit message or PR title and description, verify the task's base and inspect recent full subjects and bodies in the target repository's history, anchored to that revision. Follow the repository-local syntax. Read the Go guide in full and use the recorded hypothesis, measured result, or evidence report to explain what changed and why. Omit authorship badges and trailers.
+
+**Go source guidance, subordinate to repository-local syntax:**
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.

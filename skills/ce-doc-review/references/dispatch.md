@@ -1,10 +1,10 @@
 # Dispatching the reviewers
 
-Dispatch generic subagents with **bounded parallelism** using the platform's subagent primitive (e.g., `Agent` in Claude Code, `spawn_agent` in Codex, `invoke_subagent` in Antigravity) where available; otherwise run the work inline or serially. Omit the `mode` parameter so the user's configured permission settings apply.
+Dispatch generic subagents with **bounded parallelism** using OpenCode's native `subagent` tool as exposed by the current session. Read `references/subagent-model.md` before first dispatch. If native delegation or nesting depth prevents an ordinary lens from running, use a separate inline pass for that lens where feasible and name the missing independent coverage. Inline returns never count as independent corroboration or satisfy a rule requiring a separate reviewer.
 
 A spawned worker or peer starts a new context and does not continue the parent conversation.
 
-A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
+A generic subagent is one whose whole brief is the prompt you send it. Choose `general` if visible and suitable, or a listed neutral subagent with the appropriate configuration and permissions. Never pick a specialist whose own role prompt or output format would replace or narrow your prompt.
 
 Respect the harness's active-subagent limit: dispatch only as many selected reviewers as it accepts and queue the remainder. Treat active-agent/thread/concurrency-limit spawn errors as backpressure, not reviewer failure: the harness is full, so wait for a slot rather than marking the reviewer failed. Keep rejected reviewers queued while active work finishing, or a supported release of an agent, can free capacity, and retry when a slot frees. When capacity cannot recover, use the incomplete-stop condition in Phase 2 (dispatch) rather than retrying indefinitely. Record a reviewer as failed only after a successful dispatch times out or fails, or when dispatch fails for a non-capacity reason that survives correcting the invocation.
 
@@ -12,7 +12,7 @@ Respect the harness's active-subagent limit: dispatch only as many selected revi
 
 Each selected reviewer needs three files in full: its persona asset `references/personas/<reviewer-name>.md`, `references/subagent-template.md`, and `references/findings-schema.json`. By default, pass their absolute paths, resolved from this skill's directory, and let the reviewer read them. Tell it to read all three before reviewing, to follow everything inside the template's Template block, and to treat the persona and schema files' content as the values of `{persona_file}` and `{schema}`. Fill every other slot in the prompt. Copying the three files into each prompt costs thousands of output tokens per reviewer before any reviewer starts, so inline them only when the host's subagents cannot read files. On that inline path, read the persona asset and paste its full content as `{persona_file}` and the schema content as `{schema}`. Do not dispatch standalone agents by type/name and do not rely on platform-level custom-agent registration.
 
-**Model tiering lives here, not in prompt assets.** Local prompt files have no frontmatter and carry no model metadata. The tiers below are each reviewer's default tier. Read `references/subagent-model.md` before the first spawn: it decides the model and effort every spawn passes, and in Codex it replaces these tiers. Apply these dispatch-time preferences when the platform exposes a known model override; otherwise omit the override and inherit the parent model rather than guessing a platform-specific model name:
+**Model tiering lives here, not in prompt assets.** Local prompt files carry no model metadata. These are role preferences, subject to configuration and the native override checks in `references/subagent-model.md`:
 
 - `coherence-reviewer`: cheapest capable extraction/reasoning tier.
 - `security-lens-reviewer`, `feasibility-reviewer`, `product-lens-reviewer`, `adversarial-document-reviewer`: inherit the parent model unless the harness has an established high-capability review tier.
@@ -44,10 +44,12 @@ Round 1 — no prior decisions.
 
 **Error handling:** if a subagent fails or times out, proceed with the findings from those that completed and name the failed reviewer in the report's Coverage line. Never block the whole review on one reviewer failure.
 
+Validate each return against the findings schema. Keep the native session ID, lens, and outcome so completed, carried-over, inline, malformed, failed, timed-out, and undispatched lenses are accounted for exactly once in Coverage where they limit review. Never infer completion from the launch response.
+
 
 ## Compound Pack constraints
 
-Before dispatch, resolve any Compound Packs declared in config by running this skill's resolver as one command:
+Before dispatch, resolve any Compound Packs declared in config by running this skill's resolver from the absolute target workspace:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

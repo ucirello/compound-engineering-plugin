@@ -17,3 +17,5 @@ site/_site/
 site/.jekyll-cache/
 site/.jekyll-metadata
 site/vendor/
+
+/.tmp/

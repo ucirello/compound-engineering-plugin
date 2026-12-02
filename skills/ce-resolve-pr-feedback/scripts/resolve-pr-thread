@@ -9,6 +9,8 @@ if [ $# -eq 0 ]; then
 fi
 
 THREAD_ID=$1
+GIT_DIR=$(jj git root) || exit 1
+export GIT_DIR
 
 gh api graphql -f threadId="$THREAD_ID" -f query='
 mutation ResolveReviewThread($threadId: ID!) {

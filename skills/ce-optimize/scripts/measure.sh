@@ -39,6 +39,10 @@ for arg in "$@"; do
   fi
 done
 
+# Keep helper scratch under the caller's local workspace, even when measurement
+# runs in a nested working directory.
+SCRATCH_DIR="$(pwd -P)/.tmp/rocketclaw/ce-optimize"
+
 # Change to working directory
 cd "$WORKDIR" || {
   echo "Error: cannot cd to $WORKDIR" >&2
@@ -117,7 +121,9 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  mkdir -p -- "$SCRATCH_DIR"
+  CENSOR_STATUS_FILE=$(mktemp "$SCRATCH_DIR/censor-XXXXXX")
+  trap 'rm -f -- "$CENSOR_STATUS_FILE"' EXIT
 fi
 
 # Run the measurement command with timeout

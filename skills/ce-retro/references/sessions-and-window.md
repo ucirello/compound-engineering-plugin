@@ -4,7 +4,7 @@
 
 ## Repo, ledger, and earlier runs
 
-Run the bundled state helper for the repo's directories, the ledger location, and earlier decisions. It is the only writer of the ledger, so never edit ledger files by hand.
+Run the bundled state helper from the absolute target JJ workspace root to find the repo's directories, the ledger location, and earlier decisions. It is the only writer of the ledger, so never edit ledger files by hand.
 
 Run each command in this skill as its own tool call. Some hosts refuse a command they cannot check, such as one that changes directory, loops, or pipes a script in through a heredoc. When a step needs several commands, make several calls. When a bundled subcommand does the job, use it instead of a loop or script of your own. The interpreter lookup that opens each block below only finds a working Python. Once a call has found one, later calls can name it directly, and when a host refuses a block, run its pieces as separate calls.
 
@@ -16,21 +16,18 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 Run `store` and `read` the same way, each in its own call. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
 
-- `roots` names the git common directory, the main checkout, and every worktree. "This repo" means all of them, not only the directory you were started in. Outside a git repository, say so and stop: the ledger and the current-tree check both need git.
-- `store` resolves the ledger directory, shared by every worktree. When it reports `.context/compound-engineering/` is not gitignored at the main checkout, offer to add that line to the main checkout's `.gitignore` before any write. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current worktree, finish as the no-user branch does and tell the user to rerun from the main checkout or with write access to it.
+- `roots` names the shared JJ repository directory, the owning checkout when registered, and the workspace roots. "This repo" includes all those workspace roots. If JJ cannot resolve the repository, report the diagnostic and stop.
+- `store` resolves the ledger shared by the workspaces beneath the shared JJ metadata directory. When it cannot be written, as in a sandbox limited to the current workspace, finish as the no-user branch does and give the required path and access.
 - `read` returns the latest decision per item and the per-harness cutoff from earlier runs.
 
-Create this run's scratch directory for extraction output. Never write transcript extracts into the repo. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
+An earlier installation's ledger uses the same file formats. To reuse it, with the user's authorization and while neither installation is writing, transfer its `decisions.jsonl`, `runs.jsonl`, and `backups/` into an empty new store, preserving owner-only permissions. If both stores have records, stop and report both paths rather than replacing either history.
+
+Create this run's scratch directory for extraction output under a user-owned, ignored workspace-local `.tmp/`. If the workspace has no suitable ignored `.tmp/`, use a user-owned local `.tmp/` outside the repository. Never add transcript extracts to the tracked tree. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-retro") || exit 1;
-RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/ce-retro/$(date +%Y%m%d)-XXXXXX")" || exit 1;
+LOCAL_TMP="<absolute approved local .tmp directory>";
+if [ -L "$LOCAL_TMP" ] || [ ! -d "$LOCAL_TMP" ] || [ ! -O "$LOCAL_TMP" ]; then echo "unsafe local .tmp directory: $LOCAL_TMP" >&2; exit 1; fi;
+RUN_DIR="$(umask 077; mktemp -d "$LOCAL_TMP/ce-retro-$(date +%Y%m%d)-XXXXXX")" || exit 1;
 echo "$RUN_DIR";
 ```
 
@@ -48,7 +45,7 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 ## Find sessions
 
-A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo:
+A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from registered JJ workspaces in the supported file-based harnesses, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. If the user confirms an old checkout belongs to this repo but it has no registered JJ workspace, use the existing discovery and metadata helpers with that absolute path and report its coverage separately.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -57,6 +54,8 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 ```
 
 For the last session, search about 30 days back and take the newest finished one. For a time span the user named, pass that span as the days.
+
+For OpenCode, use `opencode session list --format json` from the target workspace root and, when workspace projects differ, the other registered roots in scope. Raise `--max-count` if the default cap truncates the requested window. Deduplicate by session ID and check the recorded workspace and timestamps against the scope. For an in-scope session outside your context, export with `opencode session export --sanitize <session-id>` to the run's scratch directory and extract only the relevant evidence. Include child sessions only when their IDs and relationship are verified; disclose any child sessions or projects you could not read in coverage. OpenCode exports are JSON and are not inputs to the JSONL helpers below.
 
 This search opens the first lines of recent session files from every project on the machine to read where each one ran, then keeps only this repo's. Say so in the notice whenever the run searches. It reads conversation text only from the sessions in scope.
 
@@ -75,7 +74,7 @@ When the user asked for a span of time or many sessions:
 - Take new candidates only from sessions after each harness's cutoff in the ledger, unless the user named the span. A harness with no cutoff has none.
 - Prefer evidence that describes the repo as it is now. Older friction may point at code that has since moved, so the current-tree check in the next step matters more the further back you read.
 - Grading earlier accepted changes may read further back than the scope.
-- Extract skeletons and errors only for the sessions that rank highest by size, branch match, and signs of friction, at most about 20, into the run's scratch directory, together with each chosen session's subagent transcripts, since that is often where the commands ran. Name every session left out in coverage.
+- Extract skeletons and errors only for the sessions that rank highest by size, match to task history, and signs of friction, at most about 20, into the run's scratch directory, together with each chosen session's subagent transcripts, since that is often where the commands ran. Name every session left out in coverage.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

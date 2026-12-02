@@ -4,7 +4,7 @@ This reference owns evidence collection after the app launches.
 
 ## Exercise the requested surfaces
 
-Derive the key screens and flows from the user's request and the changed iOS surface. For each one:
+Use the run's local evidence directory from `setup-and-build.md` for screenshots, saved logs, and failure evidence. Derive the key screens and flows from the user's request and the changed iOS surface. For each one:
 
 - Navigate through the running app and record what was exercised.
 - Capture a descriptively named screenshot of the resulting state.

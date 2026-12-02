@@ -10,6 +10,8 @@ Per run, in whatever form the harness stores it (JSONL transcript, structured lo
 
 Find the archive by asking the harness where it writes run output, or by locating the directory it appends to after a run. Do not assume a schema. Read one run end to end and derive the field paths before writing any extractor.
 
+For OpenCode archives, use the saved native run JSON and session exports, joining parent and child traces on their recorded session IDs. Keep extractors and interim outputs in the engagement's local `.tmp/` directory.
+
 ## Build the phase-marker map first
 
 `phase_trace`, `process_followed`, and the terminal-phase cross-tab are all functions of one artifact that does not exist yet: a table mapping each phase of the corpus's own workflow to the observable side effect that proves it ran. Derive it before writing the extractor, by reading the corpus's spine. Do not infer phases from the logs; that is circular.

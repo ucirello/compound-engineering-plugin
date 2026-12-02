@@ -2,6 +2,8 @@
 
 This reference covers how residual actionable findings are filed in the project's tracker. Loaded by caller workflows (for example `ce-work` Residual Work Gate, or `lfg` residual handling), not by `ce-code-review`, which stops after the report.
 
+Run repository-scoped `gh` commands below from the absolute target JJ workspace root. In each shell call, first require `GIT_DIR=$(jj git root) && export GIT_DIR` to succeed before invoking `gh`. If the lookup fails, the GitHub repository probe or filing path is unavailable; do not guess the checkout.
+
 ---
 
 ## Execution Modes

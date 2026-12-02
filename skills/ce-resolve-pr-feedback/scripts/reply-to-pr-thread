@@ -9,9 +9,12 @@ set -e
 
 if [ $# -lt 2 ]; then
     echo "Usage: reply-to-pr-thread PR_NUMBER ROOT_COMMENT_ID [OWNER/REPO] < reply-body.md"
-    echo "Example: reply-to-pr-thread 123 456789 EveryInc/cora < reply-body.md"
+    echo "Example: reply-to-pr-thread 123 456789 example/project < .tmp/reply-body.md"
     exit 1
 fi
+
+GIT_DIR=$(jj git root) || exit 1
+export GIT_DIR
 
 PR_NUMBER=$1
 ROOT_COMMENT_ID=$2

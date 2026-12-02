@@ -39,7 +39,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use an OpenCode-native long-lived session when the host exposes one and permits starting it. A turn-scoped subagent can build a group but cannot own its later CI, review or merge watch. Follow `ce-worktree` for isolation: reuse verified existing isolation, or if authorized choose one collision-checked `YYYYMMDD-<plan-group-slug>` identity, preserving the local creation date and name on retry. Use `jj workspace add --colocate --name <name> --revision <verified-group-base> <absolute-destination>` from the source root, then verify `jj git colocation status` from the created absolute root and adopt it through the host-supported session mechanism. Preserve existing group/source bookmarks. Use `ce-worktree`'s authorized `jj workspace remove` lifecycle for retirement; a long-lived session or PR still relying on the workspace precludes removal.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 

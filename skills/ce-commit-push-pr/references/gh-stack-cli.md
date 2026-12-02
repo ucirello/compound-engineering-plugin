@@ -7,6 +7,8 @@ does not work; it prints top-level help.)
 Only the behavior that changes a decision in stack mode is listed. This file is self-contained on
 purpose: do not depend on the user having a separate `gh-stack` skill installed.
 
+Use the verified absolute colocated JJ workspace and scoped `GIT_DIR` from Context. Commands that move `HEAD` or update branches require the isolation and JJ reconciliation in `references/stack-submit.md`.
+
 ## Classifying a parent
 
 ```bash
@@ -42,8 +44,7 @@ the stack and no documented branch ordering, so do not derive position from this
 
 `gh pr view "<n>" --json headRefName,headRefOid,author` identifies the head; `headRefName` alone
 does not, because a same-repo name can be absent or stale locally and can collide with an unrelated
-branch. Create a local branch at `headRefOid`, fetching `refs/pull/<n>/head` when that commit is not
-reachable — reachability leaves the commit with no branch to name.
+bookmark. Fetch the head bookmark from its verified remote with `jj git fetch --remote <head-remote> --branch <headRefName>` and require the exact `headRefOid`. If already available by exact OID, no fetch is required to create the verified bookmark. When the commit is not locally reachable and its verified remote cannot supply it, report a blocker rather than guessing.
 
 ## Building
 

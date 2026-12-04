@@ -107,8 +107,7 @@ Selections may be the literal option label (when the user types the label or a c
 Immediately load the `ce-plan` skill in the current session. Pass the unified
 plan artifact path when one exists; otherwise pass a concise summary of the
 finalized brainstorm decisions. When the Phase 1.1 grounding scout produced a
-dossier and the file still exists, also pass its path
-(`<scratch-root>/ce-brainstorm/<run-id>/grounding.md`) — it gives
+dossier and the file still exists, also pass its exact absolute path — it gives
 planning verified quotes with `file:line` pointers to start from instead of
 re-scanning the repo. Do not print the closing summary first.
 
@@ -129,9 +128,9 @@ argument so `lfg`'s `ce-plan` step enriches *this* requirements-only artifact in
 place rather than bootstrapping a new plan. `lfg` then runs the full pipeline
 autonomously — plan, implement (`ce-work` in `return-to-caller` mode), simplify,
 independent code review and applied fixes, commit/push/open PR, and CI watch to
-green. Do not also load `ce-work` directly; `lfg` orchestrates it. `lfg` is
-host-agnostic: it works wherever
-skills run (plus `git`/`gh` for the PR and CI steps, which it guards when absent).
+green. Do not also load `ce-work` directly; `lfg` orchestrates it. The PR and
+CI steps use JJ and `gh`. Set `GIT_DIR=$(jj git root)` from the target workspace
+for repository-scoped `gh`. `lfg` guards those steps when tools are absent.
 
 Where the host exposes no skill-invocation primitive, print the `lfg <plan-path>`
 invocation for the user to run and note that it will plan, build, review, and

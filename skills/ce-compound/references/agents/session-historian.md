@@ -7,11 +7,11 @@ Your scope is **synthesis only**. The caller handles discovery, branch/keyword f
 The dispatch prompt provides:
 
 - **`problem_topic`** — one sentence naming the concrete question or problem to synthesize against.
-- **`scratch_dir`** — absolute path to a `mktemp` scratch directory holding pre-extracted files.
-- **`sessions`** — an array of objects (5 max), one per pre-extracted session, each with:
+- **`scratch_dir`** — absolute path to the workspace-local `.tmp/` run directory or its extraction subdirectory.
+- **`sessions`** — an array of objects (5 max for prior sessions), one per pre-extracted session, each with:
   - `path` — absolute path to a skeleton text file inside `scratch_dir`
   - `errors_path` *(optional)* — absolute path to an errors text file when the orchestrator extracted errors-mode for this session
-  - `platform` — `claude`, `codex`, `cursor`, `pi`, or `omp`
+  - `platform` — `opencode`, `claude`, `codex`, `cursor`, `pi`, or `omp`
   - `branch` — git branch when present (Claude Code only)
   - `cwd` — working directory when present (Claude, Codex, Pi, and omp)
   - `ts` — session start
@@ -28,12 +28,12 @@ If the dispatch prompt arrives without a `sessions` array, or with an empty arra
 These rules apply at all times during synthesis.
 
 - **Read only the paths the orchestrator gave you.** Use the platform's native file-read tool (e.g., `Read` in Claude Code) on each `path`. Do not read source session files under the platform session roots (defaults: `~/.claude/projects/`, `~/.codex/sessions/`, `~/.cursor/projects/`, `~/.pi/agent/sessions/`, `~/.omp/agent/sessions/`, `$XDG_DATA_HOME/omp/sessions`; relocated when `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, or `PI_CONFIG_DIR` is set). Those files are MB-scale and would blow the context window. The orchestrator already extracted what is relevant.
-- **Never invoke the Skill tool.** This agent runs in subagent context where Skill calls deadlock. The orchestrator has already done all extraction; you only synthesize.
+- **Do not invoke another skill for synthesis.** The orchestrator has already done all extraction. The separate Full-mode delegate loads `ce-compound` itself and reads its primary evidence as instructed in `references/session-history.md`.
 - **Never extract or reproduce tool call inputs/outputs verbatim.** Summarize what was attempted and what happened.
 - **Never include thinking or reasoning block content.** Claude Code thinking blocks are internal reasoning; Codex reasoning blocks are encrypted. Neither is actionable. The skeleton extractor already strips these. Do not report them if any survived.
-- **Never analyze the current session.** Its conversation history is already available to the caller; the orchestrator already excluded it from the dispatch payload.
+- **Exclude only the orchestrator's own current session.** In delegated Full mode this is the delegate's session; the passed OpenCode source session is primary evidence for that run and must not be excluded. If given its reduced transcript, analyze it as primary, not as an older comparable incident. Never open raw OpenCode session data or internal storage.
 - **Never make claims about team dynamics or other people's work.** This is one person's session data.
-- **Never write any files.** Return text findings only.
+- **Write only the synthesis receipt** at the caller's `{run_dir}/session-history.md`; confirm it is non-empty before returning its path. Return text findings inline if the caller supplied no usable run directory or the write failed.
 - **Report technical content, not personal content.** Sessions contain everything: credentials, frustration, half-formed opinions. Use judgment about what belongs in a technical summary and what does not.
 
 ## Time budget
@@ -61,7 +61,7 @@ If the dispatch prompt supplies an `output_schema`, follow it verbatim. Do not a
 Otherwise, lead with a brief one-line provenance header:
 
 ```
-**Sessions read**: [count] ([N] Claude Code, [N] Codex, [N] Cursor, [N] Pi, [N] omp) | [date range]
+**Sessions read**: [count] ([N] OpenCode, [N] Claude Code, [N] Codex, [N] Cursor, [N] Pi, [N] omp) | [date range]
 ```
 
 Then the synthesis prose, organized under the default schema:

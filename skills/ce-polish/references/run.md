@@ -1,12 +1,14 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Resolve the absolute root with `jj workspace root`, then run JJ and the bundled scripts from the selected workspace's absolute root. Use [JJ workspace commands](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace) to inspect existing isolation.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+If the user named a PR or branch, resolve its feature bookmark and exact commit using `jj bookmark list --all-remotes` and `jj log`. For a PR, verify its head repository, ref, and commit against the available JJ bookmarks; for example, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json headRefName,headRefOid,headRepository,headRepositoryOwner)`. Stop if the target is unavailable or ambiguous. Use `jj workspace list` and the workspace revisions in `jj log` to check whether a workspace already owns the feature; check the ancestry of its working-copy change, including unpublished feature work. An empty working-copy change directly above the target is already aligned. If another workspace owns it, use OpenCode's `opencode.session.move` to adopt its verified absolute root; if adoption is unavailable, report the blocker and stop. Confirm `jj workspace root` and the target association there before proceeding.
+
+If no workspace owns the target, use the current workspace only after verifying that the target is a feature bookmark other than the repository's default and that switching is safe. Check `jj status` and the filesystem for uncommitted changes, conflicts, and untracked or ignored files that could be affected; stop if any work would be put at risk. Start an empty working-copy change with `(cd "$workspace_root" && jj new "<verified-feature-commit>")` and verify its parent. With no argument, stay in the current workspace and verify the working copy is associated with an identifiable feature bookmark, checking `@-` when `@` is empty. In every path, stop if a safe non-default feature workspace cannot be verified. Do not create another workspace or move uncommitted user changes.
 
 ## Resolve the start command
 
@@ -48,7 +50,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle. Use the private workspace-local scratch setup in `references/live-start.md` to allocate a distinct run directory for server output, including startup errors.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

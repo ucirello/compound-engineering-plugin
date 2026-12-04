@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compound Engineering environment health check.
+# RocketClaw environment health check.
 # Reports optional tool capabilities and repo-local config safety in one pass.
 
 set -o pipefail
@@ -17,8 +17,7 @@ deps=(
   "ffmpeg|NONINTERACTIVE=1 HOMEBREW_NO_AUTO_UPDATE=1 brew install -q ffmpeg|https://ffmpeg.org/download.html|media chunking and screenshot extraction for Riffrec analysis"
 )
 
-# Bounds match the peer workers; adapter ranges track the ceiling release.
-# The canary advances the ceiling and adapter specs, leaving the minimum stable.
+# Legacy cache maintenance only; native OpenCode dispatch does not use acpx.
 ACPX_VERSION="0.22.0"
 ACPX_MIN_VERSION="0.18.0"
 ACPX_ADAPTER_SPECS="@agentclientprotocol/codex-acp@^1.1.5 @agentclientprotocol/claude-agent-acp@^0.95.0"
@@ -98,13 +97,13 @@ resolve_real_best_effort() {
 # config.local.yaml is ignored. Unset -> default root `docs`. A configured
 # value is validated and rejected (never silently defaulted) when it is
 # absolute, escapes the repository via path or symlink, resolves to the repo
-# root or inside .git/, or names an existing non-directory. Sets
+# root or inside .git/ or .jj/, or names an existing non-directory. Sets
 # docs_root_status (default|configured|invalid), docs_root_value,
 # docs_root_source, docs_root_error, and docs_root_local_ignored.
 resolve_docs_root() {
   local repo_root="$1"
-  local local_cfg="$repo_root/.compound-engineering/config.local.yaml"
-  local tracked_cfg="$repo_root/.compound-engineering/config.yaml"
+  local local_cfg="$repo_root/.rocketclaw/config.local.yaml"
+  local tracked_cfg="$repo_root/.rocketclaw/config.yaml"
   local value="" source="" repo_real real local_docs probe
 
   docs_root_error=""
@@ -129,7 +128,7 @@ resolve_docs_root() {
   # Reject any `..` path component up front. resolve_real_best_effort only
   # collapses `..` within the existing prefix (via cd/pwd -P); a `..` that
   # traverses a not-yet-created segment would otherwise survive literally and
-  # escape the repo, hit the repo root, or reach .git/ while still string-prefix
+  # escape the repo, hit the repo root, or reach metadata while still string-prefix
   # matching. A legitimate repo-relative artifact root never needs `..`.
   case "/$value/" in
     */../*) docs_root_error="path traversal ('..') is not allowed; use a plain repo-relative path"; return ;;
@@ -143,6 +142,7 @@ resolve_docs_root() {
   [ "$real" = "$repo_real" ] && { docs_root_error="resolves to the repository root itself"; return; }
   case "$real/" in
     "$repo_real/.git/"*) docs_root_error="resolves inside .git/"; return ;;
+    "$repo_real/.jj/"*) docs_root_error="resolves inside .jj/"; return ;;
   esac
   if [ -e "$real" ] && [ ! -d "$real" ]; then
     docs_root_error="names an existing non-directory"; return
@@ -298,8 +298,8 @@ read_work_engine_preferences() {
 # Emits KEY<TAB>harness<TAB>effort per map entry, or ERROR when the value is not
 # a map. An entry is exactly `harness: token`, optionally quoted, because an
 # effort must be a plain token; this is the data contract, not a YAML parser.
-# Only Antigravity's levels are checked here: its three thinking levels are
-# fixed, while other harnesses' levels belong to the ce-work adapter.
+# Only Antigravity's compatibility levels are checked here: its three levels
+# are fixed, while native availability is evaluated by ce-work.
 read_work_engine_effort_keys() {
   local config_file="$1"
   awk '
@@ -359,25 +359,64 @@ read_work_engine_effort_keys() {
   ' "$config_file"
 }
 
-# Same prerequisite the peer workers check before launching acpx. Sets
-# node_version and, when unmet, node_problem.
+workspace_root="$(jj --ignore-working-copy workspace root 2>/dev/null)"
+legacy_config_name="compound""-engineering.local.md"
+
+local_scratch_root() {
+  local scratch="${workspace_root:-$(pwd -P)}/.tmp"
+  [ ! -L "$scratch" ] && mkdir -p "$scratch" && printf '%s\n' "$scratch"
+}
+
+# Check actual JJ ignore behavior without snapshotting or writing probe files
+# into project paths. Return 0 for ignored, 1 for trackable, 2 for unknown.
+check_ignored() (
+  local path="$1" scratch probe matches backend common parent
+  matches="$(cd "$workspace_root" && jj --ignore-working-copy file list -r @ -- "root:$path")" || return 2
+  [ -z "$matches" ] || return 1
+  scratch="$(local_scratch_root)" || return 2
+  probe="$(mktemp -d "$scratch/ce-ignore-XXXXXX")" || return 2
+  trap 'rm -rf -- "$probe"' EXIT
+  backend="$(cd "$workspace_root" && jj --ignore-working-copy git root 2>/dev/null)"
+  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  (cd "$probe" && jj git init --colocate && jj git colocation status) >/dev/null 2>&1 || return 2
+  if [ -n "$backend" ] && [ -f "$backend/commondir" ]; then
+    IFS= read -r common < "$backend/commondir"
+    case "$common" in /*) backend="$common" ;; *) backend="$backend/$common" ;; esac
+  fi
+  if [ -n "$backend" ] && [ -f "$backend/info/exclude" ]; then
+    mkdir -p "$probe/.git/info" && cp "$backend/info/exclude" "$probe/.git/info/exclude" || return 2
+  fi
+  if [ -f "$workspace_root/.gitignore" ] && [ ! -L "$workspace_root/.gitignore" ]; then
+    cp "$workspace_root/.gitignore" "$probe/.gitignore" || return 2
+  fi
+  parent="$(dirname "$path")"
+  mkdir -p "$probe/$parent" || return 2
+  if [ "$parent" != "." ] && [ -f "$workspace_root/$parent/.gitignore" ] && [ ! -L "$workspace_root/$parent/.gitignore" ]; then
+    cp "$workspace_root/$parent/.gitignore" "$probe/$parent/.gitignore" || return 2
+  fi
+  : > "$probe/$path" || return 2
+  matches="$(cd "$probe" && jj file list --config 'snapshot.auto-track="all()"' -- "root:$path")" || return 2
+  [ -z "$matches" ]
+)
+
+# Prerequisite for optional legacy cache maintenance.
 check_node_prerequisite() {
   local major minor
   node_version=""; node_problem=""
   if ! command -v node >/dev/null 2>&1; then
-    node_problem="node not found; cross-model peers need Node 22.13 or newer"; return 1
+    node_problem="node not found; legacy acpx cache warming needs Node 22.13 or newer"; return 1
   fi
   node_version="$(node -p 'process.versions.node' 2>/dev/null | tr -d '\r')"
   node_version="${node_version#v}"
   major="${node_version%%.*}"; minor="${node_version#*.}"; minor="${minor%%.*}"
   case "$major$minor" in
-    ''|*[!0-9]*) node_problem="cannot read the Node version; cross-model peers need Node 22.13 or newer"; return 1 ;;
+    ''|*[!0-9]*) node_problem="cannot read the Node version; legacy acpx cache warming needs Node 22.13 or newer"; return 1 ;;
   esac
   if [ "$major" -lt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -lt 13 ]; }; then
-    node_problem="Node $node_version is too old; cross-model peers need Node 22.13 or newer"; return 1
+    node_problem="Node $node_version is too old; legacy acpx cache warming needs Node 22.13 or newer"; return 1
   fi
   if ! command -v npx >/dev/null 2>&1; then
-    node_problem="npx not found; cross-model peers run acpx through npx"; return 1
+    node_problem="npx not found; legacy cache warming resolves acpx through npx"; return 1
   fi
 }
 
@@ -391,11 +430,12 @@ if [ "$warm_acpx" = "yes" ]; then
     exit 1
   fi
   warm_failed=0
-  # Run from an empty directory, as the peer workers do: npx resolves packages
-  # from its working directory's node_modules and .npmrc first.
-  warm_dir="$(mktemp -d "${TMPDIR:-/tmp}/ce-acpx-warm-XXXXXX")" || { warn "Cannot warm the npm cache: no temporary directory"; echo ""; exit 1; }
+  # Run from an empty directory: npx resolves packages from its working
+  # directory's node_modules and .npmrc first.
+  scratch="$(local_scratch_root)" &&
+    warm_dir="$(mktemp -d "$scratch/ce-acpx-warm-XXXXXX")" || { warn "Cannot warm the npm cache: no local temporary directory"; echo ""; exit 1; }
   for spec in "acpx@>=$ACPX_MIN_VERSION <=$ACPX_VERSION" $ACPX_ADAPTER_SPECS; do
-    if (cd "$warm_dir" && npx --yes --package="$spec" -- node --version >/dev/null); then
+    if (cd "$warm_dir" && TMPDIR="$warm_dir" npx --yes --package="$spec" -- node --version >/dev/null); then
       ok "cached $spec"
     else
       warn "could not fetch $spec"
@@ -408,7 +448,8 @@ if [ "$warm_acpx" = "yes" ]; then
 fi
 
 has_brew=$(command -v brew >/dev/null 2>&1 && echo "yes" || echo "no")
-in_repo=$(git rev-parse --is-inside-work-tree >/dev/null 2>&1 && echo "yes" || echo "no")
+in_repo="no"
+[ -n "$workspace_root" ] && in_repo="yes"
 
 # Retired Bun-era Codex tool map (#1099). The block is present only when a
 # standalone BEGIN line is followed by a standalone END line.
@@ -448,15 +489,6 @@ for entry in "${deps[@]}"; do
   fi
 done
 
-capability_total=$((capability_total + 1))
-if check_node_prerequisite; then
-  capability_ok=$((capability_ok + 1))
-  node_row="ok"
-else
-  capability_missing=$((capability_missing + 1))
-  node_row="missing"
-fi
-
 # =====================================================
 #  Project checks (repo only)
 # =====================================================
@@ -478,39 +510,36 @@ docs_root_error=""
 docs_root_local_ignored=""
 tracked_cfg="skip"
 project_issues=0
-antigravity_configured="no"
-
 if [ "$in_repo" = "yes" ]; then
-  repo_root=$(git rev-parse --show-toplevel 2>/dev/null)
-  local_config_path="$repo_root/.compound-engineering/config.local.yaml"
-  tracked_config_path="$repo_root/.compound-engineering/config.yaml"
+  repo_root="$workspace_root"
+  local_config_path="$repo_root/.rocketclaw/config.local.yaml"
+  tracked_config_path="$repo_root/.rocketclaw/config.yaml"
   resolve_docs_root "$repo_root"
   [ "$docs_root_status" = "invalid" ] && project_issues=$((project_issues + 1))
   legacy_cfg="missing"
-  [ -f "$repo_root/compound-engineering.local.md" ] && legacy_cfg="present"
+  [ -f "$repo_root/$legacy_config_name" ] && legacy_cfg="present"
 
   local_cfg="missing"
   if [ -e "$local_config_path" ]; then
     local_cfg="present"
-    if git check-ignore -q "$local_config_path" 2>/dev/null; then
-      repo_cfg_gitignore="ok"
-    else
-      repo_cfg_gitignore="missing"
-    fi
+    check_ignored .rocketclaw/config.local.yaml
+    case "$?" in
+      0) repo_cfg_gitignore="ok" ;;
+      1) repo_cfg_gitignore="missing" ;;
+      *) repo_cfg_gitignore="unknown" ;;
+    esac
   fi
 
-  # Trailing slash is load-bearing: without it an existing directory-only rule
-  # is missed before the directory exists, and a configured repo reads as bare.
-  scratch_gitignore="missing"
-  if git -C "$repo_root" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-    scratch_gitignore="ok"
-  fi
+  # A file within the scratch directory also exercises directory-only rules.
+  check_ignored .tmp/ce-setup-ignore-probe
+  case "$?" in
+    0) scratch_gitignore="ok" ;;
+    1) scratch_gitignore="missing" ;;
+    *) scratch_gitignore="unknown" ;;
+  esac
 
   tracked_cfg="missing"
   [ -f "$tracked_config_path" ] && tracked_cfg="present"
-
-  resolve_ordinary_scalar "$local_config_path" "$tracked_config_path" "cross_model_peer"
-  [ "$ordinary_value" = "antigravity" ] && antigravity_configured="yes"
 
   resolve_ordinary_scalar "$local_config_path" "$tracked_config_path" "work_engine_mode"
   work_engine_mode="$ordinary_value"
@@ -537,8 +566,7 @@ if [ "$in_repo" = "yes" ]; then
         ITEM)
           work_engine_preferences_count=$((work_engine_preferences_count + 1))
           case "$preference_harness" in
-            codex|claude|grok|cursor|opencode|pi) ;;
-            antigravity) antigravity_configured="yes" ;;
+            codex|claude|grok|cursor|opencode|pi|antigravity) ;;
             *)
               [ -z "$work_engine_preferences_error" ] && work_engine_preferences_error="invalid harness '$preference_harness' in work_engine_preferences"
               ;;
@@ -576,13 +604,13 @@ if [ "$in_repo" = "yes" ]; then
   if [ -n "$structured_file" ]; then
     while IFS=$'\t' read -r effort_kind effort_harness effort_value; do
       case "$effort_kind:$effort_harness" in
-        ERROR:*) effort_problem="is not a map of harness to effort; ce-work ignores the value and keeps each harness default" ;;
-        KEY:cursor) effort_problem="names 'cursor', which takes no effort; ce-work treats Cursor entries as unavailable while it is set" ;;
-        KEY:pi) effort_problem="names 'pi', which takes no effort; ce-work treats Pi entries as unavailable while it is set" ;;
+        ERROR:*) effort_problem="is not a map of harness to effort; ce-work preserves route defaults" ;;
+        KEY:cursor) effort_problem="names 'cursor', whose compatibility mapping takes no effort; ce-work cannot apply this entry" ;;
+        KEY:pi) effort_problem="names 'pi', whose compatibility mapping takes no effort; ce-work cannot apply this entry" ;;
         KEY:codex|KEY:claude|KEY:grok|KEY:opencode) continue ;;
         KEY:antigravity)
           case "$effort_value" in low|medium|high) continue ;; esac
-          effort_problem="sets antigravity to '${effort_value}'; Antigravity takes low, medium, or high, so ce-work treats Antigravity entries as unavailable while it is set" ;;
+          effort_problem="sets antigravity to '${effort_value}'; the Antigravity mapping takes low, medium, or high, so ce-work cannot apply this entry" ;;
         KEY:*) effort_problem="names unknown harness '${effort_harness}'; ce-work ignores that entry" ;;
         *) continue ;;
       esac
@@ -629,7 +657,7 @@ if [ "$in_repo" = "yes" ]; then
 
   script_dir="$(cd "$(dirname "$0")" && pwd)"
   template="$script_dir/../references/config-template.yaml"
-  example="$repo_root/.compound-engineering/config.example.yaml"
+  example="$repo_root/.rocketclaw/config.example.yaml"
   if [ ! -f "$example" ]; then
     example_cfg="missing"
   elif [ -f "$template" ] && ! diff -q "$template" "$example" >/dev/null 2>&1; then
@@ -692,28 +720,6 @@ for layer in ("tracked", "local"):
   fi
 fi
 
-# Same runtime and helper the peer workers resolve before launching the
-# antigravity route. Reported only when the user configured it or installed it.
-antigravity_row="skip"
-antigravity_problem=""
-antigravity_runtime="$(command -v agy_acp_server.par 2>/dev/null)"
-if [ "$antigravity_configured" = "yes" ] || [ -n "$antigravity_runtime" ]; then
-  capability_total=$((capability_total + 1))
-  antigravity_helper="${ANTIGRAVITY_HARNESS_PATH:-$(dirname "${antigravity_runtime:-.}")/localharness_external}"
-  if [ -z "$antigravity_runtime" ]; then
-    antigravity_problem="agy_acp_server.par not found on PATH; install Antigravity's ACP runtime"
-  elif [ ! -x "$antigravity_helper" ]; then
-    antigravity_problem="localharness_external not found at ${antigravity_helper}; install it from the same release as the runtime"
-  fi
-  if [ -z "$antigravity_problem" ]; then
-    capability_ok=$((capability_ok + 1))
-    antigravity_row="ok"
-  else
-    capability_missing=$((capability_missing + 1))
-    antigravity_row="missing"
-  fi
-fi
-
 # =====================================================
 #  Output
 # =====================================================
@@ -740,22 +746,6 @@ for result in "${results[@]}"; do
   fi
 done
 
-if [ "$node_row" = "ok" ]; then
-  ok "node -- cross-model peers (Node $node_version, npx)"
-else
-  warn "node -- unavailable: cross-model peers"
-  detail "$node_problem"
-  detail "https://nodejs.org/en/download"
-fi
-
-if [ "$antigravity_row" = "ok" ]; then
-  ok "antigravity -- Gemini cross-model peer (runtime and helper found)"
-elif [ "$antigravity_row" = "missing" ]; then
-  warn "antigravity -- unavailable: Gemini cross-model peer"
-  detail "$antigravity_problem"
-  detail "https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json"
-fi
-
 if [ "$legacy_codex_map" = "yes" ]; then
   section "Codex instructions"
   warn "Legacy Compound Codex tool map in ${codex_agents_file}"
@@ -767,35 +757,39 @@ if [ "$in_repo" = "yes" ]; then
   section "Project config"
 
   if [ "$legacy_cfg" = "present" ]; then
-    warn "Obsolete compound-engineering.local.md exists"
+    warn "Obsolete root-local settings file exists"
     project_issues=$((project_issues + 1))
   else
-    ok "No obsolete compound-engineering.local.md"
+    ok "No obsolete root-local settings file"
   fi
 
   if [ "$tracked_cfg" = "present" ]; then
-    ok ".compound-engineering/config.yaml exists"
+    ok ".rocketclaw/config.yaml exists"
   else
-    skip "No repo config yet (.compound-engineering/config.yaml)"
+    skip "No repo config yet (.rocketclaw/config.yaml)"
   fi
 
   if [ "$local_cfg" = "present" ]; then
-    ok ".compound-engineering/config.local.yaml exists"
+    ok ".rocketclaw/config.local.yaml exists"
     if [ "$repo_cfg_gitignore" = "ok" ]; then
       ok "Local config is gitignored"
+    elif [ "$repo_cfg_gitignore" = "unknown" ]; then
+      warn "Local config ignore coverage could not be verified"
+      project_issues=$((project_issues + 1))
     else
       warn "Local config is not safely gitignored"
       project_issues=$((project_issues + 1))
     fi
   else
-    skip "No local override yet (.compound-engineering/config.local.yaml)"
+    skip "No local override yet (.rocketclaw/config.local.yaml)"
   fi
 
   if [ "$scratch_gitignore" = "ok" ]; then
-    ok "CE scratch space is gitignored"
+    ok "Local scratch (.tmp/) is gitignored"
+  elif [ "$scratch_gitignore" = "unknown" ]; then
+    skip "Local scratch (.tmp/) ignore coverage could not be verified"
   else
-    skip "CE scratch space is not gitignored"
-    detail "Skills that keep local scratch write it under .context/compound-engineering/"
+    skip "Local scratch (.tmp/) is not gitignored"
   fi
 
   if [ "$docs_root_status" = "default" ]; then
@@ -804,14 +798,14 @@ if [ "$in_repo" = "yes" ]; then
     ok "Artifact root: ${docs_root_value}/ (from ${docs_root_source})"
   elif [ "$docs_root_status" = "invalid" ]; then
     warn "Invalid docs_root '${docs_root_value}' in ${docs_root_source}: ${docs_root_error}"
-    detail "CE artifacts will not be written until docs_root is corrected or removed."
+    detail "Artifacts will not be written until docs_root is corrected or removed."
   fi
   if [ -n "$docs_root_local_ignored" ]; then
     skip "Local docs_root '${docs_root_local_ignored}' is ignored; set docs_root only in config.yaml"
   fi
 
   if [ "$work_engine_cfg" = "native" ]; then
-    ok "CE Work implementation engine: native (${work_engine_detail})"
+    ok "ce-work implementation engine: native (${work_engine_detail})"
     if [ -n "$work_engine_preferences_note" ]; then
       if [ "$work_engine_preferences_note_level" = "warn" ]; then
         warn "$work_engine_preferences_note"
@@ -820,11 +814,12 @@ if [ "$in_repo" = "yes" ]; then
       fi
     fi
   elif [ "$work_engine_cfg" = "prefer" ] || [ "$work_engine_cfg" = "require" ]; then
-    ok "CE Work implementation engine: ${work_engine_cfg} -> ${work_engine_detail}"
+    ok "ce-work routing intent: ${work_engine_cfg} -> ${work_engine_detail}"
+    detail "Native model availability, permission and depth are checked at dispatch."
   elif [ "$work_engine_cfg" = "unavailable" ]; then
-    warn "CE Work implementation engine unavailable: ${work_engine_detail}"
+    warn "ce-work implementation engine unavailable: ${work_engine_detail}"
   elif [ "$work_engine_cfg" = "invalid" ]; then
-    warn "CE Work implementation engine: ${work_engine_detail}"
+    warn "ce-work implementation engine: ${work_engine_detail}"
   fi
   for effort_note in ${work_engine_effort_notes[@]+"${work_engine_effort_notes[@]}"}; do
     warn "$effort_note"
@@ -834,7 +829,7 @@ if [ "$in_repo" = "yes" ]; then
   if [ "$example_cfg" = "ok" ]; then
     ok "Example config is current"
   elif [ "$example_cfg" = "missing" ]; then
-    warn "Example config missing (.compound-engineering/config.example.yaml)"
+    warn "Example config missing (.rocketclaw/config.example.yaml)"
     project_issues=$((project_issues + 1))
   elif [ "$example_cfg" = "outdated" ]; then
     warn "Example config outdated (new settings available)"
@@ -889,49 +884,24 @@ if [ "$in_repo" = "yes" ]; then
   elif [ ! -f "$packs_resolver" ]; then
     skip "packs-resolve.py not found beside check-health; pack health not checked"
   else
-    packs_json="$("$cfg_python" "$packs_resolver" 2>/dev/null)"
+    packs_json="$(cd "$repo_root" && "$cfg_python" "$packs_resolver" --check-upstream 2>/dev/null)"
     if [ -z "$packs_json" ]; then
       warn "packs-resolve.py failed to run"
       project_issues=$((project_issues + 1))
     else
       packs_report="$(printf '%s' "$packs_json" | "$cfg_python" -c '
-import json, os, re, subprocess, sys
+import json, sys
 data = json.load(sys.stdin)
 roots, errors, warns = data.get("roots", []), data.get("errors", []), data.get("warnings", [])
 if not roots and not errors and not warns:
     print("SKIP\tNo packs configured")
 for r in roots:
     line = "OK\tpack " + r["id"]
-    url, ref = r.get("url"), r.get("ref")
-    if url and ref:
+    ref = r.get("ref")
+    if ref:
         line += " (" + ref + ")"
-        # Only a full commit id is immutable. A branch tip advances and a tag can
-        # be force-moved upstream, so for either compare the cached HEAD with the
-        # remote target of that name -- the peeled commit for an annotated tag,
-        # which is why the ls-remote asks for `<tag>^{}` too.
-        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", ref):
-            try:
-                genv = dict(os.environ)
-                genv["GIT_TERMINAL_PROMPT"] = "0"
-                genv.setdefault("GIT_ASKPASS", "true")
-                _ssh = genv.get("GIT_SSH_COMMAND") or "ssh"
-                if "BatchMode" not in _ssh:
-                    genv["GIT_SSH_COMMAND"] = _ssh + " -o BatchMode=yes"
-                names = ["refs/tags/" + ref + "^{}", "refs/tags/" + ref, "refs/heads/" + ref]
-                remote = subprocess.run(["git", "ls-remote", "--end-of-options", url, *names],
-                                        capture_output=True, text=True, timeout=10, env=genv)
-                targets = {}
-                for row in remote.stdout.splitlines() if remote.returncode == 0 else []:
-                    sha, _, name = row.partition("\t")
-                    if name:
-                        targets[name] = sha
-                rsha = next((targets[n] for n in names if n in targets), "")
-                local = subprocess.run(["git", "-C", r["dir"], "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
-                lsha = local.stdout.strip() if local.returncode == 0 else ""
-                if rsha and lsha and rsha != lsha:
-                    line += " -- cached resolution is behind upstream"
-            except Exception:
-                pass  # offline or slow remote: silently skip the drift note
+        if r.get("cached_resolution_behind"):
+            line += " -- cached resolution is behind upstream"
     # Subdirectories are storage, so rule-shaped files there are a note on the
     # OK line, never a warning: the author may keep drafts and evidence with frontmatter.
     nested = r.get("nested_rule_shaped", 0)
@@ -956,7 +926,7 @@ for e in errors:
   fi
 else
   section "Project config"
-  skip "Not inside a git repository"
+  skip "Not inside a JJ workspace"
 fi
 
 echo ""

@@ -213,6 +213,22 @@ def github_json(host: str, endpoint: str) -> dict:
     return object_value(json.loads(result.stdout), "GitHub response")
 
 
+def default_handoff_path() -> Path:
+    cwd = Path.cwd()
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=cwd,
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+    except FileNotFoundError:
+        root = cwd
+    else:
+        root = Path(result.stdout.strip()) if result.returncode == 0 else cwd
+    scratch = root / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback-")) / "pending.json"
+
+
 def inspect_publication(record: dict) -> dict:
     proof = {"verified": False, "reason": "", "head_sha": None,
              "head_repo": None, "head_ref": None, "comparison_status": None}
@@ -257,7 +273,7 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        path = Path(args.path).absolute() if args.path else default_handoff_path()
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

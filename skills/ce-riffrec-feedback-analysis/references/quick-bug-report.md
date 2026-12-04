@@ -4,7 +4,15 @@ Use this path when the input is a short recording (under ~60 seconds), the user 
 
 ## Workflow
 
-1. Create `OUTPUT_DIR` with `mktemp -d "${TMPDIR:-/tmp}/riffrec-quick-XXXXXX"`, set `INPUT_PATH` to the supplied capture, and use the invocation in `references/analyzer.md`. Capture the analyzer's printed output directory; later steps read from it.
+1. From the target workspace's absolute root, create `OUTPUT_DIR` under the local `.tmp/` directory. Outside a JJ workspace, use the current project's local `.tmp/`.
+
+   ```bash
+   scratch_root="$(jj workspace root 2>/dev/null || pwd -P)/.tmp"
+   mkdir -p "$scratch_root" &&
+     OUTPUT_DIR="$(mktemp -d "$scratch_root/riffrec-quick-XXXXXX")"
+   ```
+
+   If creation fails, report the error and stop. Otherwise, set `INPUT_PATH` to the supplied capture and use the invocation in `references/analyzer.md`. Use the directory containing the path printed after `Analysis written to:` for the remaining steps.
 
 2. Read only `analysis.md` from the temp output. Skip `problem-analysis.md`, `review-prompt.md`, `requirements-kickoff.md`, and `source-materials.md` — they are designed for the extensive path.
 
@@ -30,7 +38,7 @@ If the workspace is the product source code AND the broken surface is named clea
 
 - No `problem-analysis.md`, no `requirements-kickoff.md`, no Visual / Functional / Requirement / UX category split.
 - No automatic handoff to `ce-brainstorm`. The quick path ends with the bug report.
-- No commit of `raw/` or `frames/` — they live only in the temp dir and are discarded by the OS.
+- No commit of `raw/` or `frames/` — they stay in the local `.tmp/` output directory. Preserve any frames the report still links to.
 - No source-mapping pass across the codebase.
 
 ## Escalation

@@ -15,12 +15,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 ## Phase 1 — Figure out what shipped
 
-A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
+A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source. For repository evidence, resolve `workspace_root` with `jj workspace root` and run commands from that absolute root:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+- **Merged/active PR** — use the verified PR number, URL, or head bookmark rather than relying on the checked-out branch: `(cd "$workspace_root" && GIT_DIR=$(jj git root) && GIT_DIR="$GIT_DIR" gh pr view "$pr" --json title,body,url)` (the title and body usually state the user-facing value)
+- **The diff** — verify the shipped head and its comparison base from the PR or release context. For a branch comparison, resolve the fork point of the verified target and head with `jj log -r 'fork_point(<target> | <head>)'`; use the comparison only when the base is unambiguous. Skim `(cd "$workspace_root" && jj diff --from "$base" --to "$head" --stat)` and the notable changes in that same range so the claim is grounded in what actually changed. Don't include an unshipped working-copy change.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `(cd "$workspace_root" && jj log --no-graph -r "::($head)" -n 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')` for the arc of the change, anchored at the verified shipped head. If the revisions can't be established, use the other evidence rather than guessing a range.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

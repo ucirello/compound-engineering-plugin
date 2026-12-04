@@ -46,16 +46,16 @@ A case a stated condition already covers is not a finding; answer it with the co
 ## Git and targets
 
 - A step that commits, stashes, switches branches, or pushes keeps pre-existing user changes, including staged and untracked files, out of its result, and restores exactly what it saved.
-- The target (host, owner, repo, PR, ref) is resolved once and passed to every read and mutation. A bare `gh` or `git` call falls back to the checkout, which is the wrong repo for forks and Enterprise hosts.
+- The target (host, owner, repo, PR, ref) is resolved once and passed to every read and mutation. Run JJ from the target workspace's absolute root. For repository-scoped `gh`, obtain `GIT_DIR=$(jj git root)` in that workspace and pass it to `gh` along with the verified target; implicit repository selection can be wrong for forks and Enterprise hosts.
 - The default branch and remote are stated as conditions ("the default branch on its tracking remote; unknown means create a branch"), never as literal `main`, `master`, or `origin` and never as an enumerated list of fallback commands.
-- In a runnable template, a placeholder filled from branch, PR, or remote metadata is double-quoted, and positional git refs follow `--`.
+- In a runnable template, double-quote placeholders filled from bookmark, PR, or remote metadata, and pass revisions through the JJ command's explicit revision option when available.
 
 ## Temp directories
 
 The authoring statement is "Temp directories" in `docs/solutions/skill-design/portable-agent-skill-authoring.md`; review checks:
 
 - A directory that something must rediscover without being handed its path (a later invocation that resumes state, attaches to a live session, or polls a job it did not start) is created under the scratch-root preamble copied from a shipped skill. Only a known root makes it findable.
-- A directory whose absolute path is passed to everything that uses it, including a worker the run starts and later polls, may be a unique `mktemp -d "${TMPDIR:-/tmp}/<name>-XXXXXX"`. It is created private (0700) and atomically, so moving it under the scratch root adds no privacy. Asking for that move is not a finding.
+- Create a private, unique directory atomically with `mktemp -d "$scratch_root/<name>-XXXXXX"` and pass its absolute path to everything that uses it, including workers. Set `scratch_root` under the target JJ workspace root's ignored `.tmp/`, or under local `.tmp/` outside a JJ repository.
 - No skill creates a temp directory with a fixed name or a name from an optional tool such as `openssl`. Two runs then share a path, or a missing tool collapses every run onto one.
 
 ## Edits that move or shrink text

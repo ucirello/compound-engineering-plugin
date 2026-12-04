@@ -148,6 +148,8 @@ discover_pi() {
 # automatic migration), so buckets in the wild use both shapes. Canonicalize
 # with physical paths so symlinked cwds resolve to the same bucket, mirroring
 # omp's resolveEquivalentPath. Prints nothing when the cwd cannot be resolved.
+# The OS temporary path below only decodes existing external omp bucket names;
+# discovery does not create or write temporary files there.
 encode_omp_raw_cwd() {
     local cwd canon_home canon_tmp rel
     cwd="$(cd "$1" 2>/dev/null && pwd -P)" || return 0

@@ -106,7 +106,7 @@ Rules:
 
 ## Notes
 
-- Written for the `cheap` judge tier by default (`metric.judge.model`) -- prompts are concise and well-structured for smaller models; the harness resolves the tier to a concrete model
+- Written for the `cheap` judge tier by default (`metric.judge.model`). Use `opencode.models` to resolve the configured tier when OpenCode permits choosing a model. Where selection is restricted, omit the override and use an inherited model only if it satisfies the judging requirements. Record any unmet route and incomplete scoring instead of silently substituting.
 - Where the dispatch surface exposes sampling controls, use the most deterministic setting available; the same item must score the same on a repeat call, which is what makes the run's judge cache and the calibration check valid
 - The rubric is part of the immutable measurement harness -- the experiment agent cannot modify it
 - The `reason` field does not change the score. The orchestrator keeps the reasons for the worst-scoring items so later hypotheses and workers can see why items failed, not just how much
@@ -114,4 +114,4 @@ Rules:
 - The `ambiguous` flag on items helps the orchestrator identify noisy evaluations without forcing bad scores
 - For singleton evaluation, the orchestrator provides cluster summaries (not full contents) to keep judge context lean
 - Each sub-agent evaluates one batch independently -- sub-agents do not see each other's results
-- **That independence is required, not merely preferred.** These scores decide accept or revert, so a judge must be a separate context from the one that authored the hypothesis and ran the experiment. Where no dispatch is available, block the judge pass rather than scoring inline. An orchestrator grading its own experiment is not a measurement.
+- **That independence is required, not merely preferred.** These scores decide accept or revert, so a judge must be a separate context from the one that authored the hypothesis and ran the experiment. Same-model separate contexts can satisfy context independence, not an explicit cross-model requirement. Apply the skill's separate delegation, model-selection, and nesting-depth checks. Where compliant dispatch is unavailable, log the actual blocker and block the judge pass rather than scoring inline or dispatching through another harness.

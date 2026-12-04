@@ -6,7 +6,13 @@
 /ce-compound mode:non-interactive depth:full [context]
 ```
 
-An interactive run picks its own depth rather than asking the user. Default to **Full**. Choose **Lightweight** only when the session is near its context limit.
+An interactive run picks its own depth rather than asking the user. Default to **Full**. Near the context limit, delegate **Full** instead of trying to fit it into the parent session:
+
+1. Check native delegation availability as specified below. When available, use the shell tool to read the exact ID with `printf '%s\n' "$OPENCODE_SESSION_ID"` and the absolute workspace root with `jj workspace root`. Do not guess the ID or recall it from memory. If either value is unavailable, report the missing handoff input; do not claim a delegation denial or substitute a different session.
+2. Dispatch one fresh native OpenCode subagent to load `ce-compound` with `mode:non-interactive depth:full`, passing the source session ID, its title when known, the absolute workspace root, the path of any learning this run already wrote, and a one-sentence problem topic. Do not pre-digest the conversation. The child follows `references/session-history.md` to obtain primary evidence before applying the skill's preconditions.
+3. The parent keeps the interactive workflow: relay the returned report and doc path, then offer the unapplied discoverability and Compound Pack choices with normal consent (`references/report.md`). Do not run a second Full pass or re-edit the learning in the parent.
+
+Only fall back to **Lightweight** when native delegation is unavailable: the tool is absent, the actual permission rules or denial prevent dispatch, or the dispatch reports exhausted nesting depth. Name the concrete reason. Follow the skill's native delegation rules for model-argument rejections or busy capacity; these do not establish exhausted depth. If a child starts but cannot read its source or finish, report its actual result and any path already written rather than silently substituting a Lightweight pass.
 
 A non-interactive run takes its depth only from an explicit token, and at most one depth token is accepted. `depth:lightweight` routes directly to Lightweight Mode. `depth:full` or no depth token enters Full Mode, including its automatic session-history probe. A non-interactive call carrying no depth token therefore behaves as it always has. Non-interactive lightweight asks no blocking questions and launches no subagents. If the invocation carries an unknown `depth:` token, multiple `depth:` tokens, or a `depth:` token without non-interactive intent, do not guess: emit the non-interactive failure report with the reason and end with `Documentation skipped`.
 

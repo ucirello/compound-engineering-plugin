@@ -1,47 +1,25 @@
-# Branch creation from default branch
+# Feature bookmark creation from the default
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+Keep the local default bookmark intact. Resolve the base repository and remote from `context.md`, and run each JJ command from the target workspace's absolute root.
 
-## Decision flow
-
-### 1. Fetch fresh remote base
+## 1. Fetch the exact default bookmark
 
 ```bash
-git fetch --no-tags origin <base>
+(cd "$workspace_root" && jj git fetch --remote "exact:$base_remote" --branch "exact:$base")
 ```
 
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
+Resolve both the fetched `<base>@<base-remote>` and the current local default tip to full commit IDs. Separate the working-copy change from the committed tip; an empty `@` directly above the local tip does not add work.
 
-### 2. Check for unpushed local commits on `<base>`
+## 2. Decide what to carry
 
-```bash
-git log origin/<base>..HEAD --oneline
-```
+Use `jj log --no-graph -r '<remote-base-id>..<local-default-tip-id>'` to identify commits on the local default that are not in the fresh base. With none, start from the fresh base. With commits, show the list and ask whether to carry them forward by starting from the local default tip, or leave them on the local default and start from the fresh base. In pipeline mode, report the unresolved choice instead of guessing. Never move or rewrite the local default to implement either choice.
 
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
+## 3. Prepare the feature change
 
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
+If the selected start is already the working-copy change's sole parent, use it directly. Otherwise, compare the incoming tree against the current parent and inspect the actual filesystem for changes, conflicts, ignored files and other unsnapshotted files that could collide. Check path ancestors and excluded or otherwise unrelated work too. On a collision or uncertainty, stop and surface the specific blocker (without a question in pipeline mode). Do not stash or remove the files.
 
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
+For a clean copy, start with `(cd "$workspace_root" && jj new <verified-base-id>)`. To carry a nonempty, unbookmarked draft on the new base, record its full ID and recovery reference first, then use `(cd "$workspace_root" && jj rebase -r @ --onto <verified-base-id>)` only after verifying that it will not move unrelated descendants or bookmarks. Keep the recorded draft and report any conflicts rather than publishing through them. If `@` is itself bookmarked or is not the expected single-parent draft, preserve it and stop if there is no verified safe move. Create the feature bookmark at the final committed tip per `commit-and-push.md`.
 
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
+## Fetch failure
 
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+If fetch fails but the exact local default tip is known and safe, prepare the feature from that tip without moving the default and report that base freshness was not verified. Do not claim to have ruled out unpushed local commits. Publishing still requires the remote, head, and PR checks in Context and the publishing gate.

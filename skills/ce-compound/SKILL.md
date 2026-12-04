@@ -27,7 +27,7 @@ Otherwise run capture. A non-interactive run without `mode:refresh` is always ca
 
 ## Preconditions
 
-Document only a problem that is solved and verified.
+Decide capture depth first (Mode Detection below). For delegated Full mode, recover the source evidence before applying these preconditions. Document only a problem that is solved and verified.
 
 <!-- ce-durable-bar:start -->
 A lesson earns a durable form only when it holds durable project reasoning that is not readily recoverable from the current code, tests, checks, coding standards, comments, or documentation, and losing it would plausibly cause recurrence, material risk, or substantial rediscovery. Apply this counterfactual: without a record of this lesson, would a future engineer working from the current tree still be likely to repeat the mistake or redo substantial investigation? Completion, effort, and diff size do not establish eligibility.
@@ -43,17 +43,23 @@ Enter non-interactive mode when **either** holds: the arguments you were invoked
 
 `references/modes.md` decides depth, including what a `depth:` token does, as in `mode:non-interactive depth:lightweight` or `mode:non-interactive depth:full`. **Read it before step 1.**
 
+**Near the interactive session's context limit, delegate Full mode.** Read the actual `$OPENCODE_SESSION_ID` with the shell tool, resolve the absolute workspace root with `jj workspace root`, and dispatch one fresh native OpenCode subagent to load `ce-compound` with `mode:non-interactive depth:full`. Follow `references/modes.md` for the handoff and `references/session-history.md` for reducing the source session's supported export before judging the preconditions. The delegated subagent orchestrates capture; the interactive parent relays its result and handles consent as described in `references/report.md`. Use Lightweight for context pressure only when delegation is unavailable under the rules below.
+
 **Non-interactive mode asks nothing.** It asks no blocking question of any kind, in any phase, because a caller reaching this path has no human to answer one. Every non-interactive exit, including one taken before any phase runs, ends on a terminal signal a caller parses: `Documentation complete`, or `Documentation skipped` with the reason when the run wrote nothing. Interactive mode asks only where a step's own reference says to.
+
+## Native delegation
+
+Use OpenCode's native subagent tool for the roles this skill explicitly requests. That request suffices under a user-or-applicable-skill rule; obey any higher-priority prohibition or actual denial. From the workspace root, check the loaded configuration sources with `opencode api get /api/config` for `experimental.subagent_depth`, applying [OpenCode configuration precedence](https://opencode.ai/v2/docs/config). A source entry is not an effective-depth readback. Distinguish an actual nesting-depth error from a capacity limit, a model-argument rejection, or missing or denied tooling. Never work around a denial or depth limit through shell or another harness. Model choice is a separate permission: resolve requested or configured models with `opencode.models` only when a model override is allowed. Otherwise omit the optional `model` argument and use the inherited model if suitable. Disclose any unmet model or independence requirement and any incomplete coverage; same-model reviewers do not establish cross-model independence.
 
 ## Artifact Root
 
 Resolve `<root>` when you first compose a `<root>/solutions/` path, and pass a subagent the resolved path rather than the config.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = `jj workspace root`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
@@ -61,7 +67,7 @@ Resolve `<root>` when you first compose a `<root>/solutions/` path, and pass a s
 
 **Only the orchestrator writes product files.** Phase 1 subagents write to per-run scratch only, and never touch `<root>/`, project instruction files, or any other tracked path.
 
-The orchestrator writes what `references/form.md` chooses, in every mode and without asking: at most one added test, added or tightened lint rule with any baseline entries it needs, or condition in an existing `CODING_STANDARDS.md`, and at most one learning under `<root>/solutions/`. It never changes product code. It also writes two maintenance side effects that their own step describes: `CONCEPTS.md` during vocabulary capture, and — **only in interactive Full mode after consent** — a small discoverability line in a project instruction file. Two further writes exist **only in interactive Full mode when the user selects them at the assembly destination step**: a rule file inside a writable declared Compound Pack, and the `packs:` entry appended to `.compound-engineering/config.yaml`. An instruction file is only ever edited, never created. Nothing else in the tree is written. Edits to *other* docs belong to a refresh, which a capture recommends or runs with a narrow scope.
+The orchestrator writes what `references/form.md` chooses, in every mode and without asking: at most one added test, added or tightened lint rule with any baseline entries it needs, or condition in an existing `CODING_STANDARDS.md`, and at most one learning under `<root>/solutions/`. It never changes product code. It also writes two maintenance side effects that their own step describes: `CONCEPTS.md` during vocabulary capture, and — **only in interactive Full mode after consent** — a small discoverability line in a project instruction file. Two further writes exist **only in interactive Full mode when the user selects them at the assembly destination step**: a rule file inside a writable declared Compound Pack, and the `packs:` entry appended to `.rocketclaw/config.yaml`. An instruction file is only ever edited, never created. Nothing else in the tree is written. Edits to *other* docs belong to a refresh, which a capture recommends or runs with a narrow scope.
 
 ## Full Mode
 

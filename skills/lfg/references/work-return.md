@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+Use the `ce-work` execution-engine contract and the returned evidence to decide the route outcome. If a `require` binding was not satisfied, stop as blocked and report `requested_route`, `actual_route`, the requested and actual model when relevant, and `fallback_reason`; work done against a strict binding does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, verify the return's `changed_files` against the receiving workspace's JJ diff and history. A routed worker's commit in isolation is not evidence of integration. Confirm the returned changes (including new files) are present and committed in the receiving workspace. If owned changes are present but uncommitted, invoke `ce-commit` on those exact files and verify the resulting commit before continuing. Never include unrelated edits or claim missing work was integrated.
 
 ## Verification evidence
 

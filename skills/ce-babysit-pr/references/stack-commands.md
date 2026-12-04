@@ -2,6 +2,8 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
+Run every recipe from the target workspace's absolute root with the exported `GIT_DIR` obtained via `jj git root` (`references/setup.md`). Before manager mutations, verify the manager selects the exact intended repository, layer and bookmarks in this context, and that its transaction can operate safely there. In a linked JJ workspace, a manager's implicit current branch may not match the verified JJ head. If it does not, or its compatibility is unknown, report a stack residual; do not emulate the manager with raw history edits.
+
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
 ## After an owned push on the active layer (dependents exist)
@@ -11,15 +13,11 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
-## Check out a layer on a fresh checkout
+## Align the workspace to a layer
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Select the layer by its hosted PR number in the manager's confirmed order; align through the exact JJ head procedure in `references/setup.md`. GraphQL can prove hosted membership when the local manager has no context, but it cannot prove that the manager is ready to execute locally. Recheck `gh stack view --json` for the exact target before any manager mutation; unusable local context is a stack residual.
 
 ## Discover order / next open layer
 

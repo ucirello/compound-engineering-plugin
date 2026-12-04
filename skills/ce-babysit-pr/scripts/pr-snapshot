@@ -33,6 +33,9 @@ Subcommands:
 so the diff logic is testable without a live PR.
 """
 import argparse
+import base64
+from functools import lru_cache
+from http.client import HTTPSConnection, HTTPException
 import errno
 import hashlib
 import json
@@ -289,6 +292,23 @@ def _iso(dt):
     return dt.isoformat()
 
 
+@lru_cache(maxsize=1)
+def _workspace_context(start_dir):
+    def resolve(args, cwd):
+        try:
+            result = subprocess.run(["jj", "--ignore-working-copy", *args], cwd=cwd, capture_output=True,
+                                    text=True, encoding="utf-8", timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SystemExit(f"could not resolve JJ context: {exc}") from exc
+        value = result.stdout.rstrip("\n")
+        if result.returncode or not os.path.isabs(value):
+            raise SystemExit(f"jj {' '.join(args)} failed: {result.stderr.strip()}")
+        return value
+
+    root = resolve(["workspace", "root"], start_dir)
+    return root, resolve(["git", "root"], root)
+
+
 def _run(cmd):
     # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
     # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
@@ -296,18 +316,10 @@ def _run(cmd):
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
-
-
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
-    return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
-    )
+    root, git_dir = _workspace_context(os.getcwd())
+    env["GIT_DIR"] = git_dir
+    return subprocess.run(cmd, cwd=root, capture_output=True, text=True,
+                          encoding="utf-8", env=env)
 
 
 def _run_checked(cmd, label):
@@ -473,6 +485,53 @@ query($owner:String!,$repo:String!,$pr:Int!){
     return value if isinstance(value, dict) else None
 
 
+def _advertised_branch_oid(owner, name, ref, host):
+    """Read one exact heads ref through the read-only HTTPS upload-pack advertisement."""
+    host = host or "github.com"
+    token_result = _run(["gh", "auth", "token", "--hostname", host])
+    token = token_result.stdout.strip() if token_result.returncode == 0 else ""
+    headers = {}
+    if token:
+        credential = base64.b64encode(f"x-access-token:{token}".encode()).decode("ascii")
+        headers["Authorization"] = f"Basic {credential}"
+    path = f"/{quote(owner, safe='')}/{quote(name, safe='')}.git/info/refs?service=git-upload-pack"
+    expected_ref = f"refs/heads/{ref}".encode()
+    connection = HTTPSConnection(host, timeout=30)
+    try:
+        connection.request("GET", path, headers=headers)
+        response = connection.getresponse()
+        if (response.status != 200 or
+                response.getheader("Content-Type") != "application/x-git-upload-pack-advertisement"):
+            return None
+
+        # Protocol v0 advertises a service packet, a flush, ref packets, then a flush.
+        def packet():
+            size = int(response.read(4), 16)
+            if size == 0:
+                return None
+            if size < 4:
+                raise ValueError("invalid ref packet size")
+            value = response.read(size - 4)
+            if len(value) != size - 4:
+                raise ValueError("incomplete ref packet")
+            return value
+
+        if packet() != b"# service=git-upload-pack\n" or packet() is not None:
+            return None
+        matches = []
+        while (value := packet()) is not None:
+            fields = value.split(b"\0", 1)[0].strip().split()
+            if len(fields) == 2 and fields[1] == expected_ref:
+                matches.append(fields[0].decode("ascii"))
+        if len(matches) == 1 and _valid_oid(matches[0]):
+            return matches[0]
+    except (HTTPException, OSError, ValueError):
+        return None
+    finally:
+        connection.close()
+    return None
+
+
 def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     """Bind GitHub's mergeability observation to an independently probed current base ref.
 
@@ -516,32 +575,11 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
         "--jq", ".object.sha",
     ])
     current_oid = (r.stdout or "").strip()
-    if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
-        exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
-        try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
-    if r.returncode != 0 or not _valid_oid(current_oid):
+    if r.returncode != 0:
+        if not re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
+            return base
+        current_oid = _advertised_branch_oid(owner, name, ref, host)
+    if not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
     if not (_valid_oid(graphql_oid) and _valid_oid(head_oid)):
@@ -1394,7 +1432,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted under the workspace's .tmp across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):

@@ -46,9 +46,11 @@ Refresh recommendation: <none | /ce-compound refresh <scope>>
 Documentation complete
 ```
 
+When reporting to an interactive parent that delegated Full mode, also report `Pack destination: not applicable` or `Pack destination: eligible, not applied`, with the path and eligible choices from `references/assembly.md`. Give the parent the concrete discoverability gap, if any. Do not ask questions or perform either action in the delegated run. Report any unavailable Phase 1 input or semantic validator with its actual reason and coverage impact.
+
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
-When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
+When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op. For delegated Full mode, include the exact path of any learning the parent passed in and say whether this run changed it.
 
 ```
 ✗ Documentation skipped (non-interactive mode)
@@ -60,6 +62,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+After delegated Full mode, relay the subagent's report and exact doc path (or its skip reason). Offer just the applicable interactive-only actions it reported: use the consent flow in `references/refresh-and-discoverability.md` for a discoverability instruction-file edit, and the destination choice in `references/assembly.md` for an eligible prescriptive capture. The consented pack action can write the standing rule into the chosen writable pack (and append its config entry if scaffolding); leave the delegated learning intact. Do not re-edit the learning, run another Full pass, or offer either action when inapplicable.
 
 ```
 ✓ Documentation complete
@@ -114,7 +118,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Phase 1 research subagents write product files into `docs/` or edit tracked paths | Phase 1 subagents write only scratch artifacts under `<run-dir>/`; the orchestrator (the native Full-mode delegate when used) writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

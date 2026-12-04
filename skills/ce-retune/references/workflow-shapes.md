@@ -2,12 +2,34 @@
 
 Which orchestration shape fits each phase, and what breaks when you pick the wrong one.
 
-Two primitives are assumed, both platform-neutral:
+Use OpenCode's native `subagents` tool for agent work and the shell tool for local extraction, checks, JJ, and the selected benchmark runner. The benchmark runner measures the corpus; it does not dispatch the skill's auditors or editors.
 
-- **A dispatch primitive** that launches an independent agent with its own context window and returns a result to the orchestrator (in one host it is a subagent-spawning tool; in another a job runner). Only two properties matter: fresh context per agent, and a result the orchestrator can read.
-- **A concurrency cap** the host enforces on how many agents run at once (often around 10). Dispatches above the cap queue rather than fail, so a 31-unit fan-out is three waves, not one. Plan the wave count; do not assume flat cost.
+- **Delegation permission.** These phases explicitly request native subagents. When the host allows delegation on a user or loaded-skill request, this request is sufficient. Respect any unconditional prohibition, missing tool, or permission denial.
+- **Model-selection permission.** Preserve the model choices and tiers in the active configuration. When an override is permitted, resolve the intended model with `opencode.models` before passing it to `subagents`. If the host requires an explicit user model request and there is none, omit the optional `model` argument and use the inherited model if it satisfies the phase. Report an unmet tier or fixed route as incomplete coverage. Separate contexts can use the same model; that does not establish cross-model independence.
+- **Depth and concurrency.** Check the effective `experimental.subagent_depth` for the active project before planning nested work, accounting for configuration precedence. Use `opencode debug paths` or `opencode debug paths config` to locate the user configuration. The required setup depth is at least 3; a package-local setting does not configure a consuming project. Account for the current nesting level and actual host concurrency cap separately. Plan waves and leave capacity-limited work queued where the tool supports queuing.
 
-Classify a rejected dispatch by whether an agent launched. Correct a pre-launch argument rejection once, and leave capacity-limited work queued. Any other launch failure follows the phase's own failure direction. In the corpus audit, the proposal and defense contexts must be independent for the audit to mean anything, so a launch failure there is a blocker: stop the audit rather than running the missing side inline.
+Use the actual tool result to distinguish an exhausted depth or capacity limit from a permission denial, a model-argument rejection, or a missing tool. Correct a pre-launch argument rejection once when permitted; never retry a denied operation or route around a limit through shell or another harness. Any unresolved launch failure follows the phase's own failure direction. In the corpus audit, the proposal and defense contexts must be independent, so stop the audit rather than running a missing side inline or treating an unfulfilled required route as complete.
+
+## JJ workspace lifecycle
+
+Resolve the original workspace's absolute root (`jj workspace root`) and the exact base commit before starting. Detect existing isolation first. Reuse suitable existing isolation under its verified existing name where it fits the phase; never rename or recreate it just to meet a naming or colocation requirement. If a harness owns the workspace lifecycle, use its supported colocated JJ capability and verify it; if the capability or ownership is unclear, report the blocker. Independent benchmark arms still require separate trees at the same exact revision.
+
+For a new run-owned workspace, choose a unique name and an absolute destination under the original workspace's ignored `.tmp/` run directory. Use the name as the destination basename, record the name/path/base together for retries, and check both `jj workspace list` and the filesystem for collisions before creating anything. Run the commands from the indicated absolute roots:
+
+```sh
+(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$verified_base" "$absolute_destination")
+(cd "$absolute_destination" && jj git colocation status)
+```
+
+Confirm colocation, the registered name, and that the new working-copy change is empty and directly above the verified base. If the source workspace is sparse, choose `--sparse-patterns full` at creation when the phase needs a complete tree. Adopt the workspace through the harness's supported session mechanism when work will continue there. If verification or adoption fails, retain the workspace and report the blocker. See the [JJ workspace CLI](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+
+Retire only disposable workspaces owned by this run, with existing cleanup authorization. Stop workers first. Verify the target's exact registered name, absolute path, and ownership against the run record. Inspect tracked changes and conflicts with `jj status` from the target's absolute root, and inspect the filesystem for ignored and untracked content; JJ's removal snapshot does not protect ignored files or files left untracked. Prove accepted edits are integrated where the workflow requires it. Verify that recoverable candidate changes are still reachable through durable references, and preserve recovery, best, and archive bookmarks. Copy raw traces, scored results, manifests, and other required evidence outside the target and read them back. Leave any unrelated, still-referenced, ambiguously owned, or non-disposable state in place. Leave the target and move any active harness session to a verified surviving workspace before removal. Respect harness-owned lifecycle authority.
+
+```sh
+(cd "$surviving_workspace_root" && jj workspace remove "$verified_workspace_name")
+```
+
+From the surviving root, verify the name is gone from `jj workspace list` and the recorded absolute path no longer exists, including as a symlink. A successful exit can still warn about incomplete directory removal. On failure or incomplete cleanup, retain remaining state and report what is still present; do not force-delete it. `jj workspace forget` is only for unregistering while preserving files. Any bookmark deletion is a separate decision; keep best, archive, recovery, and still-referenced bookmarks.
 
 ## The shapes
 
@@ -64,7 +86,7 @@ Run the mechanical suite once, as one check, not once per agent. Keep the cohere
 
 **Pass large context by path plus a short gist.** Give an agent the file paths it must read and two or three sentences of why, not the inlined contents. Inlining spends the orchestrator's context to fill an agent's, which is backwards. The fresh context window is the reason you dispatched.
 
-**Every artifact of this method needs a path decided before the phase that writes it.** The registration and the scored run table (`references/noise-floor.md`), the phase-marker map and the extractor (`references/baseline-mining.md`), the ruled finding set (`references/corpus-audit.md`), the file-assignment manifest and the rewrite contract (`references/cut-passes.md`). Pick one directory for the whole engagement and keep them together. The registration must be re-readable by a skeptic after results exist. The extractor and map must be re-runnable when the taxonomy changes. A contract or manifest passed only through a dispatch prompt cannot be checked afterward against what the agents actually did. The durable ones (registration, final scored table, write-up) belong in the repo's own docs location; per-run scratch does not.
+**Every artifact of this method needs a path decided before the phase that writes it.** The registration and the scored run table (`references/noise-floor.md`), the phase-marker map and the extractor (`references/baseline-mining.md`), the ruled finding set (`references/corpus-audit.md`), the file-assignment manifest and the rewrite contract (`references/cut-passes.md`). Pick one run directory under the original workspace's ignored `.tmp/` and keep them together there during the engagement. Without a JJ workspace, use `.tmp/` under the local project root. Keep temporary output there even on fallback or error paths. The registration must be re-readable by a skeptic after results exist. The extractor and map must be re-runnable when the taxonomy changes. A contract or manifest passed only through a dispatch prompt cannot be checked afterward against what the agents actually did. The durable ones (registration, final scored table, write-up) belong in the repo's own docs location.
 
 **Give a schema to anything you will aggregate.** If the orchestrator will count, sort, dedup, or compare results, specify the fields and the enum values in the dispatch prompt. Parsing prose across dozens of returns is where item counts quietly stop matching.
 

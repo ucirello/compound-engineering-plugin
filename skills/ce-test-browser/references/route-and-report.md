@@ -33,6 +33,8 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
+workspace_root="<verified absolute JJ workspace root>";
+cd "$workspace_root" || exit 1;
 PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
 if lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
   echo "Server running on port ${PORT}";
@@ -61,7 +63,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots in a run-specific directory under the workspace's `.tmp/rocketclaw/browser-tests/` when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 

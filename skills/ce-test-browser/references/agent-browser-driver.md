@@ -26,7 +26,7 @@ Add `--headed` to commands when manual mode selected a visible browser. Pipeline
 
 ```bash
 # Navigate and inspect
-agent-browser open <url>
+agent-browser open "<url>"
 agent-browser snapshot -i
 
 # Interact using refs from the latest snapshot
@@ -35,9 +35,10 @@ agent-browser fill @e1 "text"
 agent-browser type @e1 "text"
 agent-browser press Enter
 
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+# Capture evidence (artifact_dir is the existing absolute run directory
+# under the workspace's .tmp/rocketclaw/browser-tests/)
+agent-browser screenshot "$artifact_dir/out.png"
+agent-browser screenshot --full "$artifact_dir/out-full.png"
 
 # Navigation and waits
 agent-browser back

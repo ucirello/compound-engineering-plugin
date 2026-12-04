@@ -27,13 +27,44 @@ For each approved item `ce-retro` owns:
 
 1. Make the edit.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. Commit it alone from the absolute JJ workspace root. After preparing the description below, use `(cd "$workspace_root" && jj commit -m "<message composed from the standards below>" -- "<item-path>" ...)` with explicit paths or literal filesets covering only the item's changes. Check the resulting change and working copy to verify unrelated changes stayed out of the commit. Do not push.
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
-When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
+Before editing, note the current JJ change and any pre-existing file changes. When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report. If `@` is an existing described change or committing would alter a change the user owns, leave the verified edit uncommitted and report why.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. It keeps the copy in private shared JJ metadata; use `--dest-root <this run's scratch directory>` if the shared store is unavailable or is on a different filesystem from the workspace's `.tmp/`. Confirm a requested backup succeeded before editing. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+
+### Compose the JJ description
+
+**Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.**
+
+Before composing, read the full Go guide and compare several recent subjects and bodies from the relevant history. Resolve and verify the task's history head, such as the parent of the change you are about to commit, from the actual workspace. From its absolute root, run `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`, replacing the placeholder and reading several non-empty descriptions. Check repository instructions and compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Repository-local syntax wins; apply compatible Go guidance to quality, clarity, and structure. If there is no history, use explicit project/user instructions and the Go guidance without inventing a repository precedent. Describe the friction the item removes.
+
+Go source guidance (the Go example is illustrative and subordinate to the repository's own pattern):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 ## Route the rest
 

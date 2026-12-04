@@ -15,7 +15,7 @@ Each group carries one identity: the plan's file name without its extension plus
 - **built** when an unpublished branch carries it and holds the group's finished work: every unit of the group is present and its verification passes. A branch carries the marker before its work is done, so a branch without finished work is a build in progress: resume its unfinished units on that branch;
 - **unbuilt** otherwise.
 
-Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. A branch is visible only in the checkout or session that made it. Treat a group with no PR and no visible branch as unbuilt only when no session started for this plan, by this run or an earlier one, may still be building it. An earlier run's report names those sessions; when you cannot rule one out, stop and report rather than build the group again. When the evidence conflicts or you cannot tell, stop and report what you found: rebuilding a group duplicates its PR, and skipping one ships the plan with a hole.
+Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. Look for the verified local/remote bookmark for the group's branch with JJ; a separate session or repository may have state this workspace cannot see. Treat a group with no PR and no visible bookmark as unbuilt only when no current or prior session may still be building it. An earlier run's report names those sessions; when liveness or state is ambiguous, stop and report. For a repository-scoped `gh` query, first resolve and export `GIT_DIR=$(jj git root)` from the group's absolute target workspace and stop the query if resolution fails.
 
 ## Which groups to build
 
@@ -39,15 +39,15 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use a separate long-lived OpenCode session only when the host exposes a supported native session launch and adoption capability. One implementation subagent is not a long-lived PR watcher.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+Where the host offers such sessions and its rules allow them, hand each group to its own session and coordinate from this one. Detect existing isolation first and preserve its verified name. For a new group workspace use `ce-worktree` and the dated identity, collision, stable retry/resume, adoption and cleanup rules in `references/cross-model-execution.md`. Verify that the host honors the exact registered name and absolute path, the intended parent and `jj git colocation status`; if authorized to provision a run-owned workspace, create it with `jj workspace add --colocate` as that reference shows. Unsupported naming, colocation or adoption is a compatibility blocker for the separate-session route.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.
-- **When a session cannot reach the branch:** a chain that builds on a branch the host's sessions cannot reach, such as a local branch from a cloud session, is built in the main thread.
+- **When a session cannot reach a bookmark:** a chain depending on a bookmark unavailable in the session is built in the main thread.
 
-Without such sessions, or when the host's rules require the user to ask first, the main thread does all of the above itself.
+Without such sessions, or when delegation is not permitted, the main thread does the work under the same dependency and verification rules. The existing shipping request authorizes its routine handoff actions, including verified clean-head alignment and monitoring where the user has not opted out. An optional rewrite of an existing PR remains separately approval-gated and never blocks monitoring. Respect merge authority and deployment waits.
 
 ## Report
 

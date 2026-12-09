@@ -22,12 +22,12 @@ Only when the caller reached this file **without** already running review (no re
 Invoke the skill explicitly. Do not treat a casual "review my changes" prompt as a substitute unless the harness routed it to `ce-code-review`.
 
 ```
-ce-code-review mode:agent plan:<plan-path> base:<merge-base-or-ref>
+ce-code-review mode:agent plan:<plan-path> base:<resolved-comparison-base>
 ```
 
 - `mode:agent` — JSON output (`review.json` + primary JSON response) for programmatic parsing; same review pipeline as default.
 - `plan:` — when Phase 1 used a plan file (requirements completeness).
-- `base:` — when the diff base is already resolved on the current checkout; omit when reviewing a PR number/URL or standalone current branch.
+- `base:` — the exact resolved comparison base for the intended range in the current JJ workspace, not an unresolved trunk or bookmark name. Omit when reviewing a PR number/URL or the standalone current branch. A JSON receipt's `head_sha` is the captured reviewed revision, which may be the working-copy snapshot rather than the pushed tip.
 - Do **not** pass deprecated `mode:autofix`.
 
 For human-facing shipping, invoke `ce-code-review` without `mode:agent` if markdown tables are preferred. It still reports only unless the invocation explicitly authorizes local apply. Capture the Actionable Findings and artifact dir before caller-owned apply.
@@ -56,6 +56,8 @@ The lead agent decides which findings to act on, groups the work, reviews the di
 ### Where each fix runs
 
 Dispatch file-grouped subagent batches when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. Apply every other fix in this context: one whose code is already in your context from this session's work, or a small region you can read without materially growing this context. The lead agent stays active through tests, commits, and the handoff, so loading many cited files here is the cost delegation avoids.
+
+Use native OpenCode dispatch under `references/execution-strategy.md`. This is an explicit request for eligible fix workers; permission to delegate, permission to select a model and available nesting depth are separate. When a fix batch cannot launch, apply fixes inline where permitted. A fix worker or inline verification does not replace missing independent review coverage.
 
 **Batching (primary rule: group by file):**
 

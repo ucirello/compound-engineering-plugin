@@ -16,7 +16,7 @@ required_fields:
   name:
     type: string
     pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for git refs and worktree paths)"
+    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for JJ bookmarks and workspace paths)"
     example: "improve-issue-clustering"
 
   description:
@@ -414,8 +414,8 @@ optional_fields:
       backend:
         type: enum
         values:
-          - worktree  # git worktrees for isolation (default)
-          - codex     # Codex sandboxes for isolation
+          - worktree  # Isolated colocated JJ workspaces (default)
+          - codex     # Codex model via native OpenCode subagents in colocated JJ workspaces
           - remote    # detached workers with their own checkout; results arrive as a pushed ref or store file
         default: worktree
         description: "Where experiments run. remote needs a detached-worker capability (SKILL.md Execution Surface); without one the run falls back to worktree. remote workers measure paired on their own machine, so it requires a relative or paired comparison."
@@ -432,10 +432,10 @@ optional_fields:
       codex_security:
         type: enum
         values:
-          - full-auto                                # --full-auto (workspace write)
-          - yolo                                     # --dangerously-bypass-approvals-and-sandbox
+          - full-auto
+          - yolo
         default: null
-        description: "Codex security posture. If null, user is asked once per session."
+        description: "Legacy Codex security field accepted for existing specs; actual OpenCode permissions always apply."
 
   parallel:
     type: object

@@ -18,11 +18,11 @@ Read this when checking the cache before dispatching `web-researcher`, or when a
 ]
 ```
 
-Files live under `<scratch-dir>/web-research-cache.json`, where `<scratch-dir>` is `<scratch-root>/ce-ideate/<run-id>`, resolved once in `references/grounding.md` Phase 1.
+Files live under `<scratch-dir>/web-research-cache.json`, where `<scratch-dir>` is the absolute `.tmp/ce-ideate/<run-id>` directory resolved once in `references/grounding.md` Phase 1.
 
 ## Reuse check
 
-Before dispatching `web-researcher`, resolve the scratch root (the parent of `<scratch-dir>`) in bash and list sibling run-id directories — refinement loops within a session may legitimately reuse another run's cache by topic, not run-id:
+Before dispatching `web-researcher`, resolve the parent of `<scratch-dir>` in bash and list cache files in sibling run-id directories — refinement loops within a session may legitimately reuse another run's cache by topic, not run-id:
 
 ```bash
 SCRATCH_DIR="<absolute scratch-dir resolved in Phase 1>"
@@ -45,9 +45,9 @@ After a fresh dispatch, append the new result to the current run's cache file at
 `topic_surface_hash` hashes the user-supplied content the web research is grounded on. That content is:
 - **Elsewhere modes (`elsewhere-software`, `elsewhere-non-software`):** the user's topic prompt plus any Phase 0.4 intake answers (the actual subject the agent is researching). The two sub-modes are keyed separately — a reclassification between software and non-software for the same topic hash must force a fresh dispatch, since the research domain differs.
 - **Repo mode:** the focus hint plus a stable repo discriminator. This keeps the cache key meaningful when focus is empty — two bare-prompt invocations in the same repo legitimately share research, but the key still differentiates repos. Since cache files from every repo's runs now live under the shared OS-temp root, a bare basename like `app` or `frontend` would collide across unrelated repos. Resolve the discriminator with this fallback chain and hash the result (first 8 hex chars of sha256 is sufficient):
-    1. `git remote get-url origin` — stable across machines, correct for collaborators on the same remote.
-    2. `git rev-parse --show-toplevel` — absolute repo path; machine-local but always available in a git checkout.
-    3. The current working directory's absolute path — last resort when not in a git repo.
+    1. `(cd "$workspace_root" && jj git remote list)` — select the verified origin URL from the target workspace's remote list; it is stable across machines.
+    2. The absolute target workspace root already resolved with `jj workspace root` — machine-local.
+    3. The current working directory's absolute path — last resort when outside a JJ workspace.
 
 Normalize before hashing: lowercase, collapse whitespace. (The repo discriminator hash is computed from the raw command output; only the focus hint and topic text are normalized.)
 

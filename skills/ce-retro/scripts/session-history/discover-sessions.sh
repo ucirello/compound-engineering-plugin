@@ -13,7 +13,7 @@
 #   --cwd      Absolute repo root. Used for exact Pi encoded-CWD discovery
 #              and the omp raw-bucket probe. Claude listing is unfiltered;
 #              extract-metadata.py --cwd-filter matches recorded cwd.
-#              Repeatable: each further root (e.g. a linked worktree) adds its
+#              Repeatable: each further root (e.g. a linked JJ workspace) adds its
 #              own Pi directory, omp raw bucket, and Cursor basename match.
 #   --platform Restrict to a single platform. Omit to search all.
 #   --include-subagents
@@ -161,6 +161,7 @@ encode_omp_raw_cwd() {
             printf -- '-%s' "$rel"
             ;;
         *)
+            # Read-only compatibility with omp's historical cwd bucket encoding.
             canon_tmp="$(cd "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P)" || canon_tmp=""
             case "$cwd" in
                 "$canon_tmp")
@@ -244,7 +245,7 @@ discover_omp() {
                 find "$root/$encoded" -maxdepth 1 -name "*.jsonl" -mtime "-${DAYS}" 2>/dev/null
             done
         done
-        # Each extra root (a linked worktree) can have a basename unlike the repo's.
+        # Each extra root (a linked JJ workspace) can have a basename unlike the repo's.
         local name sanitized extra
         local names=("$REPO_NAME")
         for extra in ${EXTRA_CWDS[@]+"${EXTRA_CWDS[@]}"}; do

@@ -32,6 +32,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 | Harness | Run and wait tools | Durable beyond the session? |
 |---------|--------------------|-----------------------------|
+| OpenCode | Run `pr-snapshot watch` with the native background shell and wait for the completion notification and its single `BABYSIT_WAKE` line; do not poll a background job for completion | Session-bound; use an authorized persistent scheduler for durable runs |
 | Claude Code (CLI) | background `Bash` + a `Monitor`/wait; or `ScheduleWakeup` under `/loop` | No (session-bound) — cron for durable |
 | Grok (CLI/TUI) | background `run_terminal_command` + `get_command_or_subagent_output`; `scheduler_create --durable` for a cross-session schedule | Yes via `scheduler_create --durable` (60s min, 7d) |
 | Cursor (CLI) | `Shell` background + `notify_on_output` sentinel (its `/loop` is user-typed, **not** skill-invocable) | No (session-bound) |
@@ -41,7 +42,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 **Checkpoint:** Use checkpoint mode only when the user requests it or nothing can wake this agent. Run one tick, persist state, report, and print the exact host-rendered resume invocation. Say monitoring is paused. Never fake a loop with a foreground `sleep` or an unmanaged detached process.
 
-**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, because `/tmp` persists across ticks. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
+**Durability:** the in-session watch dies with the session. Re-invoking in the same JJ workspace resumes from its local `.tmp/rocketclaw/ce-babysit-pr/` state. For an authorized unattended multi-day watch use a durable scheduler if available. In OpenCode, a headless re-entry can run `(cd "$workspace_root" && opencode run "Load ce-babysit-pr and resume the authorized watch for <url> <posture>")` from that same workspace; preserve the recorded invocation budget and decisions. A fresh headless run has no memory of the earlier conversation.
 
 ## Choosing the wake source
 

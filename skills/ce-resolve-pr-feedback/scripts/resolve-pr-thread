@@ -10,6 +10,14 @@ fi
 
 THREAD_ID=$1
 
+if workspace_root=$(jj workspace root 2>/dev/null); then
+    cd "$workspace_root"
+    GIT_DIR=$(jj git root)
+    export GIT_DIR
+else
+    unset GIT_DIR
+fi
+
 gh api graphql -f threadId="$THREAD_ID" -f query='
 mutation ResolveReviewThread($threadId: ID!) {
   resolveReviewThread(input: {threadId: $threadId}) {

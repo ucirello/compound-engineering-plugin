@@ -23,7 +23,7 @@ METADATA_FILE = "metadata.json"
 # Stages whose end marks the receipt being written; a run with one of these
 # ended and no dangling start is complete.
 RECEIPT_STAGES = {"report", "receipt"}
-# The job directory holds detached-runner state, not review output.
+# Legacy receipts can still have a job directory; it is not review output.
 EXCLUDED_DIRS = {"jobs"}
 # Stages that produce candidates; merge and validate only filter them, so
 # their counts stay per stage and never enter the total.
@@ -42,8 +42,10 @@ def parse_iso(value: str) -> datetime | None:
 
 
 def host_from_env() -> str:
-    """The same attestation the cross-model reference uses, host only."""
+    """Identify the profiler's host; this does not attest a serving model."""
     env = os.environ
+    if env.get("OPENCODE_SESSION_ID") or env.get("OPENCODE_TERMINAL"):
+        return "opencode"
     seen = [
         host
         for host, present in (
@@ -61,8 +63,6 @@ def host_from_env() -> str:
         return "unknown"
     if env.get("CURSOR_AGENT") or env.get("CURSOR_CONVERSATION_ID"):
         return "cursor"
-    if env.get("OPENCODE_TERMINAL"):
-        return "opencode"
     return "unknown"
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate cited claims in a solution doc against the git tree.
+"""Validate cited claims in a solution doc against the JJ workspace.
 
 Usage:
     python3 validate-doc-claims.py <doc-path>
@@ -49,10 +49,12 @@ decides per flag: fix, annotate as historical, or confirm intentional.
 Only the summary exit code distinguishes "clean" from "needs a look".
 
 The script never touches the network (no fetch); classification uses
-whatever refs exist locally. Run a best-effort `git fetch --quiet` first
+whatever bookmarks exist locally. From the absolute workspace root, run a best-effort `jj git fetch --quiet` first
 when freshness matters. Pure stdlib (no third-party deps).
 """
+import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -103,10 +105,10 @@ def usage_fail(msg: str) -> "NoReturn":
     sys.exit(2)
 
 
-def git(args: list[str], cwd: str) -> tuple[int, str]:
+def jj(args: list[str], cwd: str) -> tuple[int, str]:
     try:
         result = subprocess.run(
-            ["git", *args],
+            ["jj", "--ignore-working-copy", "--no-pager", "--color=never", *args],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -115,6 +117,34 @@ def git(args: list[str], cwd: str) -> tuple[int, str]:
         return result.returncode, result.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
+
+
+def revisions(revset: str, workspace_root: str) -> list[str]:
+    code, output = jj(
+        ["log", "--no-graph", "-r", revset, "-T", 'commit_id ++ "\\n"'], workspace_root
+    )
+    return output.splitlines() if code == 0 else []
+
+
+def upstream_candidates(workspace_root: str) -> list[str]:
+    """Preserve a local origin/HEAD symref when present, then try common names."""
+    candidates = ["main@origin", "master@origin"]
+    code, output = jj(["git", "root"], workspace_root)
+    if code != 0 or not output:
+        return candidates
+    git_root = Path(workspace_root) / output
+    try:
+        common_dir = git_root / "commondir"
+        if common_dir.is_file():
+            git_root = (git_root / common_dir.read_text().strip()).resolve()
+        target = (git_root / "refs/remotes/origin/HEAD").read_text().strip()
+    except (OSError, UnicodeError):
+        return candidates
+    prefix = "ref: refs/remotes/origin/"
+    if target.startswith(prefix) and target[len(prefix):]:
+        name = json.dumps(target[len(prefix):], ensure_ascii=False)
+        candidates.insert(0, f'{name}@origin')
+    return candidates
 
 
 def split_body(text: str) -> tuple[str, int]:
@@ -287,26 +317,20 @@ def main(argv: list[str]) -> int:
     flags: list[str] = []
 
     # --- Repo context -----------------------------------------------------
-    code, repo_root = git(["rev-parse", "--show-toplevel"], doc_dir)
-    in_git = code == 0 and bool(repo_root)
+    code, repo_root = jj(["workspace", "root"], doc_dir)
+    in_workspace = code == 0 and os.path.isabs(repo_root)
+    # @- is the committed parent of the JJ working-copy change. Workspace
+    # existence checks below also include files written in the current change.
+    head = "@-"
     upstream: str | None = None
-    if in_git:
-        code, ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"], repo_root)
-        if code == 0 and ref:
-            upstream = ref
-        else:
-            for candidate in ("origin/main", "origin/master"):
-                code, _ = git(
-                    ["rev-parse", "--verify", "--quiet", candidate], repo_root
-                )
-                if code == 0:
-                    upstream = candidate
-                    break
+    if in_workspace:
+        for candidate in upstream_candidates(repo_root):
+            if len(revisions(candidate, repo_root)) == 1:
+                upstream = candidate
+                break
         if upstream:
-            code, behind = git(
-                ["rev-list", "--count", f"HEAD..{upstream}"], repo_root
-            )
-            if code == 0 and behind.isdigit() and int(behind) > 0:
+            behind = len(revisions(f"{head}..{upstream}", repo_root))
+            if behind:
                 infos.append(
                     f"INFO: worktree is {behind} commits behind {upstream} — "
                     "verify merge-state claims against remote truth (gh pr view), "
@@ -315,36 +339,36 @@ def main(argv: list[str]) -> int:
         else:
             infos.append(
                 "INFO: no upstream default branch found — "
-                "path/SHA classification limited to HEAD"
+                "path/SHA classification limited to the local workspace"
             )
     else:
         infos.append(
-            "INFO: not a git repository — path and SHA classification skipped "
+            "INFO: not a JJ workspace — path and SHA classification skipped "
             "(scaffold and link checks still apply)"
         )
 
+    committed_parents = revisions(head, repo_root) if in_workspace else []
+
+    def revision_has_path(revision: str, path: str) -> bool:
+        code, paths = jj(["file", "list", "-r", revision, "--", f"path:{path}"], repo_root)
+        return code == 0 and bool(paths)
+
     def upstream_has_path(path: str) -> bool:
-        if not (in_git and upstream):
-            return False
-        code, _ = git(["cat-file", "-e", f"{upstream}:{path}"], repo_root)
-        return code == 0
+        return upstream is not None and revision_has_path(upstream, path)
 
     def head_has_path(path: str) -> bool:
-        if not in_git:
-            return False
-        code, _ = git(["cat-file", "-e", f"HEAD:{path}"], repo_root)
-        return code == 0
+        return any(revision_has_path(rev, path) for rev in committed_parents)
 
     # --- 1. Cited repo paths ----------------------------------------------
     checked_paths = 0
     seen_paths: set[str] = set()
     seen_line_refs: set[tuple[str, int]] = set()
     line_totals: dict[str, int | None] = {}
-    base = repo_root if in_git else os.getcwd()
+    base = repo_root if in_workspace else os.getcwd()
     for raw in BACKTICK_RE.findall(body):
         token = normalize_path(raw)
         rewritten_abs = False
-        if in_git:
+        if in_workspace:
             before = token
             token = strip_repo_prefix(token, base)
             rewritten_abs = token != before
@@ -354,7 +378,7 @@ def main(argv: list[str]) -> int:
         if token.startswith("../") or "/../" in token:
             # A `../` citation is doc-relative (matching how markdown links
             # resolve), so map it to a repo-root path before checking.
-            if not in_git:
+            if not in_workspace:
                 continue
             resolved = os.path.realpath(os.path.join(doc_dir, token))
             check = os.path.relpath(resolved, os.path.realpath(base))
@@ -412,7 +436,7 @@ def main(argv: list[str]) -> int:
 
     # --- 2. Cited commit SHAs ----------------------------------------------
     checked_shas = 0
-    if in_git:
+    if in_workspace:
         # One entry per distinct hex word: the line to report it at, and
         # whether any occurrence of it is presented as a commit. A doc often
         # quotes a token in a transcript before citing it, so a later citing
@@ -433,8 +457,8 @@ def main(argv: list[str]) -> int:
                 seen_shas[sha] = (line_no, True)
         for sha in order:
             line_no, cited = seen_shas[sha]
-            code, _ = git(["cat-file", "-e", f"{sha}^{{commit}}"], repo_root)
-            resolved = code == 0
+            commit = f"commit_id({sha})"
+            resolved = len(revisions(commit, repo_root)) == 1
             loc = f" (line {line_no})"
             if not resolved:
                 if not cited:
@@ -455,14 +479,8 @@ def main(argv: list[str]) -> int:
                 )
                 continue
             checked_shas += 1
-            in_head = (
-                git(["merge-base", "--is-ancestor", sha, "HEAD"], repo_root)[0] == 0
-            )
-            in_up = (
-                upstream is not None
-                and git(["merge-base", "--is-ancestor", sha, upstream], repo_root)[0]
-                == 0
-            )
+            in_head = bool(revisions(f"{commit} & ::{head}", repo_root))
+            in_up = upstream is not None and bool(revisions(f"{commit} & ::{upstream}", repo_root))
             if in_head and (in_up or upstream is None):
                 continue
             if in_head and not in_up:

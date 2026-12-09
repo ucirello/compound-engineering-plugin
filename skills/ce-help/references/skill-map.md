@@ -31,7 +31,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
+| Work in an isolated JJ workspace | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Test an iOS app on the simulator | `ce-test-xcode` (manual) |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |

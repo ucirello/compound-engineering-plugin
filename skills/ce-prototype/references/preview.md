@@ -2,7 +2,7 @@
 
 Load this when serving a local web prototype. Isolated web runs start the helper with annotation on; `references/annotation-loop.md` owns the wait loop and when chat is the fallback.
 
-This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that. The file is a byte-identical copy of brainstorm's helper.
+This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that.
 
 Use the bundled helper when the current platform can run a bundled skill script. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded (the Bash tool's cwd is the user's project, not the skill dir), and re-set it in the same command on each call since shell vars do not persist between Bash invocations. Do not resolve the helper from the user's project CWD.
 
@@ -10,21 +10,36 @@ Resolve the question directory once, at the start of the run, and reuse the abso
 
 `RUN_SLUG` is `<date>-<short-question-slug>` for the run; `QUESTION_SLUG` is `NN-<question-slug>` for the question being built. A run that covers a second related question resolves a second question directory under the same run directory.
 
-Settle durability before you run this block; it reads both decisions once and there is no second pass. Set `RUN_KEEP="no"` when the user asked that this run not be left in the repo, and run the block as it stands — it sends the run to OS temp and nothing else changes. Otherwise, when the run is inside a git repository, probe the repo root for `.context/compound-engineering/`; if it is not covered, offer to append that one line to the repo-root `.gitignore`, appending only if the user agrees and leaving the rest of the file alone. A run that is headed for OS temp either way gets no offer.
+Settle durability before the directory block. Discover the absolute root with `jj workspace root` from the project's absolute current directory; outside JJ use `pwd -P`. Set `RUN_KEEP=no` when the user asked that this run not be kept as a repo artifact, and skip the `.context/` probe and offer. The temporary run stays in the local `.tmp/` directory.
+
+In a JJ workspace, verify ignore coverage before writing artifacts. For each candidate root (`.context/` for a kept run, `.tmp/` for the fallback), check the directory is not a symlink and is owned by the current user if it exists. If absent, create it with `umask 077`. Claim a fresh, empty probe file immediately inside it with shell noclobber (`set -C`); choose a fresh alphanumeric suffix on collision. With `probe` set to that workspace-relative path (for example `.context/.prototype-ignore-probe-1`) and `workspace_root` set to the absolute root, query JJ's snapshot without integrating the operation:
+
+```bash
+(cd "$workspace_root" && jj --no-integrate-operation \
+  --config "snapshot.auto-track=\"root-file:$probe\"" \
+  file list -T 'path ++ "\n"' "root-file:$probe")
+```
+
+Only a successful command with empty stdout indicates the fresh probe is ignored. An error or a listed path does not. Remove only the probe you created, including on error, and remove the probe directory only if you created it and it is still empty. Do not substitute a check for the existence of `.gitignore`; exceptions can make paths under an otherwise ignored directory trackable. If a root is not covered, offer to append the corresponding directory rule (`/.context/` or `/.tmp/`) to the workspace-root `.gitignore`, only if the user agrees and leaving the rest of the file alone. Recheck after any edit. Set `CONTEXT_IGNORED` and `TEMP_IGNORED` to `yes` only for roots whose coverage you verified. If the durable root is safe and ignored, proceed without probing or proposing edits for the fallback unless the directory block needs it.
 
 ```bash
 RUN_SLUG="<YYYY-MM-DD>-<run-slug>";
-RUN_KEEP="yes";
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)";
-TEMP_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$TEMP_ROOT" ] && (umask 077; mkdir -p "$TEMP_ROOT") 2>/dev/null && [ ! -L "$TEMP_ROOT" ] && [ -O "$TEMP_ROOT" ] && [ -w "$TEMP_ROOT" ] || TEMP_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ "$RUN_KEEP" = yes ] && [ -n "$REPO_ROOT" ] && [ ! -L "$REPO_ROOT/.context" ] && [ ! -L "$REPO_ROOT/.context/compound-engineering" ] && git -C "$REPO_ROOT" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-ROOT="$REPO_ROOT/.context/compound-engineering";
+RUN_KEEP="<yes or no>";
+CONTEXT_IGNORED="<yes or no>";
+TEMP_IGNORED="<yes or no>";
+workspace_root="<absolute root resolved above>";
+IN_JJ="<yes or no>";
+TEMP_ROOT="$workspace_root/.tmp";
+if [ "$RUN_KEEP" = yes ] && [ "$IN_JJ" = yes ] && [ "$CONTEXT_IGNORED" = yes ]; then
+ROOT="$workspace_root/.context";
 else
 ROOT="$TEMP_ROOT";
 fi;
 while :; do
-BASE="$ROOT/ce-prototype";
+if [ "$ROOT" = "$TEMP_ROOT" ] && [ "$IN_JJ" = yes ] && [ "$TEMP_IGNORED" != yes ]; then
+  echo "fallback requires a verified ignored .tmp directory: $TEMP_ROOT" >&2; exit 1;
+fi;
+BASE="$ROOT/prototypes";
 if [ -L "$ROOT" ]; then echo "unsafe root symlink: $ROOT" >&2;
 elif ! (umask 077; mkdir -p "$ROOT"); then echo "could not create $ROOT" >&2;
 elif [ -L "$ROOT" ] || [ ! -O "$ROOT" ]; then echo "root is not owned by the current user: $ROOT" >&2;
@@ -47,7 +62,7 @@ chmod 700 "$RUN_DIR" || exit 1;
 echo "$RUN_DIR"
 ```
 
-Three things this block is careful about. The symlink and ownership checks run against both the **root** — the directory sitting in a shared or world-writable location — and the `ce-prototype` directory beneath it, because that one survives between runs: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target rather than anything inside the validated root. Every check is inside the retry loop, so an unsafe in-repo path at either level falls back to OS temp rather than aborting — a hostile or misconfigured `.context` costs the run its durability, not the run itself, and only a temp root that also fails is fatal.
+The symlink and ownership checks cover both the root and its `prototypes` directory, because both can survive between runs. An unsafe `.context` path falls back to the local `.tmp/`. If the block asks for fallback verification, verify `.tmp/` as above and retry with the same run slug; no run directory has been claimed yet. Stop if the fallback is unsafe or cannot be verified as ignored in JJ.
 
 Creating the directory is how it is claimed — never test whether the name is free and then write, which two runs starting together both pass. There is no rejoin: this block runs once per invocation, so a second question never re-derives the run directory and can neither split into a suffixed sibling nor adopt a finished run's directory.
 
@@ -93,7 +108,7 @@ A default start reloads only when the newest screen changes; it must not continu
 Write screens under:
 
 ```text
-<repo>/.context/compound-engineering/ce-prototype/<YYYY-MM-DD>-<run-slug>/
+<workspace>/.context/prototypes/<YYYY-MM-DD>-<run-slug>/
   decisions.md               # run capsule for the next skill; not a plan
   01-<question-slug>/
     screens/
@@ -107,7 +122,7 @@ Write screens under:
     state/
 ```
 
-The fallback root takes the same shape under `/tmp/compound-engineering-<uid>/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
+The fallback root takes the same shape under `<workspace>/.tmp/prototypes/`, or under the local project directory outside JJ. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
 
 ## Handoff
 

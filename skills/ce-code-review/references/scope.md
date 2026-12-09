@@ -4,133 +4,89 @@ Read this at Stage 1. It defines how to resolve scope on every invocation path a
 
 ### Stage 1: Determine scope
 
-Compute the diff range, file list, and diff. Minimize permission prompts by combining into as few commands as possible.
+Capture one verified comparison base and reviewed head as full commit IDs. Reuse the pair for the file inventory, diff, counts, base policy, and all later review. Use [JJ's revision and diff commands](https://docs.jj-vcs.dev/latest/git-command-table/) from the absolute source workspace root: `(cd "$workspace_root" && jj ...)`. `jj log --no-graph -r '<revision>' -T 'commit_id ++ "\n"'` must return exactly one ID. For a derived merge base, resolve `heads(::<verified-base-tip> & ::<verified-head>)` and require a unique result. Once pinned, use `jj --ignore-working-copy` for source reads to avoid re-snapshotting.
+
+For repository-scoped GitHub commands, first verify that `(cd "$workspace_root" && jj git root)` succeeds and returns this repository's backend. Run each GitHub call as `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`, or export the verified value in that same shell. Resolve the GitHub repository from the verified JJ remote URL; use explicit `--repo` where needed, and never infer the current PR from the backend's HEAD.
 
 **If `base:` argument is provided (fast path):**
 
-The caller already knows the diff base. Skip all base-branch detection, remote resolution, and merge-base computation. Use the provided value directly:
-
-```
-BASE_ARG="{base_arg}"
-BASE=$(git merge-base HEAD "$BASE_ARG" 2>/dev/null) || BASE="$BASE_ARG"
-```
-
-Then produce the same output as the other paths:
-
-```
-echo "BASE:$BASE" && echo "FILES:" && git diff --name-only $BASE && echo "DIFF:" && git diff -U10 --irreversible-delete $BASE && echo "UNTRACKED:" && git ls-files --others --exclude-standard
-```
-
-This path works with any ref — a SHA, `origin/main`, a branch name. Callers reviewing the current checkout should pass explicit `base:` when auto-detection is unnecessary. **Do not combine `base:` with a PR number or branch target.** If both are present, stop with an error: "Cannot use `base:` with a PR number or branch target — `base:` implies the current checkout is already the correct branch. Pass `base:` alone, or pass the target alone and let scope detection resolve the base."
+The caller supplied the comparison base. Resolve that exact JJ revision (e.g. a commit ID, `main@origin`, or a local bookmark), and snapshot the current `@` once to capture the reviewed head. Skip auto-detection and merge-base computation. **Do not combine `base:` with a PR number or branch target.** If both are present, stop with an error: "Cannot use `base:` with a PR number or branch target — `base:` implies the current checkout is already the correct branch. Pass `base:` alone, or pass the target alone and let scope detection resolve the base."
 
 **If a PR number or GitHub URL is provided as an argument:**
 
-Do **not** check out the PR branch. Scope comes from GitHub read APIs plus optional local alignment when HEAD already matches the PR head branch.
+Do **not** change the workspace revision. Scope comes from GitHub read APIs plus optional local alignment when the workspace already carries the PR.
 
 **Skip-condition pre-check.** Before scope detection, run a PR-state probe:
 
 ```
-gh pr view <number-or-url> --json state,title,body,files
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view <number-or-url> --json state,title,body,files)
 ```
 
 Apply skip rules in order:
 
 - `state` is `CLOSED` or `MERGED` -> stop with reason `PR is closed/merged; not reviewing.`
-- **Trivial-PR judgment**: spawn a lightweight sub-agent on the platform's cheapest capable model when a known override exists; otherwise omit the model override and inherit. Read `references/subagent-model.md` before this spawn; in Codex it replaces this tier. Give it the PR title, body, and changed file paths. The agent's task: "Is this an automated or trivial PR that does not warrant a code review? Consider: dependency lock-file or manifest-only bumps, automated release commits, chore version increments with no substantive code changes. When in doubt, answer no — false negatives (skipped reviews that should have run) are more costly than false positives (unnecessary reviews)." If the judgment returns yes: stop with reason `PR appears to be a trivial automated PR; not reviewing. Run without a PR argument to review the current branch, or pass base:<ref> if review is intended.`
-
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+- **Trivial-PR judgment**: use one lightweight native subagent. Read `references/subagent-model.md` first and resolve its cheapest capable tier subject to model permission, inherited-model suitability, and nesting depth. Give it the title, body, and paths. Ask: "Is this an automated or trivial PR that does not warrant a code review? Consider dependency lock-file or manifest-only bumps, automated releases, and version increments without substantive code changes. When in doubt, answer no." If the judgment returns yes, stop with `PR appears to be a trivial automated PR; not reviewing. Run without a PR argument to review the current branch, or pass base:<ref> if review is intended.` If delegation fails or returns no usable judgment, record the actual constraint and continue reviewing rather than skipping.
 
 When any skip rule applies, stop without dispatching reviewers. **Default mode:** emit the reason as plain text. **`mode:agent`:** emit JSON only — `{"status":"skipped","reason":"<same message>"}` — so programmatic callers can parse the outcome. **Standalone**, **`base:`**, and **branch-remote** paths are unaffected. **Draft PRs are reviewed normally.**
 
-If no skip rule applies, fetch PR metadata **without checkout**:
+If no skip rule applies, fetch PR metadata **without changing the working copy**:
 
 ```
-gh pr view <number-or-url> --json title,body,baseRefName,headRefName,headRefOid,isCrossRepository,url,files,reviews,comments --jq '{title, body, baseRefName, headRefName, headRefOid, isCrossRepository, url, files: [.files[].path], hasPriorComments: ((.reviews | map(select(.state != "APPROVED" or .body != "")) | length) > 0 or (.comments | length) > 0)}'
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view <number-or-url> --json title,body,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,url,files,reviews,comments)
 ```
 
-Set `BASE:` to `pr:<number-or-url>` (logical marker — not a git SHA). Set `UNTRACKED:` from `git ls-files --others --exclude-standard` on the **current** checkout (usually empty during PR-remote review).
+Use `files[].path` for the remote inventory. `hasPriorComments` is true if there is any nonempty review body, any non-approval review, or any comment.
 
-**PR scope mode.** Classify as **`local-aligned`** only when **all** of these hold; otherwise use **`pr-remote`**. A matching branch name alone is not enough — a fork PR or a stale local branch can share a name with the PR head while pointing at unrelated code, and trusting the name would diff and inspect the wrong tree.
+**`local-aligned`** requires all three checks: the applicable local bookmark matches `headRefName` (resolve it on the workspace line, including `@-` when `@` is empty; do not infer it from the workspace's name); the PR is not cross-repository; and `<headRefOid> & ::<captured-local-head>` resolves to the PR head. Resolve the captured `baseRefOid` from the verified base repository, derive the comparison base against the captured local `@`, and use the exact local pair. Include committed and working-copy changes, with no appended remote hunks. Note `scope: local-aligned (PR; local tree diff)` in Coverage.
 
-1. `git rev-parse --abbrev-ref HEAD` equals `headRefName`.
-2. The PR is **not** cross-repository (`isCrossRepository` is false).
-3. The PR head commit is contained in the local checkout: `git merge-base --is-ancestor <headRefOid> HEAD` exits 0. This confirms the working tree actually carries the PR head (allowing unpushed local fixes layered on top) rather than an unrelated same-named branch.
+**`pr-remote`** applies otherwise. Set the logical marker `BASE:` to `pr:<number-or-url>`. Capture the raw diff with `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr diff <number-or-url> --color=never)`; stop with an actionable error if it fails. Verify the metadata's head/base IDs and file inventory still describe the diff; if the PR moved, discard the inconsistent capture and repeat against stable metadata or stop. Never silently substitute local hunks.
 
-- **`local-aligned`** — all three checks pass. Local Read/Grep/git blame against workspace files are valid for PR changed paths.
-- **`pr-remote`** — any check fails. The working tree is **not** the PR head; workspace file contents for changed paths may be stale or unrelated.
+For remote source context, verify both exact PR commit IDs in JJ; when absent, best-effort fetch their exact bookmarks with `(cd "$workspace_root" && jj git fetch --remote "$verified_remote" --branch "exact:$bookmark")`. Only fetch a fork head from a remote whose URL is verified against the head repository, or use the exact head if already present. A fetched same-name bookmark is not proof of identity: resolve and compare to the captured ID. Resolve the unique comparison base for the exact tip/head, confirming against GitHub's compare `merge_base_commit.sha` for that pair where needed to establish the same base as the PR patch. `PR_BASE_REF` is that proven comparison base, never the moving target tip. Keep the logical marker separate. Carry `<pr-head-ref>` and `<pr-base-ref>` only when verified, plus `<pr-scope-mode>pr-remote</pr-scope-mode>`.
 
-**Diff by scope mode** (do not mix remote and local diffs — contradictory hunks cause false positives):
-
-- **`local-aligned`:** Resolve `<resolved-base-ref>` from `baseRefName` (fetch if needed). Compute `BASE=$(git merge-base HEAD <resolved-base-ref>)`, then set `FILES:` from `git diff --name-only $BASE` and `DIFF:` from `git diff -U10 --irreversible-delete $BASE` (includes committed, staged, and unstaged changes on the PR branch). Do **not** call `gh pr diff` or append remote hunks — when unpushed fixes exist, the local tree is canonical. Note in Coverage: `scope: local-aligned (PR; local tree diff)`.
-- **`pr-remote`:** Set `FILES:` from the PR `files` array. Set `DIFF:` from `gh pr diff <number-or-url> --color=never`. If `gh pr diff` fails, stop with an actionable error — do not fall back to checkout. Then drop deleted-file bodies from that saved output the way `--irreversible-delete` does on the local paths, with `awk '/^diff --git /{del=0} del && !/^index /{next} /^deleted file mode /{del=1} {print}'`; never pipe `gh pr diff` straight into the filter, because the pipe hides its failure.
-
-When **`pr-remote`**, before Stage 4:
-
-1. Best-effort fetch PR head without checkout: `git fetch --no-tags origin <headRefName>:refs/review/pr-<number>-head` (substitute PR number from metadata).
-2. Set `PR_HEAD_REF=refs/review/pr-<number>-head` for reviewers and validators only when `git rev-parse refs/review/pr-<number>-head` equals the metadata `headRefOid`. A successful fetch does not prove the ref is the PR head: on a cross-repository PR, `origin` can carry an unrelated branch with the same name, and the PR can move between the metadata call and the fetch. When the fetch fails or the OID differs, omit `PR_HEAD_REF` and note which in Coverage — reviewers must rely on diff hunks only.
-3. Best-effort fetch the PR base without checkout: `git fetch --no-tags origin <baseRefName>`. When it succeeds, resolve a concrete ref with `git rev-parse FETCH_HEAD` and set `PR_BASE_REF` to that SHA — a **real git base ref** reviewers and validators use for file-level git diffs (e.g. `data-migration-reviewer` runs `git diff <PR_BASE_REF> -- db/schema.rb`/`structure.sql`). The `pr:<number-or-url>` logical marker in `BASE:` stays the scope marker; `PR_BASE_REF` is the diffable base. When the fetch fails, omit `PR_BASE_REF` and note in Coverage — schema-drift and other git-diff checks fall back to diff hunks only and must **not** assume `main`.
-4. Include `<pr-scope-mode>pr-remote</pr-scope-mode>` and, when set, `<pr-head-ref>...</pr-head-ref>` and `<pr-base-ref>...</pr-base-ref>` in the Stage 4 review context bundle.
-
-Reviewers and Stage 5b validators in **`pr-remote`** mode must **not** Read/Grep workspace paths for files in `FILES:`. Inspect via `git show <PR_HEAD_REF>:<path>` when `PR_HEAD_REF` is set, otherwise use only the provided diff hunks. **`local-aligned`** uses normal workspace inspection.
+If either endpoint is unavailable, name the missing verification in Coverage; use only the captured remote hunks for checks requiring that missing revision. Do not use the current workspace as a surrogate. Read remote paths using `jj file show -r "$PR_HEAD_REF" -- <path>` from the absolute workspace root when available.
 
 **If a branch name is provided as an argument:**
 
-Substitute the provided branch name as `<branch>`. Do **not** check out `<branch>`.
+If `<branch>` is the uniquely verified source bookmark on the workspace line, take the standalone path. Otherwise do not change the working copy:
 
-If `git rev-parse --abbrev-ref HEAD` equals `<branch>`, use the **standalone (current branch)** path below — same tree, explicit branch name; do not use remote-only diff.
-
-Otherwise diff the remote/local ref **without checkout**:
-
-1. Try `gh pr view <branch> --json baseRefName,url,headRefName` — if a PR exists, prefer the **PR number/URL path** above (same remote diff rules).
-2. Else resolve `<branch>` as `origin/<branch>` or `<branch>` after `git fetch --no-tags origin <branch>` when needed.
-3. Resolve default base branch (same logic as standalone). Compute `BASE=$(git merge-base <base-ref> <branch-ref>)` and `git diff -U10 --irreversible-delete $BASE <branch-ref>`.
-4. If `<branch-ref>` cannot be resolved locally, stop: "Cannot diff branch `<branch>` without checkout. Check out that branch, pass its open PR URL/number, or review the current branch with `base:`."
-
-On success for remote branch diff, set **branch-remote scope**. The working tree is **not** `<branch>`. Include `<pr-scope-mode>branch-remote</pr-scope-mode>` and `<branch-head-ref><branch-ref></branch-head-ref>` in the Stage 4 review context bundle. Reviewers and Stage 5b validators must **not** Read/Grep workspace paths for files in `FILES:`. Inspect via `git show <branch-ref>:<path>` or diff hunks only.
-
-Produce:
-
-```
-echo "BASE:$BASE" && echo "FILES:" && git diff --name-only $BASE <branch-ref> && echo "DIFF:" && git diff -U10 --irreversible-delete $BASE <branch-ref> && echo "UNTRACKED:" && git ls-files --others --exclude-standard
-```
+1. Look up its PR explicitly with `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view <branch> --json baseRefName,url,headRefName)` on the verified GitHub repository. If an associated PR exists, use the PR path.
+2. Otherwise resolve the requested remote bookmark on the verified remote (e.g. `<branch>@origin`, fetching that exact bookmark if needed), or the exact local bookmark when appropriate. If the requested branch cannot be verified, stop rather than picking another ref.
+3. Resolve the verified default base as in standalone; derive a unique comparison base against the pinned branch head. Use that exact pair, set `branch-remote`, and pass `<pr-scope-mode>branch-remote</pr-scope-mode>` and `<branch-head-ref><captured-head-id></branch-head-ref>`. Read sources from that head with `jj file show`, or from the provided hunks.
 
 **If no argument (standalone on current branch):**
 
-Apply the same base-detection logic as branch mode above, using the current branch (i.e., `gh pr view --json baseRefName,url` with no argument defaults to the current branch).
+Snapshot `@` once and capture its ID as the reviewed head. Look up the PR by an explicit, verified source bookmark when known, including the parent of an empty `@`. Prefer that PR's verified base ref, else the verified remote's default bookmark (GitHub `defaultBranchRef` via the scoped `gh repo view`, or a verified project JJ trunk); derive the unique comparison base. If no base can be verified, stop rather than reviewing only `@` versus its parent and missing committed changes.
 
-If no base can be resolved, **stop**. Do not fall back to `git diff HEAD` — a standalone review without the base would only show uncommitted changes and silently miss all committed work on the branch.
+**Materialize the local JJ pair or the verified branch pair.** In the following commands `$base` and `$head` are immutable IDs:
 
-On success, produce the diff:
-
+```bash
+(cd "$workspace_root" && jj --ignore-working-copy diff --from "$base" --to "$head" --name-only)
+(cd "$workspace_root" && jj --ignore-working-copy diff --from "$base" --to "$head" --git --context 10)
 ```
-echo "BASE:$BASE" && echo "FILES:" && git diff --name-only $BASE && echo "DIFF:" && git diff -U10 --irreversible-delete $BASE && echo "UNTRACKED:" && git ls-files --others --exclude-standard
-```
 
-Using `git diff $BASE` (without `..HEAD`) diffs the merge-base against the working tree, which includes committed, staged, and unstaged changes together.
+Use the first result for `FILES:` and the second for `DIFF:`. For every scope, save the successful patch before filtering; retain the path, deletion mode, and index header for each whole-file deletion and strip its body, e.g. `awk '/^diff --git /{del=0} del && !/^index /{next} /^deleted file mode /{del=1} {print}'`. A reviewer that needs a deleted body reads it from the exact comparison base. Treat filtered output only as reviewer context; Stage 1b computes counts from the immutable pair, not that output.
 
-**Whole-file deletions carry no body.** `--irreversible-delete` keeps each deleted file's `deleted file mode` header and path and leaves out its old content, so reviewers do not read code the change removes. A reviewer that needs a deleted body reads it from the review base, as `references/diff-scope.md` states.
-
-**Untracked file handling:** Always inspect `UNTRACKED:`. Untracked paths are out of scope unless staged. When non-empty, list excluded files in Coverage and continue on tracked changes only — never stop or prompt.
+**Untracked file handling.** The local review includes everything JJ tracks in the captured `@`, including new files that snapshot auto-tracks. Out-of-snapshot paths are out of scope. Check snapshot/status warnings and in local scope compare the worktree file inventory against `jj --ignore-working-copy file list -r "$head"` if needed to identify untracked paths; exclude workspace metadata, and do not list ignored files as review changes. Record excluded untracked paths, or an inability to establish the exclusion list, in `UNTRACKED:` and Coverage. Never read unrelated files in a remote review. If local inputs change after capture, use the pinned sources for evidence and recheck alignment before applying anything.
 
 ### Stage 1b: Compute scope signals (cheap, deterministic)
 
 Derive deterministic facts once with `scripts/review-scope.py` from this skill's directory. The helper validates the endpoints, counts changed lines, derives path classes, and reports floors. It never awards lite. Do not reproduce those mechanics in prose or estimate them from diff hunks. The invocation below is the helper's contract: run it directly rather than inspecting the script or probing its `--help`, unless it actually fails with an incompatibility.
 
-Set `SCOPE_MODE` to the Stage 1 scope mode and set `DIFF_A`/`DIFF_B` to its two endpoints:
-- **`local-aligned` / standalone / `base:`** — `DIFF_A="$BASE"` (a real SHA/ref), `DIFF_B` empty (diffs base vs working tree).
-- **`pr-remote` / `branch-remote`** — `DIFF_A=<PR_BASE_REF>`, `DIFF_B=<PR_HEAD_REF>` (or `<branch-head-ref>`) — the fetched refs from Stage 1.
+Set `SCOPE_MODE` to the Stage 1 scope mode and `DIFF_A`/`DIFF_B` to the exact captured comparison base and head. Omit neither flag, even if an unavailable remote endpoint means its value is empty. Do not recompute a merge base here.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
 if [ "$SCOPE_MODE" = "pr-remote" ] || [ "$SCOPE_MODE" = "branch-remote" ]; then
-  "$PY" "$SKILL_DIR/scripts/review-scope.py" --base "${DIFF_A:-}" --head "${DIFF_B:-}" --docs-root "<root>";
+  (cd "$workspace_root" && "$PY" "$SKILL_DIR/scripts/review-scope.py" --base "${DIFF_A:-}" --head "${DIFF_B:-}" --docs-root "<root>")
 else
-  "$PY" "$SKILL_DIR/scripts/review-scope.py" --base "$DIFF_A" --docs-root "<root>";
+  (cd "$workspace_root" && "$PY" "$SKILL_DIR/scripts/review-scope.py" --base "$DIFF_A" --head "$DIFF_B" --local --docs-root "<root>")
 fi
 ```
 
-Remote scope always passes both endpoint flags, even when a best-effort fetch left one value empty; the helper then refuses to compute rather than comparing the fetched base to the unrelated local worktree. Load the JSON result. `hard_block_full` is a floor for the Review depth gate in `references/modes-and-output.md`; it covers the named hard-block classes, uncounted files, and a `size_band` of `large` (executable non-test changed lines at the full floor). `silent_pass_classes` names guards for consequence assessment under that gate, not a depth floor. Neither awards lite, and a count below the floor decides nothing on its own. Whole-file deletions are not in any of the line counts above: the helper lists them in `deleted_files`, counts their executable non-test lines in `deleted_exec_nontest_lines`, and bands that count in `deleted_band` (`none`, `small`, or `large`), which the gate reads. `signals` are path heuristics, not selection decisions and not a lite block. After this stage, apply that gate before reading any later reference. On the full spine, Stage 3 still judges content-based risk such as auth, payments, mutation, external I/O, concurrency, and process execution. Use `test_files_changed`, `agent_surface`, `has_learnings_corpus`, and `declared_packs` as inputs to the conditions that select generic reviewers, not as automatic spawn decisions. `declared_packs` reports whether the local CE config names any Compound Pack, read from the config alone (nothing is resolved, so `pack_roots` is always 0); the learnings selection rule in `references/persona-catalog.md` decides what that fact selects on the full spine, and `references/depth-paths.md` decides how the lite and focused paths use it. It describes the local checkout, so the helper evaluates it only in local scope: in remote scope it is `null` and no resolver runs. In local scope, `null` means the helper could not tell; read the config's `packs:` key yourself.
+An empty, invalid, or ambiguous endpoint yields unknown scope and forces full review; it never substitutes the local `@`. `hard_block_full` covers the named path classes, uncounted files (including unmarked binary and conflicted files), and `size_band: large` (at least 200 executable non-test added-plus-deleted lines). Whole-file deletions are excluded from the executable size floor; the helper lists them in `deleted_files` and separately reports `deleted_exec_nontest_lines` and `deleted_band`. The comparison base's root and nested `.gitattributes` are read with `jj file show`. Last matching `linguist-generated` attribute wins, including a nested rule; `-linguist-generated` or `linguist-generated=false` clears it. Head-only rules do not apply. List `generated_files` in Coverage on every path: these remain in the review but contribute neither size counts nor `uncounted_files` even when binary. A failed scope calculation does not establish that there are no generated files.
+
+`silent_pass_classes` names guards for consequence assessment, and `signals` are path heuristics. Neither awards lite, and a count below the floor decides nothing on its own. After this stage apply the depth gate before reading any later reference. Stage 3 still judges content-based risk. Use `test_files_changed`, `agent_surface`, `has_learnings_corpus`, and `declared_packs` as reviewer-selection inputs. `declared_packs` comes from local config alone (`pack_roots` is always 0); it is `null` in remote scope and no resolver runs. In local scope, `null` means the helper could not tell; read the config's `packs:` key yourself.
 
 ### Stage 1c: Map criteria files to changed paths
 
@@ -147,16 +103,14 @@ Candidates are `CODING_STANDARDS.md`, `CLAUDE.md`, and `AGENTS.md` at any depth.
 Create the review run directory now. Every path, lite or full, writes its artifacts there:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-RUN_ID=$(date +%Y%m%d-%H%M%S)-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' ');
-RUN_DIR="$SCRATCH_ROOT/ce-code-review/$RUN_ID";
-(umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1;
-echo "$RUN_DIR";
+SCRATCH_ROOT="$workspace_root/.tmp/rocketclaw/ce-code-review"
+for dir in "$workspace_root/.tmp" "$workspace_root/.tmp/rocketclaw" "$SCRATCH_ROOT"; do
+  [ ! -L "$dir" ] && (umask 077; mkdir -p "$dir") &&
+    [ ! -L "$dir" ] && [ -O "$dir" ] && [ -w "$dir" ] || exit 1
+done
+RUN_DIR=$(umask 077; mktemp -d "$SCRATCH_ROOT/$(date +%Y%m%d-%H%M%S)-XXXXXXXX") || exit 1
+RUN_ID=${RUN_DIR##*/}
+echo "$RUN_DIR"
 ```
 
 ### Stage log

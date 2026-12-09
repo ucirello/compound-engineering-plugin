@@ -48,6 +48,8 @@ Documentation complete
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
+For a delegated Full run, also report whether the source session was imported and used, and `Compound Pack destination: <not eligible | eligible, not applied — writable pack options>`. Give the parent the final doc path and any discoverability gap to offer with consent. If the source could not be imported, name the error in the skipped report. The parent relays the report and path and handles eligible consented follow-up only; it does not run capture again.
+
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
 
 ```
@@ -114,7 +116,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Research workers edit tracked paths | Phase 1 workers write only scratch artifacts under `<run-dir>` and return the path; the capture orchestrator, including a delegated Full orchestrator, writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

@@ -9,7 +9,7 @@ Default to the host's blocking question tool already in the current tool list (m
 ## Config keys
 
 - `feedback_sources` is the list of source entries. Each carries a `type` (`slack`, `github-issues`, `email`), its target, the standing-approved ack action, an optional close-out action, and an optional `sensitive: true`. Presence of this key means the skill is configured.
-- `sweep_state_path` is the path to the state file, established at setup; fallback `<root>/feedback-sweep/state.yml`. A repo-internal path means committed mode: the state file is committed each run and must not be gitignored. A path outside the repo (e.g. under `/tmp`) means machine-local mode: the state file is never committed, and only the plan is.
+- `sweep_state_path` is the path to the state file, established at setup; fallback `<root>/feedback-sweep/state.yml`. Resolve paths against the absolute workspace root and classify by their real location. State inside the workspace, outside `.tmp/`, is committed mode and must be trackable. State under the workspace's ignored `.tmp/` or at a previously configured external path is machine-local: only the plan is committed. Shared-branch mode requires committed state.
 - `sweep_lease_ttl_minutes` is the single-writer lease staleness threshold; default `60`. Passed to `lease-acquire` in 2a.
 - `sweep_shared_branch` is `true` when the state file lives on a shared branch that multiple checkouts push to (see 2a topology); default `false`.
 - `sweep_ack_cap` is the integer circuit-breaker threshold; default `25`.
@@ -23,6 +23,8 @@ Resolve once and reuse for the entire run:
 
 ## Engine invocation
 
+Resolve the target's absolute `workspace_root` once and run repository commands there, for example `(cd "$workspace_root" && jj status)`. See the [JJ command reference](https://docs.jj-vcs.dev/latest/cli-reference/). For every repository-scoped `gh` call in this workflow or its prompts, acquire the backend root first and stop that call if acquisition fails: `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh ...)`. Keep the explicit target repository or hostname on calls that already specify one; `GIT_DIR` provides workspace context, not source identity. Pass `workspace_root` to subagents.
+
 Every Bash call that runs the bundled engine sets `SKILL_DIR` inline (shell state does not persist between calls):
 
 ```bash
@@ -33,12 +35,18 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 #### 2a. Acquire lease + validate
 
+**Shared-branch preflight** (`sweep_shared_branch: true`): resolve the authorized shared bookmark and remote for this checkout; never guess. Use a checkout that no other sweep is using. Fetch just the verified bookmark from that remote with `jj git fetch --remote "exact:$remote" --branch "exact:$bookmark"` and capture its unique remote commit ID. Before reading or acquiring state, verify `@` has that commit as its sole parent and the state and plan paths are unchanged and conflict-free. Verify the local bookmark is absent or points at that same base with no conflict; a divergent bookmark, uncommitted sweep state, or an ambiguous target is a blocker. Start on an aligned checkout or preserve pending work and stop if alignment cannot be established safely.
+
 `lease-acquire --state <state> --writer <writer> --ttl-minutes <sweep_lease_ttl_minutes>`:
 - `LOCKED` means another live writer holds it. Record the outcome and stop: `run-record --state <state> --writer <writer> --outcome aborted-locked --counts '{}' --timestamp <ISO now>`, report that a concurrent sweep is running, and exit. This record is safe against the mid-sweep holder: the engine serializes every state write with an OS advisory lock, so it cannot clobber the holder's concurrent upserts (see `references/state-schema.md`).
 - `STALE-RECLAIMED` means an expired lease was taken over. Proceed, and note the takeover in the final summary.
 - `OK` means proceed.
 
-**Shared-branch topology** (`sweep_shared_branch: true`): before any source-side write, `git add` the state file, commit, and push it. A rejected push means another writer won the branch. Fetch and rebase, re-run `lease-acquire`, and if the lease is still not yours, back off (record `aborted-locked` and stop). Only once your lease is pushed and confirmed do you touch a source.
+**Shared-branch publication:** use the composition and commit rules below to commit only `<state>`, describing the sweep lease acquisition. Verify the committed change has the fetched base as its sole parent and contains only the intended state change. Set the verified shared bookmark to that exact commit with `jj bookmark set "$bookmark" -r "$lease_commit"` and push only that bookmark with `jj git push --remote "exact:$remote" --bookmark "exact:$bookmark"`. Re-fetch the exact remote bookmark and verify it points to the pushed commit. Read the state in that revision with `(cd "$workspace_root" && jj file show -r "$lease_commit" -- "$state_path")`, using the workspace-relative state path, and verify it names this unexpired writer before any source-side write.
+
+If the push or confirmation fails, stop source writes. Fetch to distinguish contention from a transport, permission, or configuration failure. On contention, reacquire only from the newly fetched remote tip with its state intact and repeat the push gate; never rebase a losing lease change over the winner's state. Preserve the rejected change for recovery and retry only if this can be done safely. If another writer still holds the lease, record `aborted-locked` locally and stop without pushing the record over the winner. For an uncertain push result, proceed only if the exact remote commit and writer can be confirmed.
+
+The committed lease's expiry is authoritative across machines; local state updates do not extend it remotely. Before source-side writes verify the remote tip still points to the confirmed lease and that the operation can finish within its unexpired term. Stop before expiry if the run cannot finish in time; report it as partial. Never treat a local refresh as permission to continue.
 
 Then run `validate --state <state>`. This is a lease-agnostic repair. Note in the summary any ids it downgrades from `closed` to `fix_pending`.
 
@@ -49,6 +57,7 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 For each entry in `feedback_sources`, dispatch a generic subagent at the **extraction tier** (`references/model-tiers.md`) seeded with:
 - the matching persona file contents (`references/sources/<type>.md`),
 - the source's config entry verbatim,
+- the absolute `workspace_root`,
 - the current cursor from `cursor-get --state <state> --source <source-id>`.
 
 The persona returns mapped items (`id`, `origin`, `author_class`, `body`, `media`, identity-scoped `existing_ack`, `existing_closeout`) or one of its degrade/skip sentences. Personas report facts and never advance cursors.
@@ -78,8 +87,8 @@ A failed ack write -> upsert the item as `ack_deferred` and hold the cursor (do 
 Resolve and create media scratch with this shell block, substituting the current run id:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
+workspace_root=$(jj workspace root 2>/dev/null) || workspace_root=$(pwd -P) || exit 1;
+SCRATCH_ROOT="$workspace_root/.tmp";
 if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
 (umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
 if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
@@ -106,7 +115,7 @@ Check every nonterminal item from a readable `github-issues` source by id, since
 - `Could not resolve to an issue` -> set `source_gone`.
 - Any other failure (rate limit, auth, transport, a repository that does not resolve) -> leave the item unchanged, stop checking this source, and note it in the summary. The next run checks again.
 
-For each eligible `fix_pending` item and each item closed as completed, verify the claimed fix against the checkout's default branch. **Validate its shape before it reaches any git/gh command:** accept only a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`); anything else is an unverified claim. Strip a number's leading `#` and quote the substituted value.
+For each eligible `fix_pending` item and each item closed as completed, verify the claimed fix against the checkout's default branch. **Validate its shape before it reaches any `jj` or `gh` command:** accept only a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`); anything else is an unverified claim. Strip a number's leading `#` and quote the substituted value.
 
 PR numbers are repository-scoped. For GitHub Issues items, a stored bare number belongs to the resolved source identity; a `closedByPullRequestsReferences` number belongs to the identity in that PR's URL. For other source types, retain the existing convention that bare fix numbers refer to the checkout. Try the eligible stored ref first, then eligible closing PRs, and retain the first verified candidate as `fix_ref`.
 
@@ -135,8 +144,41 @@ Interactive only. For items needing a product call, ask the user, grouped by cat
 
 Render the handoff invocation exactly as the skill body's 2i section states.
 
-- **Commit.** `git add` ONLY `<root>/plans/feedback-sweep-plan.md` plus `<state>` when it is repo-internal (never `-A`; machine-local state under `/tmp` is never committed), then commit `docs(sweep): feedback sweep <date>`. A commit failure is reported, not fatal. In local-commit mode, never push. In shared-branch mode (`sweep_shared_branch: true`), fetch, rebase, and push the final commit.
 - **Record the run.** `run-record --state <state> --writer <writer> --outcome <completed|partial|failed> --counts '<per-source JSON>' --timestamp <ISO now>`.
-- **Release.** `lease-release --state <state> --writer <writer>`.
+- **Release.** `lease-release --state <state> --writer <writer>`. This comes after the last source-side write and after the local commit in local-commit mode, so that commit remains protected by the local lease. Never release or publish over a lease held by another writer.
+- **Commit.** Commit only the changed sweep plan and committed-mode state. Skip if neither changed. Report a commit failure without suppressing run recording, lease release, or the summary. In local-commit mode, never push. In shared-branch mode, commit after run recording and successful lease release so the final state on the shared bookmark reflects both. Verify the final commit has the confirmed lease commit as its sole parent and that the remote still points there and the published lease has not expired. Move and push only the verified shared bookmark as in 2a, then fetch and verify the final commit on the remote. If the remote advanced, expiry passed, or the final push cannot be confirmed, retain the local result and report the blocker. Never rebase or push stale state over a newer lease.
 - **Summary** (always emit): new items by source; recordings analyzed, each with its one-line finding; closed items with their fix evidence; `source_closed` items with their close reason; the `ack_deferred` / `manual_stuck` / needs-attention list; any circuit-breaker or stale-reclaim note; and always the plan path with the handoff line:
+
+### Compose and commit a sweep change (2a and 2i)
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the Go guide in full. Resolve the relevant history head from this task (the verified shared base for 2a, or the parent history of the sweep change for 2i). Read several complete descriptions from the absolute target workspace: `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')`. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Follow project instructions and the repository's observed syntax whenever they differ from the Go guidance; apply compatible Go guidance for clarity and structure. With no history, use explicit project and user instructions and the Go guide without inventing a repository precedent.
+
+The following verbatim excerpts are Go source guidance, not a repository template:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Describe the lease acquisition in 2a, and the feedback sweep and run date in 2i. Inspect the owned diff; if it includes unrelated edits to the same files, stop rather than commit them. Use `(cd "$workspace_root" && jj commit -m "$message" -- "${owned_filesets[@]}")` with a nonempty array of literal `file:` filesets for the exact workspace-relative files: state only in 2a; changed plan and committed-mode state in 2i. Quote or escape fileset literals as required by JJ. Never include machine-local state, lock files, or media. Verify the new commit and leave any unrelated working-copy diff in the working copy.
 

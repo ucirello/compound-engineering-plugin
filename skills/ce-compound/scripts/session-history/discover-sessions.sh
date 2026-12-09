@@ -145,7 +145,8 @@ discover_pi() {
 # and ":" encoded as "-" (session-paths.ts getDefaultSessionDirName /
 # encodeLegacyAbsoluteSessionDirName). This raw scheme predates the hashed
 # scheme and is current again since omp 17.2.9 (#7646 restored it and removed
-# automatic migration), so buckets in the wild use both shapes. Canonicalize
+# automatic migration), so buckets in the wild use both shapes. The OS temp
+# path here decodes historical buckets; the helper never writes there. Canonicalize
 # with physical paths so symlinked cwds resolve to the same bucket, mirroring
 # omp's resolveEquivalentPath. Prints nothing when the cwd cannot be resolved.
 encode_omp_raw_cwd() {

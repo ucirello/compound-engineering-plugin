@@ -28,10 +28,10 @@ If the dispatch prompt arrives without a `sessions` array, or with an empty arra
 These rules apply at all times during synthesis.
 
 - **Read only the paths the orchestrator gave you.** Use the platform's native file-read tool (e.g., `Read` in Claude Code) on each `path`. Do not read source session files under the platform session roots (defaults: `~/.claude/projects/`, `~/.codex/sessions/`, `~/.cursor/projects/`, `~/.pi/agent/sessions/`, `~/.omp/agent/sessions/`, `$XDG_DATA_HOME/omp/sessions`; relocated when `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, or `PI_CONFIG_DIR` is set). Those files are MB-scale and would blow the context window. The orchestrator already extracted what is relevant.
-- **Never invoke the Skill tool.** This agent runs in subagent context where Skill calls deadlock. The orchestrator has already done all extraction; you only synthesize.
+- **Synthesize from the supplied files only.** The orchestrator has already done all extraction. A delegated Full capture can supply a reduced OpenCode export marked as its primary source; read that file, never the raw export or OpenCode's SQLite database or internal storage.
 - **Never extract or reproduce tool call inputs/outputs verbatim.** Summarize what was attempted and what happened.
 - **Never include thinking or reasoning block content.** Claude Code thinking blocks are internal reasoning; Codex reasoning blocks are encrypted. Neither is actionable. The skeleton extractor already strips these. Do not report them if any survived.
-- **Never analyze the current session.** Its conversation history is already available to the caller; the orchestrator already excluded it from the dispatch payload.
+- **Exclude the orchestrator's own session.** In a delegated Full capture that is the child session, not the passed parent/source session. Include the supplied primary source even if it is the current conversation from the parent's perspective.
 - **Never make claims about team dynamics or other people's work.** This is one person's session data.
 - **Never write any files.** Return text findings only.
 - **Report technical content, not personal content.** Sessions contain everything: credentials, frustration, half-formed opinions. Use judgment about what belongs in a technical summary and what does not.

@@ -27,10 +27,20 @@ Start or attribute the dev server per `references/run.md`, "Start and hand off",
 
 ## Run directory and endpoint
 
-Create the run directory the helper owns under the private scratch root (it will hold bearer tokens and the full session log, so the shipped preamble's ownership, symlink, and permission checks are required); everything the session writes lives under it:
+Create the run directory the helper owns under the private scratch root (it will hold bearer tokens and the full session log, so the ownership, symlink, and permission checks are required); everything the session writes lives under it. Set `LOCAL_ROOT` to the verified absolute JJ workspace root, or to the verified absolute project root if there is no JJ repository. If local scratch is unavailable, report the blocker and offer traditional:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)"; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)"; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && chmod 700 "$SCRATCH_ROOT" || { echo "unsafe scratch root: $SCRATCH_ROOT" >&2; exit 1; };
+LOCAL_ROOT="<verified absolute workspace or project root>"
+LOCAL_TMP="$LOCAL_ROOT/.tmp"
+SCRATCH_ROOT="$LOCAL_TMP/ce-polish-live-$(id -u)"
+if ! { [ ! -L "$LOCAL_TMP" ] && (umask 077; mkdir -p "$LOCAL_TMP") &&
+       [ ! -L "$LOCAL_TMP" ] && [ -O "$LOCAL_TMP" ] &&
+       [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") &&
+       [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] &&
+       [ -w "$SCRATCH_ROOT" ] && chmod 700 "$SCRATCH_ROOT"; }; then
+  echo "unsafe scratch root: $SCRATCH_ROOT" >&2
+  exit 1
+fi
 LIVE_ROOT="$(mktemp -d "$SCRATCH_ROOT/ce-polish-live-XXXXXX")" && chmod 700 "$LIVE_ROOT" && echo "$LIVE_ROOT"
 ```
 

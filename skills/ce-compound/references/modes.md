@@ -6,9 +6,17 @@
 /ce-compound mode:non-interactive depth:full [context]
 ```
 
-An interactive run picks its own depth rather than asking the user. Default to **Full**. Choose **Lightweight** only when the session is near its context limit.
+An interactive capture picks its own route without asking. Default to **Full** in this session. Near the context limit, delegate **Full** as described below. Choose **Lightweight** only if that delegation is unavailable.
 
 A non-interactive run takes its depth only from an explicit token, and at most one depth token is accepted. `depth:lightweight` routes directly to Lightweight Mode. `depth:full` or no depth token enters Full Mode, including its automatic session-history probe. A non-interactive call carrying no depth token therefore behaves as it always has. Non-interactive lightweight asks no blocking questions and launches no subagents. If the invocation carries an unknown `depth:` token, multiple `depth:` tokens, or a `depth:` token without non-interactive intent, do not guess: emit the non-interactive failure report with the reason and end with `Documentation skipped`.
+
+## Interactive handoff under context pressure
+
+1. Check the native tool and delegation permission first; if unavailable, use step 4. Read the source session ID with the shell tool (`printf '%s\n' "${OPENCODE_SESSION_ID:-}"`); never guess it or recover it from memory. Resolve the absolute source workspace with `jj workspace root`. If either is missing, report that the Full handoff is blocked and stop without guessing the source.
+2. Tell one fresh native OpenCode `general` subagent to load `ce-compound` with `mode:non-interactive depth:full`. Pass the source session ID, title when known, absolute workspace root, path of any learning already written by this run, and a one-sentence problem topic. Do not digest the conversation for it. The child starts with the source export in `references/session-history.md`, uses it as primary evidence before preconditions or drafting, and checks the passed learning path before deciding whether to update or create a doc.
+3. This skill explicitly requests delegation when the host permits user- or skill-requested subagents. Use OpenCode's native subagent tool and follow the actual permission rule. Inherit the current model unless a model override is authorized; when authorized, resolve the requested/configured model through `opencode.models`. Classify actual launch errors: correct a rejected argument once, queue transient capacity limits, and respect a prohibition, denial or exhausted nesting depth without retrying through shell or another harness.
+4. If delegation is unavailable because the native tool is missing, permission is denied or prohibited, or nesting depth is exhausted, name the cause and use Lightweight. A child that launched and could not export or verify the source reports that failure; its failure is not a signal to run a second capture.
+5. Relay the child's report and learning path, then offer only the eligible interactive steps it reported as unapplied, with the usual consent: a discoverability instruction-file edit and a Compound Pack destination. Follow `references/refresh-and-discoverability.md` and `references/assembly.md`. Reuse the child's verified guidance for a consented pack rule and do not re-edit the learning or repeat Full capture.
 
 Lightweight mode skips session history entirely; non-interactive Full runs the same automatic probe, which asks nothing and so preserves the non-interactive contract.
 

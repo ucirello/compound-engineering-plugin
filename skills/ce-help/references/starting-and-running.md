@@ -1,4 +1,4 @@
-# Starting out, cost, and adapting CE
+# Starting out, cost, and adapting the workflow
 
 `docs/` and `README.md` paths are public pages. `SKILL.md` gives their URLs.
 
@@ -18,9 +18,9 @@ Name the expensive runs this user is actually making, and what reduces each one.
 - After `ce-commit-push-pr` hands off to `ce-babysit-pr`, a standing watch runs until the PR is ready, blocked, out of budget, merged, or closed. Config can opt out of that handoff.
 - `ce-optimize` and `ce-retune` run measured loops, so their cost grows with the number of runs.
 
-## Adapting CE to a project
+## Adapting RocketClaw to a project
 
-- `.compound-engineering/config.yaml` holds per-skill defaults, such as artifact format, the artifact folder, and cross-model review.
+- `.rocketclaw/config.yaml` holds per-skill defaults, such as artifact format, the artifact folder, and cross-model review.
 - Compound Packs are an experimental way to declare prescriptive rules, in a local folder or a shared repo, that planning grounds in and review checks work against. `ce-setup pack:<id>` scaffolds one.
 - `ce-setup standards` drafts or refreshes the project's coding standards and review docs.
 - A standing instruction in the project's agent instructions makes a skill run automatically at the right point. The "Make it automatic" sections of the `ce-plan`, `ce-work`, and `ce-noslop` guide pages give the wording, and `ce-setup` offers the one for `ce-compound`.

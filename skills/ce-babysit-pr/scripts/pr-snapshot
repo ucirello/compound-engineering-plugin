@@ -33,6 +33,7 @@ Subcommands:
 so the diff logic is testable without a live PR.
 """
 import argparse
+import base64
 import errno
 import hashlib
 import json
@@ -47,7 +48,10 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from http.client import HTTPException
 from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -289,25 +293,79 @@ def _iso(dt):
     return dt.isoformat()
 
 
+@lru_cache(maxsize=1)
+def _github_context(start_dir):
+    root = subprocess.run(
+        ["jj", "workspace", "root"], cwd=start_dir, capture_output=True, text=True,
+        encoding="utf-8",
+    )
+    if root.returncode != 0 or not os.path.isabs(root.stdout.strip()):
+        raise SystemExit(f"Cannot resolve the JJ workspace for gh: {root.stderr.strip()}")
+    workspace_root = root.stdout.strip()
+    git_dir = subprocess.run(
+        ["jj", "--ignore-working-copy", "git", "root"], cwd=workspace_root,
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    if git_dir.returncode != 0 or not os.path.isabs(git_dir.stdout.strip()):
+        raise SystemExit(f"Cannot resolve the Git backend for gh: {git_dir.stderr.strip()}")
+    return workspace_root, git_dir.stdout.strip()
+
+
 def _run(cmd):
-    # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output, and a host that exports them
-    # (observed under orca) makes every JSON read unparsable. Pin plain output regardless of caller env.
-    env = os.environ.copy()
+    # gh honors CLICOLOR_FORCE / GH_FORCE_TTY even for --json output.
+    workspace_root, git_dir = _github_context(os.getcwd())
+    env = dict(os.environ, GIT_DIR=git_dir)
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
+    return subprocess.run(cmd, cwd=workspace_root, capture_output=True, text=True,
+                          encoding="utf-8", env=env)
 
 
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
-    return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
-    )
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _advertised_base_oid(host, owner, name, ref):
+    """Read the exact advertised branch over smart HTTPS, independent of PR GraphQL."""
+    hostname = host or "github.com"
+    exact_ref = f"refs/heads/{ref}".encode()
+    url = (f"https://{hostname}/{quote(owner, safe='')}/{quote(name, safe='')}.git"
+           "/info/refs?service=git-upload-pack")
+    try:
+        auth = subprocess.run(["gh", "auth", "token", "--hostname", hostname],
+                              capture_output=True, text=True, timeout=10)
+        headers = {"Accept": "application/x-git-upload-pack-advertisement"}
+        if auth.returncode == 0 and auth.stdout.strip():
+            credentials = f"x-access-token:{auth.stdout.strip()}".encode()
+            headers["Authorization"] = "Basic " + base64.b64encode(credentials).decode("ascii")
+        with build_opener(_NoRedirect()).open(Request(url, headers=headers), timeout=30) as response:
+            if response.headers.get_content_type() != headers["Accept"]:
+                return None
+            if response.read(4) != b"001e" or response.read(26) != b"# service=git-upload-pack\n":
+                return None
+            if response.read(4) != b"0000":
+                return None
+            matches = []
+            while True:
+                prefix = response.read(4)
+                if prefix == b"0000":
+                    return matches[0] if len(matches) == 1 else None
+                length = int(prefix, 16)
+                if length <= 4:
+                    return None
+                packet = response.read(length - 4)
+                if len(packet) != length - 4:
+                    return None
+                oid, _, advertised = packet.rstrip(b"\n").split(b"\0", 1)[0].partition(b" ")
+                if advertised == exact_ref:
+                    oid = oid.decode("ascii")
+                    if not _valid_oid(oid):
+                        return None
+                    matches.append(oid)
+    except (OSError, HTTPException, ValueError, subprocess.TimeoutExpired):
+        return None
 
 
 def _run_checked(cmd, label):
@@ -517,31 +575,10 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     ])
     current_oid = (r.stdout or "").strip()
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
-        exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
-        try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
-            ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
-    if r.returncode != 0 or not _valid_oid(current_oid):
+        current_oid = _advertised_base_oid(host, owner, name, ref)
+    elif r.returncode != 0:
+        return base
+    if not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
     if not (_valid_oid(graphql_oid) and _valid_oid(head_oid)):
@@ -773,6 +810,58 @@ query($owner:String!,$repo:String!,$pr:Int!){
             else (MANAGER_PROBE_ERROR, None, default_branch))
 
 
+def _fetch_remote_stack(pr, owner, name, host, target_url):
+    """Read repository-scoped membership, including stacks linked without a local catalog."""
+    result = _run([
+        "gh", "api", *_host_args(host),
+        f"repos/{owner}/{name}/stacks?pull_request={pr}",
+    ])
+    if result.returncode != 0:
+        return MANAGER_PROBE_ERROR, None
+    try:
+        stacks = json.loads(result.stdout)
+        if not isinstance(stacks, list):
+            return MANAGER_PROBE_ERROR, None
+        if not stacks:
+            return MANAGER_ABSENT, None
+        if len(stacks) != 1 or not isinstance(stacks[0], dict):
+            return MANAGER_PROBE_ERROR, None
+        stack = stacks[0]
+        if type(stack["number"]) is not int or stack["number"] <= 0:
+            return MANAGER_PROBE_ERROR, None
+        base = stack["base"]["ref"]
+        members = stack["pull_requests"]
+        if not isinstance(base, str) or not base or not isinstance(members, list):
+            return MANAGER_PROBE_ERROR, None
+        entries = []
+        seen = set()
+        for position, member in enumerate(members, 1):
+            number, state, draft = member["number"], member["state"], member["draft"]
+            if (type(number) is not int or number <= 0 or number in seen
+                    or state not in ("open", "closed") or type(draft) is not bool):
+                return MANAGER_PROBE_ERROR, None
+            seen.add(number)
+            merged = bool(member.get("merged_at"))
+            entries.append({
+                "position": position,
+                "number": number,
+                "url": f"https://{host or 'github.com'}/{owner}/{name}/pull/{number}",
+                "name": member["head"]["ref"],
+                "head": member["head"]["sha"],
+                "state": "MERGED" if merged else state.upper(),
+                "is_merged": merged,
+                "isDraft": draft,
+                "needs_rebase": None,
+            })
+        chain = _chain_from_entries(
+            entries, pr, "stacks-rest", base, manager_id=stack.get("node_id") or stack.get("id"),
+            manager_number=stack["number"], target_url=target_url,
+        )
+    except (KeyError, TypeError, ValueError):
+        return MANAGER_PROBE_ERROR, None
+    return (MANAGER_CONFIRMED, chain) if chain else (MANAGER_PROBE_ERROR, None)
+
+
 def _manual_relationships(pr, repo, base_ref_name, head_ref_name, owner, name,
                           host=None, default_branch=None, cross_repository=False):
     """Find ordinary parent/children with narrow read-only branch filters.
@@ -813,19 +902,25 @@ def fetch_pr_chain(pr, repo, url, base_ref_name, head_ref_name, owner, name, hos
                    cross_repository=False):
     """Classify manager membership and ordinary dependency relationships without mutation.
 
-    The local manager is the fast/rich path, but its output is accepted only when it contains the
-    requested PR. `gh stack view` has no target argument and may describe a different current stack.
+    Use exact repository-scoped remote membership independently of the checkout.
+    Legacy local and GraphQL probes can independently confirm membership.
     """
-    local = _run(["gh", "stack", "view", "--json"])
-    if local.returncode == 0:
-        try:
-            chain = _chain_from_stack_view(json.loads(local.stdout), pr, url)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            chain = None
-        if chain:
-            return chain
-
-    manager_status, chain, default_branch = _fetch_graphql_stack(pr, owner, name, host)
+    manager_status, chain = _fetch_remote_stack(pr, owner, name, host, url)
+    default_branch = None
+    if manager_status == MANAGER_PROBE_ERROR:
+        local = _run(["gh", "stack", "view", "--json"])
+        if local.returncode == 0:
+            try:
+                chain = _chain_from_stack_view(json.loads(local.stdout), pr, url)
+            except (TypeError, ValueError):
+                chain = None
+            if chain:
+                return chain
+        fallback_status, chain, default_branch = _fetch_graphql_stack(pr, owner, name, host)
+        if fallback_status in (MANAGER_CONFIRMED, MANAGER_ABSENT):
+            manager_status = fallback_status
+    if default_branch is None:
+        default_branch = _fetch_default_branch(owner, name, host)
     if manager_status == MANAGER_CONFIRMED:
         chain["default_branch"] = default_branch
         return chain
@@ -1394,7 +1489,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted in the workspace's local .tmp across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):

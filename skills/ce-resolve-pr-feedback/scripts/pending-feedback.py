@@ -245,6 +245,20 @@ def inspect_publication(record: dict) -> dict:
     return proof
 
 
+def default_handoff_path() -> Path:
+    cwd = Path.cwd()
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=cwd, capture_output=True, text=True, check=False,
+        )
+        root = Path(result.stdout.rstrip("\n")) if result.returncode == 0 else cwd
+    except FileNotFoundError:
+        root = cwd
+    scratch = root / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    return Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback-")) / "pending.json"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -257,7 +271,7 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        path = Path(args.path).absolute() if args.path else default_handoff_path()
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

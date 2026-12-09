@@ -21,12 +21,14 @@ A corpus that degrades on a new model is a measurement problem before it is a wr
 This skill cannot run without a way to observe behavior. Check for all three, and name whichever is missing:
 
 1. **A run archive or a harness that produces one** — per-run logs carrying the tool-call trace, a terminal marker, token counts, and the final message.
-2. **A build selector** — the harness can point a run at a specific source checkout of the corpus (a `--plugin-dir`-style override, a configurable skills path, an env var), so two builds are comparable under one runner.
+2. **A build selector** — the OpenCode benchmark runner can point a run at a specific source checkout of the corpus (for example, through a configurable skills path), so two builds are comparable under one runner.
 3. **A repeatable task** the corpus actually executes end to end.
 
 If any is missing, **stop and say so**, naming what to build. Do not fall back to a static audit and present it as retuning: an audit can say what looks cuttable and never whether cutting helped. An audit-only pass is a legitimate thing to want; it is a different request.
 
 State the target model and the harness you found before continuing.
+
+Use native OpenCode subagents for the dispatches requested below. If the host permits user- or skill-requested delegation, these instructions satisfy its skill-requested condition. Check delegation permission, model-selection permission, and available nesting depth separately. Keep project model settings and requested tiers authoritative; when overrides are allowed, resolve exact choices with `opencode.models`. Otherwise inherit the model if it meets the role's requirements and disclose any unmet model requirement. Classify launch failures from the actual error (prohibition or denial, model argument, nesting or capacity, or unavailable tool); do not bypass them through shell or another harness. If independent reviewers cannot run, the audit is blocked.
 
 ## The phases
 

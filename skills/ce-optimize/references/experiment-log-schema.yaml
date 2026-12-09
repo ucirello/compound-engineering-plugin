@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .context/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -48,6 +48,29 @@ structure:
     type: string
     format: "ISO 8601 timestamp"
     required: true
+
+  workspaces:
+    type: array
+    required: false
+    description: "Run-owned isolation receipts, persisted before workspace creation; older logs may omit them"
+    items:
+      type: object
+      children:
+        experiment:
+          type: integer
+        purpose:
+          type: string
+          description: "Experiment, confirmation, integration, or coordinator isolation"
+        name:
+          type: string
+        path:
+          type: string
+          description: "Absolute workspace root"
+        base_sha:
+          type: string
+        owner:
+          type: string
+          description: "Run ID and lifecycle owner"
 
   baseline:
     type: object
@@ -453,7 +476,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Full commit ID under the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string

@@ -12,22 +12,21 @@ Dispatch is tiered by task shape, never hardcoded to a model name:
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+Use `opencode.models` for available models and native OpenCode subagents for the scout briefs. This skill explicitly requests the scout dispatches below and satisfies a host rule allowing delegation on user **or applicable loaded skill** request. It does not override a higher-priority prohibition or an actual denial. Model selection has separate permission: where the host requires an explicit user model request, omit `model` without one and use the inherited model when suitable. Keep the read budgets and disclose unmet required model choices. An inherited-model scout is a separate researcher, not cross-model corroboration.
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+Check configuration precedence and remaining nesting separately from permissions, using the configuration-source procedure in `cross-model-panel.md`. If dispatch is rejected, check whether an agent launched and distinguish the actual tool's depth/capacity limit, permission denial, unavailable tool, or model-argument error. Correct a recoverable pre-launch argument once; keep permitted work queued while native capacity is expected to free up. On unavailable delegation, gather the scout's bounded evidence inline where reachable, disclose the gap and lower confidence as appropriate. Do not retry denials or use shell/other harnesses to bypass depth. Inline grounding cannot substitute for a required independent panel voice.
 
-Create the scratch dir once, and reuse the echoed path for every scout this run:
+From the verified absolute workspace root (absolute project root outside JJ), create a private scratch directory once and reuse the printed path. Keep workspace `.tmp/` ignored.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+(
+  cd "$workspace_root" || exit 1
+  umask 077
+  scratch_root="$workspace_root/.tmp"
+  [ ! -L "$scratch_root" ] && mkdir -p "$scratch_root" || exit 1
+  [ ! -L "$scratch_root" ] && [ -O "$scratch_root" ] && [ -w "$scratch_root" ] || exit 1
+  mktemp -d "$scratch_root/ce-pov.XXXXXXXX"
+)
 ```
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
@@ -45,3 +44,5 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 **Skip work only when nothing can reach it.** Skip a scout, or a portion of one, only when it has **no reachable interface at all**. The project-grounding scout and the precedent scout's local-doc pass are file reads and always run; the tracker/PR reads and the external researcher need tools and are skipped when those tools are absent. Let a scout that loses a tool mid-run report "unavailable" itself. Never block on a missing interface. Record it and let it lower the verdict's stated confidence, or fail the external floor in Phase 2 (Verify Grounding) when the external leg is entirely absent.
 
 **Sort every fact by where it came from** using the returned dossiers and your own bounded inline-read observations, and keep the groups separate for Phase 2 (Verify Grounding): *observed-project-facts* and *verified-external-facts* count as grounding; *conversation-claims* and *unconfirmed-assumptions* from a warm invocation do not count until a scout or a bounded inline read of the authoritative source corroborates them. Read dossiers from their paths on demand; do not pull their bulk into this context.
+
+After the verdict or a blocker, clean up the run-owned scratch once all native scouts and peers have stopped. For panel jobs and session limits see `cross-model-panel.md`.

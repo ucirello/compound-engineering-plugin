@@ -29,14 +29,12 @@ that no claimed U-ID is missing from the plan.
 
 Understand what the change is trying to accomplish. The source of intent depends on which Stage 1 path was taken:
 
-**PR/URL mode:** Use the PR title, body, and linked issues from `gh pr view` metadata. Supplement with commit messages from the PR if the body is sparse.
+**PR/URL mode:** Use the title, body, and linked issues from the Stage 1 GitHub metadata. When the body is sparse and the exact endpoints are verified, supplement with full change descriptions from that range.
 
-**Branch mode:** Run `git log --oneline ${BASE}..<branch-ref>` using the resolved merge-base and resolved branch ref from Stage 1. Use `<branch-ref>` (the resolved `origin/<branch>` or fetched ref), not the raw `<branch>` argument — a remote-only branch has no matching local ref, so the raw name would fail or read a stale same-named local branch.
-
-**Standalone (current branch):** Run:
+**Branch and standalone:** Use the verified bookmark name from Stage 1 when known. Read full descriptions (subjects and bodies) from the exact captured comparison base/head, not a same-named local branch or a default history sample:
 
 ```
-echo "BRANCH:" && git rev-parse --abbrev-ref HEAD && echo "COMMITS:" && git log --oneline ${BASE}..HEAD
+(cd "$workspace_root" && jj --ignore-working-copy log --no-graph -r "$base..$head" -T 'description ++ "\n"')
 ```
 
 Combined with conversation context (plan section summary, PR description), write a 2-3 line intent summary:
@@ -72,4 +70,4 @@ When the discovered plan's Key Technical Decisions carry `session-settled:` anno
 
 Use the project's active instructions already in context plus the current diff and source. Give each reviewer only the context relevant to its review focus; the `project-standards` reviewer reads the actual standards sources. If a reviewer cannot scope the affected area from the diff and supplied context, allow one targeted probe.
 
-In `pr-remote` / `branch-remote`, current source and any targeted probe must use `git show` against the supplied reviewed head ref, or the supplied diff hunks when no head ref is available; never inspect workspace paths.
+In `pr-remote` / `branch-remote`, read current source with `(cd "$workspace_root" && jj --ignore-working-copy file show -r "$head" -- <path>)` against the supplied reviewed head, or use only the supplied hunks if no head is available; never inspect workspace paths.

@@ -1,73 +1,51 @@
 ---
 name: ce-commit
-description: Create a git commit with a clear, value-communicating message. Use when the user asks to commit/save staged or unstaged changes with a repo-appropriate message.
+description: Save local changes in Jujutsu with a clear, repository-appropriate description.
 ---
 
-# Git Commit
+# Commit Local Changes
 
-Create well-crafted local commit(s) from the current working tree. No push, no PR — use `ce-commit-push-pr` for the full ship flow.
+Save each logical change with an explicit file list and a description that explains the outcome. For pushing or opening a PR, use `ce-commit-push-pr`.
 
-**Done when:** each logical change is committed with an explicit file list and a message that states the outcome, and `git status` is clean of those changes. **Stop when:** the tree is clean (nothing to commit).
+1. Resolve the absolute workspace root with `jj workspace root`. Run all subsequent commands there, using the shell tool's working directory or `(cd "$workspace_root" && jj ...)`. Inspect `jj status`, `jj diff -r @`, and the local and tracked bookmarks with `jj bookmark list --all-remotes`. Stop for an empty or conflicted `@`; preserve ignored and unrelated work.
+2. Identify the verified default bookmark from the repository's configuration or hosting metadata. If using GitHub, run repository-scoped calls from the absolute workspace root with `GIT_DIR=$(jj git root)` after verifying that the root lookup succeeds. A commit-only operation must not advance a default or unrelated bookmark. If `@` has such a bookmark, stop before rewriting it and resolve how to preserve it. Otherwise, reuse the verified task bookmark or pick a meaningful unused task bookmark name from the change, adding a collision suffix as needed. Leave default and unrelated bookmarks in place.
+3. If the changed files clearly split into separate concerns, make two or three file-level commits; if ambiguous, make one. Respect caller-provided `exclude:<paths>` and report the excluded files. Recheck status and selected paths immediately before committing.
+4. Compose the full description as below. Describe the outcome and why it matters; include relevant motivation or trade-offs, the applicable implementation-unit ID when already known, and accurate human authorship when carrying someone else's work. Use repository-approved credit syntax; copy known identities exactly and never guess an email. Do not hunt for a plan to manufacture a unit reference.
+5. Name every owned path with exact `file:` filesets, so unrelated files remain in the new working copy. Use the full composed description as a single quoted argument:
 
-## Context
+   ```bash
+   (cd "$workspace_root" && jj commit -m "<message composed from the standards above>" -- 'file:path/to/owned-file' 'file:path/to/another-owned-file')
+   ```
 
-Gather context with each command as its **own** shell tool call (program + args only). Do **not** join with `;`, `&&`, `||`, pipes, `$(...)`, or redirects — that syntax fails under Windows PowerShell. A non-zero exit is a normal state to interpret, not a failure to suppress.
+   Verify the saved `@-` before creating or moving the task bookmark to it. `jj commit` does not move bookmarks forward across a split. Move only the verified task bookmark and only along this run's changes; stop on ambiguous ownership. Repeat as needed and confirm with `jj status` and `jj log`. Report saved commit IDs, subjects, and any excluded files.
 
-| Command | Purpose | Non-zero / empty means |
-| --- | --- | --- |
-| `git status` | Working-tree state | Not a git repo — stop |
-| `git diff HEAD` | Uncommitted changes | Unborn repo / no commits yet |
-| `git branch --show-current` | Current branch | Empty = detached HEAD |
-| `git log --oneline -10` | Recent message style | Unborn repo — no history |
-| `git rev-parse --abbrev-ref origin/HEAD` | Remote default branch | No `origin/HEAD` / bare `HEAD` — try `gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name'`, else `main` |
+## Description standards
 
-Treat this as a snapshot. Re-read branch and staged set immediately before committing if anything may have changed.
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
 
-**Default branch name:** strip a leading `origin/` from `origin/HEAD` (so `origin/trunk` → `trunk`). Use that bare name for all “on the default branch?” checks — never compare against `origin/<name>`.
+Before composing, read the full Go guide and examine several recent subjects **and bodies**, from the actual target workspace and with a history head verified for this task. For example, run `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')` after substituting the verified head. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Project instructions and the observed repository-local syntax always win; apply compatible Go guidance for clarity and structure. If there is no history, use explicit project and user instructions and the Go guide without inferring a repository convention.
 
-## Workflow
+The following is quoted Go source guidance, subordinate to repository conventions and illustrative rather than a required template:
 
-0. **Gather** — run every Context command above (own shell call each), then continue.
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
 
-1. **Nothing to commit** — if `git status` shows no staged, modified, or untracked files, report that and stop. Do not use `git diff HEAD` alone as cleanliness (it misses untracked files).
+```text
+net/http: handle foo when bar
 
-2. **Branch first** — if detached HEAD, or on the default branch (`main` / `master` / the bare default name above), create a feature branch from the change content (`git checkout -b <name>`), then re-read `git branch --show-current`. Do not ask — commit-only still must not leave work only on a detached HEAD or the default branch. If the derived name exists, pick a non-conflicting suffix.
+[longer description here in the body]
 
-3. **Convention** — match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). When using conventional commits and `fix`/`feat` both fit, default to `fix:` (remedying broken or missing behavior); reserve `feat:` for new capabilities. User override wins.
-
-4. **Logical commits** — if changed files clearly split into distinct concerns, make separate commits (file level only, 2–3 max, no `git add -p`). If ambiguous, one commit.
-
-5. **Message** — subject is imperative and names the outcome (what is now possible or fixed), not the file list. Body only when motivation or trade-offs are not obvious from the subject. When a plan Implementation Unit ID is already in hand for this commit (conversation, caller, or the files belong to one unit), append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand. When the commit carries someone else's work that will not otherwise land under their name (ported from their branch or PR, or applied from their patch), end the message with a `Co-authored-by: Name <email>` trailer for each person that work credits: its commit authors and anyone their `Co-authored-by` trailers name. Copy each identity exactly from those commits or the patch. Never guess an email: when none is recorded, name them in the message body instead.
-
-   - Bad: `Update checkout.rb` / `Add tests and fix stuff`
-   - Good: `Fix double-submit on checkout`
-   - Good: `Add per-subscription mute (U3)`
-
-6. **Stage and commit** — stage **named files only** (never `git add -A` or `git add .`). Honor `exclude:<paths>` when the invocation carries it: those files stay uncommitted no matter what else changed; say in the report that they were left out. Stage and commit as two calls per commit group, the full message — subject line, blank line, optional body — on stdin:
-
-```bash
-git add file1 file2 file3
+Fixes #12345
 ```
 
-```bash
-git commit -F - -- file1 file2 file3 <<'CE_COMMIT_MESSAGE_END'
-type(scope): subject line
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
 
-Optional body.
-CE_COMMIT_MESSAGE_END
-```
-
-The quoted delimiter keeps the message literal, `$` and backticks included.
-
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<message>
-'@ | git commit -F - -- file1 file2 file3
-```
-
-The trailing path list on `git commit` is required: a bare `git commit` takes the whole index, so anything already staged before this run (a caller's `exclude:` paths, or work the user staged and did not name) would ride into the commit. Naming the paths commits exactly the group and leaves other index entries alone.
-
-7. **Confirm** — `git status`; report hash(es) and subject(s).
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.

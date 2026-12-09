@@ -1,47 +1,36 @@
-# Branch creation from default branch
+# Feature bookmark creation from the default bookmark
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+Run the commands below from the absolute source workspace root, per `references/context.md`. Capture the original local default tip and working change before fetching so a tracking update does not obscure local work.
 
 ## Decision flow
 
-### 1. Fetch fresh remote base
+### 1. Fetch the verified remote base
 
 ```bash
-git fetch --no-tags origin <base>
+(cd "$workspace_root" && jj git fetch --remote "$base_remote" --branch "exact:$base")
 ```
 
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
+Resolve the exact fetched `<base>@<base-remote>` to a commit ID; if fetching fails, use the fallback below. A successful fetch without the verified base is an unresolved target: stop.
 
-### 2. Check for unpushed local commits on `<base>`
+### 2. Check for unpushed commits on the local default
+
+Inspect `jj log --no-graph -r '<fetched-base-id>..<original-local-default-id>'` from `workspace_root`. The range excludes the working-copy change.
+
+- **Empty:** choose the fetched base.
+- **Nonempty:** show the commits and ask whether to carry them onto the feature bookmark or leave them on local `<base>`. Carry → choose the original local default tip. Leave → choose the fetched base. Keep the original commits under the local default bookmark or a verified recovery bookmark if fetching affected the local tracking target. In pipeline mode return the decision as a residual without guessing.
+
+### 3. Create the feature bookmark
+
+If the working copy is already based on the selected base, create the feature bookmark there. If `@` itself holds the local default bookmark and is the selected completed base, leave it in place and use `jj new <selected-base-id>` for subsequent work. If a bookmarked `@` has changes that have to be separated from the default tip, stop unless the owned changes can be isolated without moving or rewriting the default bookmark or affecting unrelated paths. Never include a dirty `@` in a push simply because a bookmark points there.
+
+If a working-copy change must move, inspect its exact paths and the target tree before switching parents. Preserve any unrelated tracked or ignored work: stop on an overlapping path, unresolved conflict, unrelated change that would be affected, or an unverified target. With a single verified mutable working-copy change and no colliding paths, preserve the original state and move that change with `jj rebase -r @ -o <selected-base-id>`; with an empty tip, use `jj new <selected-base-id>`. Confirm the exact new parent, work, and conflict status before proceeding. If the operation cannot be performed safely, report the blocker; do not stash, reset, or remove colliding paths.
 
 ```bash
-git log origin/<base>..HEAD --oneline
+(cd "$workspace_root" && jj bookmark create "$feature_bookmark" -r "$selected_base_id")
 ```
 
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
+The commit step advances only the new feature bookmark to the last verified completed revision.
 
 ## Fetch failure fallback
 
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+Create the feature bookmark from the captured local default tip only if that local tip and its relation to the work are unambiguous. Skip the unpushed-commit comparison without a fresh remote base. Report that base freshness could not be verified. This local fallback does not waive verification before the later push or PR creation.

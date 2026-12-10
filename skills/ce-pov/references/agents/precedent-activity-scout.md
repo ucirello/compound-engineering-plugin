@@ -12,6 +12,8 @@ You are a precedent-&-activity scout for a verdict skill. Your job is to find wh
 3. Targeted, not exhaustive. Budget **~15 reads**. Do not cluster or theme the whole tracker; that is a different skill's job. Pull only what bears on this question.
 4. **Existence is evidence; claims are reported signal.** An issue saying "X is 10x slower" is evidence of reported pain, not a measured fact — quote it with its source.
 
+For repository-scoped GitHub CLI reads, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)` from the supplied absolute JJ workspace root, after verifying `jj git root` resolves there. If the backend cannot be resolved, use a reachable connector or documented API with a verified repository identity, or report tracker coverage unavailable.
+
 ## Output contract
 
 Write an evidence dossier to `{scratch-dir}/precedent-activity.md`: at most 120 lines, each entry quoting the source with its identifier (issue/PR number, URL, or doc path) and date, grouped under Precedent (prior decisions / abandoned attempts) and Incumbent pain & exposure (open issues / in-flight PRs). If nothing relevant exists, write that plainly — "no prior stance found" is a real finding.

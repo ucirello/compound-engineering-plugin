@@ -31,11 +31,11 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
+| Work in an isolated JJ workspace | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Test an iOS app on the simulator | `ce-test-xcode` (manual) |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
-| Have an agent test the branch in a browser and fix small breaks | `ce-dogfood` (manual) |
+| Have an agent test the current change in a browser and fix small breaks | `ce-dogfood` (manual) |
 | Share or edit markdown in Proof | `ce-proof` |
 | Continue work in another session or agent | `ce-handoff` |
 | Draft launch copy for a shipped feature | `ce-promote` (manual) |
@@ -44,7 +44,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Turn a Riffrec recording, video, or notes into feedback | `ce-riffrec-feedback-analysis` |
 | Check tools and repo config, or scaffold a pack or review docs | `ce-setup` |
 | Retune a skill collection for a new model | `ce-retune` (manual) |
-| Get oriented in CE | `ce-help` (manual) |
+| Get oriented in RocketClaw | `ce-help` (manual) |
 
 ## Skills that sound alike
 
@@ -52,7 +52,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 - `ce-work` takes a plan or scoped request through to a PR. `lfg` hands off everything from the current point without waiting for approval. Which to use is a preference; `references/workflow.md` covers it.
 - `ce-debug` is for a cause that is not known yet, including "why is this slow?". `ce-work` is for a change that is already known. `ce-optimize` is for moving a metric on a working system.
 - `ce-explain` says how and why something is the way it is. `ce-pov` gives a judgment. `wtf` explains text the user did not follow and investigates nothing.
-- `ce-pov` judges options that already exist, and asking it to "oracle this" adds other models' opinions. `ce-bakeoff` develops the options first. `ce-doc-review` reviews a document but gives no overall verdict.
+- `ce-pov` judges options that already exist, and asking it to "oracle this" requests other models' opinions through OpenCode when permissions and capacity allow. `ce-bakeoff` develops the options first. `ce-doc-review` reviews a document but gives no overall verdict.
 - `ce-prototype` tests how something should work or feel. `ce-brainstorm` decides what to build. `ce-polish` refines something that already works.
 - `ce-simplify-code` improves code with behavior unchanged. `ce-code-review` looks for bugs and regressions.
 - `ce-code-review` produces new findings. `ce-resolve-pr-feedback` handles feedback already on a PR. `ce-babysit-pr` watches a PR over time.

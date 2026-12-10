@@ -84,29 +84,24 @@ AGENT_SURFACE_PATTERN = re.compile(
 )
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    # surrogateescape keeps paths holding non-UTF-8 bytes (Latin-1 filesystems) from crashing the decode.
+def jj(*args: str) -> str:
     return subprocess.run(
-        ["git", *args],
+        ["jj", "--color=never", "--no-pager", *args],
+        cwd=repo_root(),
         capture_output=True,
         encoding="utf-8",
         errors="surrogateescape",
-        check=False,
-    )
+        check=True,
+    ).stdout
 
 
-def valid_commit(ref: str | None) -> bool:
-    if not ref:
-        return False
-    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0
-
-
-def unique_merge_base(base: str, head: str) -> str | None:
-    result = git("merge-base", "--all", base, head)
-    candidates = [line for line in result.stdout.splitlines() if line]
-    if result.returncode != 0 or len(candidates) != 1:
-        return None
-    return candidates[0]
+def resolve_commit(ref: str) -> str:
+    if ref:
+        result = jj("log", "--no-graph", "--revisions", ref, "-T", 'commit_id ++ "\\n"')
+        ids = result.splitlines()
+        if len(ids) == 1:
+            return ids[0]
+    raise ValueError("endpoint missing or ambiguous")
 
 
 DEFAULT_DOCS_ROOT = "docs"
@@ -129,19 +124,11 @@ def normalize_docs_root(docs_root: str | None) -> str:
 
 @functools.lru_cache(maxsize=None)
 def repo_root() -> Path:
-    """The repository root, matching how docs_root is resolved everywhere else.
-
-    docs_root is repo-relative (``<repo-root>/<docs_root>``), so the corpus
-    check must resolve against the git toplevel, not the current working
-    directory. ce-code-review can run from a subdirectory (``git diff`` still
-    works there), where ``Path.cwd()`` would join docs_root under the subdir and
-    wrongly report the corpus absent. Fall back to cwd when git can't answer.
-    """
-    # fsdecode, not git()'s UTF-8: the toplevel is reused as a filesystem path and must round-trip to its bytes.
+    """Resolve repository-relative paths even when invoked from a subdirectory."""
     result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"], capture_output=True, check=False
+        ["jj", "workspace", "root"], capture_output=True, check=False
     )
-    toplevel = os.fsdecode(result.stdout.strip())
+    toplevel = os.fsdecode(result.stdout.rstrip(b"\r\n"))
     if result.returncode == 0 and toplevel:
         return Path(toplevel).resolve()
     return Path.cwd().resolve()
@@ -172,10 +159,10 @@ PACKS_RESOLVER_TIMEOUT = 30.0
 
 
 def declared_packs() -> tuple[bool | None, int]:
-    """Whether the local CE config declares Compound Packs, from the config alone.
+    """Whether the local RocketClaw config declares Compound Packs.
 
     Runs the sibling resolver in `--declared-only` mode, which parses the
-    `packs:` list from both CE config layers and shape-checks each entry with no
+    `packs:` list from both config layers and shape-checks each entry with no
     git or cache work. Its `declared` is true when any entry parsed or the block
     is malformed -- a broken declaration is still one the learnings pass must
     surface in Coverage. ``None`` means the helper could not tell (resolver
@@ -234,6 +221,7 @@ def fail_closed(reason: str, signals: dict[str, object]) -> dict[str, object]:
         "unclassified_lines": {},
         "changed_lines": None,
         "uncounted_files": 1,
+        "generated_files": [],
         "changed_files": [],
         "signals": [],
         "hard_block_classes": ["unknown-scope"],
@@ -280,73 +268,200 @@ def matching_classes(
     ]
 
 
-def numstat_path(name: str) -> str:
-    """Return the destination path from a `git diff --numstat` rename display name."""
-    if " => " not in name:
-        return name
-    if "{" in name and "}" in name:
-        prefix, rest = name.split("{", 1)
-        old_new, suffix = rest.split("}", 1)
-        _, new = old_new.split(" => ", 1)
-        # A collapsed segment (`a/{b => }/c`) leaves an empty side, so the
-        # rebuilt path would carry `//` and miss every path-class pattern.
-        return re.sub(r"/{2,}", "/", f"{prefix}{new}{suffix}")
-    _, new = name.split(" => ", 1)
-    return new
+ATTRIBUTE_LINE = re.compile(r'("(?:\\.|[^"\\])*"|(?:\\.|[^ \t])+)[ \t]+(.+)')
+ATTRIBUTE_ESCAPES = dict(zip("abtnvfr", "\a\b\t\n\v\f\r"))
+POSIX_CLASSES = {
+    "alnum": "a-zA-Z0-9", "alpha": "a-zA-Z", "blank": " \\t",
+    "cntrl": r"\x00-\x1f\x7f", "digit": "0-9", "graph": "!-~", "lower": "a-z",
+    "print": " -~", "punct": r"!-/:-@\[-`{-~", "space": r"\t-\r ",
+    "upper": "A-Z", "xdigit": "0-9a-fA-F",
+}
+AttributeRule = tuple[re.Pattern[str], bool, bool]
+
+
+def attribute_pattern(pattern: str) -> re.Pattern[str]:
+    """Translate an attributes wildmatch pattern; ordinary stars cannot cross '/'."""
+    pieces = []
+    while pattern:
+        match = re.match(r"^(\\.|\*+|\?|"
+                         r"\[[!^]?\]?(?:\[:[a-z]+:\]|\\.|[^\\\]])+\]|.)",
+                         pattern, re.S)
+        token = match[0]
+        pattern = pattern[len(token):]
+        if token.startswith("\\"):
+            pieces.append(re.escape(token[1:] or token))
+        elif token == "**" and pattern.startswith("/") and (not pieces or pieces[-1] == "/"):
+            pieces.append("(?:.*/)?")
+            pattern = pattern[1:]
+        elif token.startswith("*"):
+            pieces.append(".*" if len(token) >= 2 and not pattern
+                          and pieces and pieces[-1] == "/" else "[^/]*")
+        elif token == "?":
+            pieces.append("[^/]")
+        elif token.startswith("[") and len(token) > 1:
+            content = token[1:-1]
+            negate = content.startswith(("!", "^"))
+            if negate:
+                content = content[1:]
+            content = re.sub(r"\\(.)|\[:([a-z]+):\]|\[",
+                             lambda m: re.escape(m[1]) if m[1] is not None else
+                             POSIX_CLASSES.get(m[2], r"\["),
+                             content)
+            pieces.append("(?!/)[" + ("^" if negate else "") + content + "]")
+        else:
+            pieces.append(re.escape(token))
+    return re.compile("".join(pieces), re.S)
+
+
+def generated_assignment(attributes: list[str], macros: dict[str, list[str]],
+                         active: frozenset[str] = frozenset()) -> bool | None:
+    for name in reversed(attributes):
+        if name in {"-linguist-generated", "!linguist-generated", "linguist-generated=false"}:
+            return False
+        if name == "linguist-generated" or name.startswith("linguist-generated="):
+            return True
+        if name in macros and name not in active:
+            assignment = generated_assignment(macros[name], macros, active | {name})
+            if assignment is not None:
+                return assignment
+    return None
+
+
+def read_attributes(base: str, paths: list[str]) -> dict[str, list[AttributeRule]]:
+    candidates = sorted({
+        str(directory / ".gitattributes")
+        for path in paths for directory in Path(path).parents
+    })
+    if not candidates:
+        return {}
+    fileset = " | ".join("root-file:" + json.dumps(path, ensure_ascii=False)
+                         for path in candidates)
+    existing = jj("--ignore-working-copy", "file", "list", "-r", base,
+                  "-T", 'path ++ "\\0" ++ file_type ++ "\\0"', fileset)
+    fields = existing.split("\0")[:-1]
+    parsed = {}
+    macros = {}
+    for path, file_type in zip(fields[::2], fields[1::2]):
+        if file_type == "symlink":
+            continue
+        if file_type != "file":
+            raise ValueError("comparison-base attributes are unresolved")
+        text = jj("--ignore-working-copy", "file", "show", "-r", base,
+                  "root-file:" + json.dumps(path, ensure_ascii=False))
+        directory = str(Path(path).parent)
+        parsed[directory] = []
+        for line in text.split("\n"):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = ATTRIBUTE_LINE.fullmatch(line)
+            if not match:
+                continue
+            pattern, attributes = match.groups()
+            if pattern.startswith('"'):
+                raw = pattern[1:-1].encode("utf-8", "surrogateescape")
+                raw = re.sub(
+                    rb"\\([0-7]{3}|.)",
+                    lambda m: bytes([int(m[1], 8) & 255]) if len(m[1]) == 3
+                    else ATTRIBUTE_ESCAPES.get(m[1].decode("ascii", "replace"), "")
+                    .encode("ascii") or m[1],
+                    raw,
+                )
+                pattern = raw.decode("utf-8", "surrogateescape")
+            if pattern.startswith("[attr]"):
+                if directory == ".":
+                    macros[pattern.removeprefix("[attr]")] = attributes.split()
+                continue
+            if pattern.startswith("!") or pattern.endswith("/"):
+                continue
+            parsed[directory].append((pattern, attributes.split()))
+    rules: dict[str, list[AttributeRule]] = {}
+    for directory, entries in parsed.items():
+        rules[directory] = []
+        for pattern, attributes in entries:
+            mark = generated_assignment(attributes, macros)
+            if mark is not None:
+                rules[directory].append((attribute_pattern(pattern.removeprefix("/")),
+                                         "/" in pattern, mark))
+    return rules
+
+
+def is_generated(path: str, rules: dict[str, list[AttributeRule]]) -> bool:
+    entry = Path(path)
+    generated = False
+    for directory in reversed(entry.parents):
+        relative = str(entry.relative_to(directory))
+        for pattern, anchored, mark in rules.get(str(directory), []):
+            if pattern.fullmatch(relative if anchored else entry.name):
+                generated = mark
+    return generated
+
+
+TREE_DIFF = ('path ++ "\\0" ++ source.path() ++ "\\0" ++ status ++ "\\0" ++ '
+             'if(if(status == "removed", source.executable(), target.executable()), "x", "-") ++ '
+             'if(source.conflict() || target.conflict(), "c", "-") ++ "\\0"')
+
+
+def diff_entries(base: str, head: str) -> list[tuple[str, str, str, int | None]]:
+    args = ("--ignore-working-copy", "diff", "--from", base, "--to", head)
+    metadata = jj(*args, "-T", TREE_DIFF).split("\0")[:-1]
+    patch = jj(*args, "--git", "--context", "0", "--config", "diff.git.show-path-prefix=true")
+    sections = re.split(r"(?m)^diff --git ", patch)[1:]
+    if len(metadata) != len(sections) * 4:
+        raise ValueError("JJ patch and tree metadata disagree")
+    entries = []
+    for i, section in enumerate(sections):
+        path, source, status, flags = metadata[i * 4:i * 4 + 4]
+        section_header = f"a/{source} b/{path}\n"
+        if not section.startswith(section_header):
+            raise ValueError("JJ patch path and tree metadata disagree")
+        body = section[len(section_header):]
+        header = body.partition("\n@@ ")[0]
+        if flags.endswith("c") or re.search(r"(?m)^Binary files ", header):
+            count = None
+        else:
+            # At zero context, the hunk's old and new spans are exactly
+            # the removed and added lines. An omitted span means one line.
+            hunks = re.findall(r"(?m)^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", body)
+            count = sum(int(old or 1) + int(new or 1) for old, new in hunks)
+        entries.append((path, status, flags, count))
+    return entries
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     parser.add_argument("--head")
+    parser.add_argument("--local", action="store_true",
+                        help="use local config for an explicitly captured head")
     parser.add_argument("--docs-root", default="docs")
     args = parser.parse_args()
 
     # Remote scope (pr-remote / branch-remote) always passes --head, even when a
     # best-effort fetch left it empty; the local config is not that tree's config.
-    repo = repo_signals(args.docs_root, local_scope=args.head is None)
+    repo = repo_signals(args.docs_root, local_scope=args.local or args.head is None)
 
-    if not valid_commit(args.base):
+    try:
+        base = resolve_commit(args.base)
+    except (OSError, subprocess.CalledProcessError, ValueError):
         print(json.dumps(fail_closed("invalid base endpoint", repo), sort_keys=True))
         return 0
-    if args.head is not None and not valid_commit(args.head):
+    try:
+        head = resolve_commit("@" if args.head is None else args.head)
+    except (OSError, subprocess.CalledProcessError, ValueError):
         print(json.dumps(fail_closed("invalid head endpoint", repo), sort_keys=True))
         return 0
 
-    diff_args = [args.base]
-    if args.head:
-        merge_base = unique_merge_base(args.base, args.head)
-        if merge_base is None:
-            print(json.dumps(fail_closed("merge base unavailable or ambiguous", repo), sort_keys=True))
-            return 0
-        diff_args = [merge_base, args.head]
-
-    # Unquoted non-ASCII paths keep extension checks and manifest paths usable.
-    numstat = git("-c", "core.quotePath=false", "diff", "--numstat", *diff_args)
-    raw = git("-c", "core.quotePath=false", "diff", "--raw", *diff_args)
-    if numstat.returncode != 0 or raw.returncode != 0:
-        print(json.dumps(fail_closed("git diff failed", repo), sort_keys=True))
+    try:
+        entries = diff_entries(base, head)
+        attributes = read_attributes(base, [path for path, *_ in entries])
+    except (OSError, subprocess.CalledProcessError, ValueError, re.error):
+        print(json.dumps(fail_closed("cannot read exact JJ diff or comparison-base attributes", repo),
+                         sort_keys=True))
         return 0
 
-    executable_mode_paths: set[str] = set()
-    deleted_paths: set[str] = set()
-    for line in raw.stdout.splitlines():
-        if "\t" not in line:
-            continue
-        meta, path_field = line.split("\t", 1)
-        fields = meta.lstrip(":").split(" ")
-        if len(fields) < 2:
-            continue
-        if fields[-1] == "D":
-            deleted_paths.add(path_field)
-        old_mode, new_mode = fields[0], fields[1]
-        mode = old_mode if new_mode == "000000" else new_mode
-        if not mode.endswith("755"):
-            continue
-        for path in path_field.split("\t"):
-            executable_mode_paths.add(path)
-
     files: list[str] = []
+    generated_files: list[str] = []
     executable_lines = 0
     executable_nontest_lines = 0
     unclassified_lines: dict[str, int] = {}
@@ -354,32 +469,26 @@ def main() -> int:
     uncounted = 0
     deleted_files: list[str] = []
     deleted_exec_nontest_lines = 0
-    for line in numstat.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        added, deleted, name = parts[0], parts[1], parts[2]
-        resolved_name = numstat_path(name)
+    for resolved_name, status, flags, total in entries:
         files.append(resolved_name)
+        generated = is_generated(resolved_name, attributes)
+        if generated:
+            generated_files.append(resolved_name)
         ext = Path(resolved_name).suffix.lower()
-        is_exec = ext in CODE_EXTENSIONS or resolved_name in executable_mode_paths
+        is_exec = ext in CODE_EXTENSIONS or flags.startswith("x")
         is_test = bool(TEST_PATTERN.search(resolved_name))
-        if resolved_name in deleted_paths:
+        if status == "removed":
             deleted_files.append(resolved_name)
-            if deleted.isdigit():
-                changed_lines += int(deleted)
-                if is_exec and not is_test:
-                    deleted_exec_nontest_lines += int(deleted)
+        if generated:
             continue
-        if added == "-" or deleted == "-":
-            uncounted += 1
-            continue
-        try:
-            total = int(added) + int(deleted)
-        except ValueError:
+        if total is None:
             uncounted += 1
             continue
         changed_lines += total
+        if status == "removed":
+            if is_exec and not is_test:
+                deleted_exec_nontest_lines += total
+            continue
         if is_exec:
             executable_lines += total
             if not is_test:
@@ -404,6 +513,7 @@ def main() -> int:
         "unclassified_lines": unclassified_lines,
         "changed_lines": changed_lines,
         "uncounted_files": uncounted,
+        "generated_files": sorted(generated_files),
         "changed_files": files,
         "signals": signals,
         "hard_block_classes": hard_block_classes,

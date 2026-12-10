@@ -18,6 +18,8 @@ These are a floor plus a goal, not an algorithm. You are smart enough to read th
 Detect the reachable access method by **category**, never by assuming a specific binary exists:
 
 - **GitHub** — the `gh` CLI, or a GitHub MCP server (tools matching `mcp__github__*`).
+
+  For repository-scoped `gh` calls, use the target workspace's absolute root and derive the backend path from JJ, e.g. `(cd "$workspace_root" && backend_dir=$(jj git root) && GIT_DIR="$backend_dir" gh issue list --repo "$owner_repo")`. Use `(cd "$workspace_root" && jj git remote list)` to resolve the exact remote and pass an explicit `--repo` (or the endpoint's owner/repo for API calls), especially for forks. If the backend path or remote cannot be resolved, use another authorized tracker interface with a verified repository, or follow the unavailable path below.
 - **Linear** — a Linear MCP server, or the `orca linear` CLI.
 - **Jira** — a Jira MCP server, or a documented Jira CLI.
 

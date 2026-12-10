@@ -32,6 +32,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 | Harness | Run and wait tools | Durable beyond the session? |
 |---------|--------------------|-----------------------------|
+| OpenCode | Native background shell tool and its completion notification in this session | No (session-bound); use an authorized scheduler for durable runs |
 | Claude Code (CLI) | background `Bash` + a `Monitor`/wait; or `ScheduleWakeup` under `/loop` | No (session-bound) — cron for durable |
 | Grok (CLI/TUI) | background `run_terminal_command` + `get_command_or_subagent_output`; `scheduler_create --durable` for a cross-session schedule | Yes via `scheduler_create --durable` (60s min, 7d) |
 | Cursor (CLI) | `Shell` background + `notify_on_output` sentinel (its `/loop` is user-typed, **not** skill-invocable) | No (session-bound) |
@@ -41,7 +42,9 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 **Checkpoint:** Use checkpoint mode only when the user requests it or nothing can wake this agent. Run one tick, persist state, report, and print the exact host-rendered resume invocation. Say monitoring is paused. Never fake a loop with a foreground `sleep` or an unmanaged detached process.
 
-**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, because `/tmp` persists across ticks. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
+An authorized continuous watch can start and re-arm without another approval. A standing monitoring opt-out, checkpoint or pipeline mode, an explicit stop, or a host permission denial still governs; do not use another wake source to bypass it.
+
+**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, using the recorded workspace-local `.tmp/` state. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
 
 ## Choosing the wake source
 
@@ -157,10 +160,10 @@ State lives at `<scratch-root>/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.js
   },
   "pr_chain": {
     "manager_status": "confirmed|absent|probe-error",
-    "manager_source": "gh-stack|graphql|null",
+    "manager_source": "rest|null",
     "relationship_status": "dependent|independent|probe-error",
     "target_position": 2,
-    "target_needs_rebase": false,
+    "target_needs_rebase": null,
     "upstack_needs_rebase": [],
     "entries": [],
     "parent_prs": [],
@@ -220,7 +223,7 @@ Do not re-derive "required checks" or required reviews; GitHub already computes 
 
 ## Edge cases
 
-- **Managed stack:** trunk movement alone is not a reason to restack. The manager's `needsRebase` flag turns on for plain trunk drift, and GitHub already prices that into the target's mergeability against its parent base, so `stack_blocker` is null and the target may be ready whenever GitHub reports a certain `MERGEABLE`/`CLEAN`. `stack_blocker` is `target-needs-rebase` / `managed-freshness-unknown` only when the target is stale or of unknown freshness **and** GitHub does not clear it; that becomes `stack-blocked`. Never use `gh pr update-branch` or a local base merge on a managed target. The pre-push baseline and post-push upstack maintenance are in `references/stack.md`.
+- **Managed stack:** trunk movement alone is not a reason to restack. The Stacks REST API reports order and tips, not the ancestry freshness of each layer. The target may be ready whenever GitHub reports a certain `MERGEABLE`/`CLEAN` against its immediate base; prove local ancestry separately for stack writes and whole-stack readiness. An empty `upstack_needs_rebase` list does not prove upstack freshness. `stack_blocker` is `target-needs-rebase` / `managed-freshness-unknown` only when the target is stale or of unknown freshness **and** GitHub does not clear it; that becomes `stack-blocked`. Never use `gh pr update-branch` or a local base merge on a managed target. The pre-push baseline and post-push upstack maintenance are in `references/stack.md`.
 - **Manual dependency chain:** keep the requested PR as the target, qualify readiness relative to its parent, and report downstream impact. An eligible emitted `normal-base` item may still be repaired target-locally (`references/branch-currency.md`), but never rebase, rewrite, restack, or otherwise mutate its dependent branches. A target push may make open children stale; that is a residual only.
 - **External head change / force-push:** the head SHA moved under the loop. The snapshot clears SHA-scoped CI state automatically; just re-snapshot. Never clobber unrelated pushed work.
 - **PR closed or merged externally:** detected as `pr_state != "OPEN"` on any tick, which is a clean exit with a final status. The exception is a just-landed MERGED from this run's authorized `stack-land` land step, which is a layer transition (see Managed-stack continuation above), not a Terminal exit.

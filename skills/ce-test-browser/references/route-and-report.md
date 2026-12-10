@@ -29,7 +29,7 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 
 ## Determine the port and verify the dev server is running
 
-`scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
+Run from the absolute workspace root identified in step 1. `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -61,7 +61,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. When a later workflow or report needs file paths, create a run-specific evidence directory under the workspace root's ignored `.tmp/` and save screenshots there; otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 
@@ -117,7 +117,7 @@ Recommend a regression test for each live finding about behavior this change add
 ```markdown
 ## Browser Test Results
 
-**Test Scope:** PR #[number] / [branch name]
+**Test Scope:** PR #[number] / [bookmark or current change]
 **Server:** http://localhost:<port>
 
 ### Existing Coverage

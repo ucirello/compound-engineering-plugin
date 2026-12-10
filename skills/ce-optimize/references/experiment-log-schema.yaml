@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .context/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -194,6 +194,25 @@ structure:
       active_seconds:
         type: number
         description: "Time spent inside ticks since Phase 3 started, summed across ticks; the clock stopping.max_hours reads"
+      workspaces:
+        type: array
+        required: false
+        description: "Local experiment workspace ownership records, written before dispatch and retained while needed for recovery or cleanup. Absent in legacy logs."
+        items:
+          type: object
+          children:
+            iteration:
+              type: integer
+            name:
+              type: string
+            path:
+              type: string
+              description: "Absolute experiment workspace root"
+            base_sha:
+              type: string
+            owner:
+              type: string
+              description: "Whether this run or the harness owns lifecycle, with the creation receipt once verified"
       pending_waits:
         type: array
         description: "Work outstanding across the turn boundary. Empty when nothing is outstanding. Turn-end conditions, including the deadline timer and manual-resume handback, are defined in persistence.md (The Wait Record and Ticks)."
@@ -453,7 +472,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "JJ commit ID on the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string
@@ -472,7 +491,8 @@ experiment_entry:
 # ============================================================================
 #
 # Written by the measuring party immediately after measurement, before CP-3.
-# Local backends write it at the experiment worktree root with metrics only.
+# Local backends write it under the experiment workspace's ignored
+# .tmp/rocketclaw/ce-optimize/ with metrics only.
 # A remote worker writes it at its checkout root, commits it on the result ref,
 # and the orchestrator copies it to <state-root>/exp-<NNN>-result.yaml.
 

@@ -39,9 +39,9 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use an OpenCode-native long-lived session when the harness exposes one that can outlive this turn. A turn-bound subagent does not substitute for that session when a group's PR needs ongoing CI, review, and merge.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+Where OpenCode offers this capability and its rules allow it, hand each group to its own verified workspace/session and coordinate from this one. Use the exact base of the group's verified feature bookmark. Detect existing isolation first, retaining its name and ownership. For new isolation follow `ce-worktree` and `cross-model-execution.md` step 2: explicit `jj workspace add --colocate`, date-prefixed name matching the destination basename, and colocation verification at the target root. Never rename an existing workspace or bypass harness lifecycle; apply the evidence and `jj workspace remove` safeguards in step 7 when retiring an authorized run-owned workspace.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.

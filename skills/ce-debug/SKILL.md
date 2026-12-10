@@ -27,16 +27,17 @@ Wherever this skill asks the user something, use the host's blocking question to
 
 ## Secrets in evidence
 
-Debugging surfaces raw output constantly — command results, captured payloads, log excerpts — and the harness may render a command's output the moment it runs, so check secrets when you construct the command, not afterward. Keep credentials in env vars rather than on the command line; when a command's output may carry a secret (verbose HTTP traces, dumped headers, config or environment prints), capture it to a file and surface only sanitized excerpts, writing `<REDACTED>` in place of each secret. No secret (credential, token, auth header, connection string) appears in anything shown, written, or committed. If sanitizing removes what the diagnosis needs, say so and ask the user rather than un-redacting.
+Debugging surfaces raw output constantly — command results, captured payloads, log excerpts — and the harness may render a command's output the moment it runs, so check secrets when you construct the command, not afterward. Keep credentials in env vars rather than on the command line; when a command's output may carry a secret (verbose HTTP traces, dumped headers, config or environment prints), capture it to a private file under the workspace root's ignored `.tmp/` (local `.tmp/` without JJ) and surface only sanitized excerpts, writing `<REDACTED>` in place of each secret. No secret (credential, token, auth header, connection string) appears in anything shown, written into an artifact, or committed. If sanitizing removes what the diagnosis needs, say so and ask the user rather than un-redacting.
 
 ## Artifact Root
 
 Resolve `<root>` only when you first compose a `<root>/` path — a run that composes none skips this entirely.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` is the absolute root from `jj workspace root`, or the local project directory without JJ). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- Run JJ commands from the target workspace's absolute root (`cd "$workspace_root" && jj ...`). For repository-scoped GitHub CLI commands, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`. See the [JJ command reference](https://docs.jj-vcs.dev/latest/cli-reference/).
 - **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
@@ -81,8 +82,8 @@ If the user chose "Diagnosis only," skip to Phase 4's summary. If they chose "Re
 
 **Read `references/fix.md` before editing any file** — the test-first sequence, the failed-fix rule, the check of other places the fix affects, and the post-mortem trigger. Two rules decide whether the fix may start at all, so they stay here:
 
-- **Branch.** Check `git status`; if the user has unstaged work in files that need modification, confirm before editing. If the current branch is the default branch, create a feature branch without asking — derive a name from the bug, `git checkout -b <name>`, and say which branch you moved to. Detect the default by comparing against `main`, `master`, or `git rev-parse --abbrev-ref origin/HEAD` **with its `origin/` prefix stripped** — the raw output is `origin/<name>`, so an unstripped comparison never matches.
-- **Record the pre-fix scope:** current `HEAD`, whether `git status --short` is clean, and any pre-existing changed files. Then keep a list of **fix-owned files** (the tests and implementation changed for this bug) as you work. Phase 4 answers both of its questions from this record and cannot reconstruct it afterwards.
+- **Branch.** In a JJ workspace inspect `jj status`, `jj diff --summary`, and bookmarks on `@` and its parents. An empty `@` above the branch tip does not mean there is no branch. Resolve the intended source bookmark from the caller or the actual branch context and verify the default bookmark from project/remote metadata (for GitHub, `GIT_DIR=$(jj git root) gh repo view --json defaultBranchRef` from the workspace root). If on the default bookmark, unbookmarked, or unsure, create a new, unused feature bookmark named from the bug at the verified pre-fix parent (`jj bookmark create <name> -r <verified-parent>`) before the first edit, and say which bookmark this fix will use. Leave the default and other bookmarks where they are. A new bookmark does not clean the tree. If the user's changes overlap files that need modification, confirm before editing, or use the current non-interactive mode's rule. Outside JJ, preserve existing work and skip bookmark and commit operations; a non-interactive mode requiring a commit follows its blocker path.
+- **Record the pre-fix scope:** the verified committed baseline (normally `@-`, not the mutable `@`), with its full commit ID, whether `jj status` and `jj diff --summary` show a clean working change, and any pre-existing changed files. Account for conflicts, multiple parents, or ambiguous baseline before treating a range as fix-only. Then keep a list of **fix-owned files** (the tests and implementation changed for this bug) as you work. Phase 4 answers both questions from this record and cannot reconstruct it afterwards.
 
 ### Phase 4: Handoff
 
@@ -121,8 +122,8 @@ If the user chose "Diagnosis only," skip to Phase 4's summary. If they chose "Re
   - `ce-commit-push-pr` pushes the **whole branch**, and its PR spans every commit on it, not just your fix. So the question is about the branch, not your diff. It also pushes *before* creating the PR, so a remote `gh` cannot open a PR against leaves the branch published with no PR.
   - Already pushed is not already **offered**. Commits in an open PR are under review, so they are offered, and this run updates that PR rather than opening a second one. Commits pushed for backup or to trigger CI are not offered, and a first PR would publish them. Compare against the remote rather than a local ref: a local branch, including the default branch Phase 3 may have branched off, can itself be ahead of what was pushed.
 
-  If you cannot establish all three, take the local route instead; that is the safe direction, and the preview is not a substitute for it. Otherwise preview what will be committed, on what branch, and whether a PR opens or updates, then **invoke the `ce-commit-push-pr` skill with `branding:on`.** It commits under question 1's scope, so do not commit first. The preview is a statement, not a question. Surface the resulting PR URL.
+  If you cannot establish all three, take the local route instead; that is the safe direction, and the preview is not a substitute for it. Otherwise preview what will be committed, on what branch, and whether a PR opens or updates, then **invoke the `ce-commit-push-pr` skill.** Pass the verified bookmark, base, and owned paths; it commits under question 1's scope, so do not commit first. The preview is a statement, not a question. Surface the resulting PR URL.
 - **Stays local** when any of those three fails. Invoke the `ce-commit` skill under question 1's scope and push nothing. Say in one line what stayed local and why, and that you will push and open the PR on request. Do not ask first; a local commit is reversible.
-- **Not a git repo**: nothing commits. Stop after the summary and the quality block.
+- **Outside a JJ workspace**: nothing commits. Stop after the summary and the quality block.
 
 **Contextual override** ("don't open PRs from skills", "commit only", "stop after the fix") — follow what the user said, and **Stop here** without committing when that is what they asked for. When an override stops the handoff, say which instruction stopped it and that you will commit, push, or open the PR on request. A vague tonal cue is not an override.

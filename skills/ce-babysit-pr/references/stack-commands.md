@@ -1,49 +1,54 @@
-# Managed-stack CLI recipes
+# GitHub Stack REST and JJ recipes
 
-Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
+Use the [Stacks REST API](https://docs.github.com/en/rest/pulls/stacks?apiVersion=2026-03-10) for authoritative remote topology and [asynchronous merging](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests-apis-and-webhooks) for atomic prefix landing. Use JJ for local revision work and branch transport. Run shell blocks from the verified absolute target workspace; for `gh` set `GIT_DIR=$(jj git root)` there and use the verified GitHub host and base `owner/repo`, including on Enterprise.
 
-Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
-
-## After an owned push on the active layer (dependents exist)
+## Read order and record the baseline
 
 ```bash
-gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <tracking-remote>
-gh stack push --remote <tracking-remote>
+(
+  cd "$workspace_root" || exit 1
+  export GIT_DIR="$(jj git root)"
+  [ -n "$GIT_DIR" ] || exit 1
+  gh api --hostname "$host" -H 'Accept: application/vnd.github+json' \
+    -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/stacks?pull_request=$pr_number&per_page=2"
+  gh api --hostname "$host" -H 'Accept: application/vnd.github+json' \
+    -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/stacks/$stack_number"
+)
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Run the detail read only after identifying one stack from the filtered read. Verify those two reads agree about the stack ID, number, ultimate base and ordered `pull_requests`; cross-check the exact active PR and head against its PR resource. A filtered empty array is absence; unavailable, ambiguous or contradictory data is a blocker. The PR resource's immediate `.base.ref` and the stack's ultimate `.base.ref` are distinct. Read the current PR and exact host branch for each open layer being carried, including its base ref/repository and head repository/ref/OID. Verify an unambiguous chain in bottom-to-top order. A closed unmerged gap, inconsistent topology, ambiguous ancestry, or an unexpected draft/ownership boundary stops maintenance rather than skipping a layer. Routine propagation of a dependent draft's existing commits only uses the already granted stack-maintenance authority; it never runs review/CI fixes or lands a draft.
 
-## Check out a layer on a fresh checkout
+Before any delegate push or land request, persist a private receipt under `STATE_DIR`: invocation owner, host/repo and stack ID/number, ordered member PRs, head/base repository identities, refs and OIDs, verified JJ remotes and local/remote-tracking bookmark tips. Inspect conflicts, tracked edits and untracked/ignored work; check that no other worker owns a branch being updated. Prove push authority for each branch that would need rewriting; do not infer it from stack membership. Fetch exact refs via `jj --config git.abandon-unreachable-commits=false git fetch --remote 'exact:<remote>' --branch 'exact:<branch>'` and verify full OIDs against live host refs before and after fetch; if a tracked bookmark changed unexpectedly, preserve it and stop. Preserve the target, stack members and old ancestry boundaries with private local recovery bookmarks. Local bookmarks must be uniquely matched, clean and equal to the expected tips before using them; never overwrite divergent or unrelated state.
+
+## Replay and push a dependent chain with JJ
+
+1. **Prove the boundary.** After a delegate pushes, verify the target is still at exactly its reported pushed OID and the open dependent heads still equal the baseline. Keep the target and trunk unchanged. For the first dependent, the old source boundary is its pre-push parent's head; the destination is the now-verified pushed parent. For each higher dependent, use its pre-push parent's head and the candidate head that replaces that parent. Require the old boundary to be an ancestor of the old child head and each child-only range to be linear, contiguous, and free of foreign commits. If the new parent already lies on the verified child's ancestry and the immediate base is correct, that layer needs no rewrite. Never infer a missing boundary from the remote's newest tip or rebase onto trunk during an ordinary target push.
+2. **Prepare privately.** Use a clean, run-owned isolated workspace when editing or checking candidates (apply the creation, verification and retirement rules in `references/intake.md`). In that workspace's absolute root, build candidates bottom-to-top with `jj duplicate --onto <verified-new-parent> '<verified-old-parent>..<verified-old-child>'`. This is a rebase of private copies: preserve descriptions and authors, pin both old and candidate OIDs, and keep production bookmarks unchanged until validation. Compare each original and replayed series and its endpoint diff; verify that all intended commits survive, no conflicts remain, and the candidate has the expected parent ancestry. A conflict, missing change, unexpected empty range, or ambiguous semantics stops the cascade before any of its pushes. Leave the original refs untouched and preserve candidate evidence for the `needs-human` stack-sync residual; do not silently resolve another layer's conflict or unwind unrelated repo operations.
+3. **Push precisely.** Re-probe the REST stack, target head, authority, and affected PRs and refs immediately before writing. Verify the lease's recorded remote-tracking tip still equals the baseline, and no unrelated local bookmark moved. Advance only the verified dependent's local bookmark to its candidate with `jj bookmark move --from <leased-local-oid> --to <candidate-oid> 'exact:<branch>'`, then `jj git push --remote 'exact:<remote>' --bookmark 'exact:<branch>'`. Keep the verified lease fixed between check and push. Write the intended old and new OIDs to the receipt before each push and the observed result after it. Push bottom-to-top, one layer at a time, and prove each actual host tip before advancing; branch pushes are not the atomic GitHub merge transaction.
+4. **Reconcile even on rejection or interruption.** Re-read authoritative refs and membership: candidate OID means observed progress; baseline OID means it did not land; any other tip, changed order/authority or missing evidence stops the run. Do not classify the target's intended push as divergence. Resume only with the preserved receipt, recovery refs and verified ancestry; continue at the first untouched layer after establishing what landed. After a clearly transient failure permit one retry only when a fresh read proves the exact old lease and all evidence still holds. A changed lease, denied permission, ambiguous observation or conflict requires a residual, never a force fallback or rollback of already-pushed heads. Re-prove order, local ancestry, review and CI on the new heads before claiming readiness.
+
+## Land the bottom-most open settled layer (`posture:stack-land`)
+
+[Submit](https://docs.github.com/en/rest/pulls/pulls?apiVersion=2026-03-10#merge-a-pull-request-asynchronously) only the bottom-most verified eligible layer. GitHub's operation includes every open lower layer through the requested PR and atomically merges or enqueues the prefix, or does neither. Recheck the posture, budget, order, head, gates and absence of another in-flight request immediately before submission. Capture the baseline above (including the old parent boundary for post-merge sync) and record submission intent in the receipt first. This is also the command to render for an eligible handoff under non-landing postures, substituting concrete verified values:
 
 ```bash
-gh stack checkout <PR_NUMBER>
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh api --hostname "$host" --include \
+  -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2026-03-10' \
+  --method PUT "repos/$repo/pulls/$pr_number/merge-async" \
+  -f "sha=$verified_head_oid" -f "merge_action=$verified_merge_action" -F bypass_rules=false)
 ```
 
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+For a verified queue target, set `verified_merge_action=merge_queue` and omit `merge_method`. For a verified direct-merge target, set `verified_merge_action=direct_merge` and add `-f merge_method=squash` to the same command. If you cannot verify the target branch policy, report a blocker rather than silently choosing a direct merge or a different method. Never bypass rules or a queue.
 
-## Discover order / next open layer
+* **202:** Save `details.uuid`, returned options and expected head from the body. Observe through `GET repos/$repo/pulls/$pr_number/merge-async/$uuid` with the same host/API headers. Check receipt ownership and the invocation budget on each wake. Branch protection/rules are evaluated asynchronously; an accepted request is not approval or success.
+* **409:** The server reports an existing request's UUID and options. Check them against the recorded receipt, exact head, merge action/method and no-bypass policy. Observe a matching request as already in flight; without proof it belongs to this run, do not claim it as this run's merge or authorize the post-merge rewrite. A mismatch is a residual; never submit a duplicate.
+* **200:** The request was already merged or already in queue; read the response and actual PR state. A queue result remains a queued residual until the PR resource proves `MERGED`. A merge seen without a matching run-owned request remains external.
+* **Failed, denied or ambiguous:** Preserve the error and receipt. For transport uncertainty, reconcile through the recorded UUID if present and fresh PR/stack reads; if the outcome cannot be proven, report it and stop instead of blindly retrying. A missing/expired UUID (results expire 24 hours after their last update) does not prove no request ran. Do not fall back to a synchronous merge or a series of individual merges.
 
-```bash
-gh stack view --json
-```
+`pending` and `enqueued` never advance the stack. Use an allowed bounded wake for interactive runs; pipeline returns the pending/queued receipt rather than spinning, and resumes by reading it rather than resubmitting. For `enqueued`, poll actual membership/PR state: the merge-result endpoint does not change when a queued PR later merges. Verify the selected PR and every member covered by the request are actually merged before continuing.
 
-## Land one prefix (only under `posture:stack-land`)
+## Synchronize after a confirmed owned merge
 
-Merge the **bottom-most open settled** PR — `gh stack merge <PR>` merges the full stack prefix through that PR atomically. Never merge an upstack active PR while downstack PRs remain open when single-prefix landing is intended.
+After actual merge, read the remaining members and their immediate bases from the stack detail and individual PR resources. GitHub may already have retargeted the first remaining layer to the ultimate base; wait for that to be verified rather than editing the stack or guessing its next base. Check that the new base's exact verified tip contains the observed merge result; if deleted branches or changed membership make old boundaries unverifiable, use the pre-land receipt and recovery bookmarks or report a residual. A closed-unmerged member is not a synced layer.
 
-```bash
-gh stack merge <BOTTOM_MOST_OPEN_SETTLED_PR> --yes --squash
-gh stack sync --remote <tracking-remote>
-```
-
-Run the sync only after the merge succeeded. A sync after a failed merge rebases and pushes every layer, which restarts their CI and review. If the merge says another process is editing the stack, retry it shortly: that lock is temporary, and all worktrees of one clone share it.
-
-Re-probe the landed PR before advancing: on merge-queue bases the CLI may succeed after enqueue while the PR stays OPEN — keep watching or return a queued residual until `pr_state` is `MERGED`. Only then treat the just-merged PR as a **layer transition** (stop watcher, re-probe, continue next open non-draft needing work with posture restated) — not a run-level Terminal stop for this babysit invocation.
-
-## Forbidden on managed stack members
-
-```bash
-gh pr merge …
-```
-
-Use `gh stack merge` only. Under `posture:target` and `posture:stack-ready`, print the exact merge command when reporting ready-as-next; do not execute it.
+Use the same JJ replay and lease checks above only where necessary. For the first remaining dependent of a squash-merged layer, replay only commits after its **pre-land parent head**, onto the freshly verified immediate base containing the merge result. Do not replay commits that just landed. Carry higher layers onto the verified replacement tips as above. If all current heads already have their verified immediate bases in ancestry, no pushes are needed. Never set an open PR's base by guess or restart CI with unnecessary pushes. Report successful local sync only after remote order, refs and ancestry agree. Start the next layer with fresh CI and review evidence; pending, partial, conflicting or unverifiable sync blocks advancement.

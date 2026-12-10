@@ -1,14 +1,9 @@
-# Warm the npm cache for cross-model peers
+# Check OpenCode peer readiness
 
-Cross-model peers resolve acpx within tested version bounds, preserving npm's release-age and date-cutoff policies. Warming downloads an eligible transport and the adapters associated with the newest validated release. An older policy-selected transport may fetch different adapter packages on its first run.
+This read-only preflight tells the user which configured models OpenCode can see before a workflow needs them. Inspect the OpenCode catalog with `opencode.models`, or run `opencode models` through the shell if the model tool is unavailable. Match each configured identifier or alias to a unique `provider/model` ID and check the requested effort against the model's advertised variants when available. Keep the config's model, tier, effort, and candidate order. Do not guess an ambiguous match, launch a reviewer or worker, or claim catalog visibility proves authentication or successful dispatch.
 
-Ask once. Say first what it gets the user: skills that consult another model, such as Codex or Claude, usually start without a download on first use. Then say in plain words what it does: it downloads now, into the user's npm cache, the npm packages those skills use to reach the other model, instead of on first use. Say too that npm runs any install scripts those packages declare, as it would on that first use. Name a package such as acpx only alongside that description. Run it only after the user approves; if they decline, fetch nothing.
+Report each route as visible, unavailable, or unverified, with the specific reason when known: missing provider or model, ambiguous alias, unsupported or unverified effort, or a catalog error. A failed check for one route does not disable other routes; continue checking them and preserve the configured preferences.
 
-On approval, run the health script with `--warm-acpx` in place of `--version VERSION`, using the same `SKILL_DIR` as Step 2:
+If an optional provider connection or configuration change would help, explain what it would enable and what would change. In an interactive run, ask once before connecting a provider or editing configuration; if the user declines, leave it unchanged. In a non-interactive run, report the proposed action without applying it. After an approved change, recheck the affected route and report the result.
 
-```bash
-SKILL_DIR="<absolute path of the directory containing the ce-setup SKILL.md>";
-bash "$SKILL_DIR/scripts/check-health" --warm-acpx
-```
-
-It installs each package into npx's cache, without starting the package itself, and prints one line per package. Show those lines. A failed warm does not disable peers; their normal launch still attempts resolution under the same npm policy. In the summary, say whether every package was cached, or that the user declined, or which package failed to fetch.
+At runtime, native delegation permission, model-override permission, and remaining nesting depth are separate checks. When the host allows delegation at the request of the user or an applicable skill, an explicit dispatch instruction in that skill satisfies the rule. Respect actual prohibitions, denials, and missing tools. Follow the depth verification in `SKILL.md` and classify dispatch failures from the actual error. Use an inherited model only when the workflow permits it and it meets the requirement. Same-model reviewers do not satisfy a cross-model requirement. Report any required cross-model pass or fixed route that could not run as incomplete coverage.

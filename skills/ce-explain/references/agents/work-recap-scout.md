@@ -6,9 +6,9 @@ Dispatch context supplies: `{window}` (a date range, relative window, or since-r
 
 Work through these sources for the window, cheapest first:
 
-1. **Git activity** — `git log` over the window (subjects, shas, dates, authors), and for the substantial commits, a stat-level view of what they touched. Group obviously-related commits (a feature branch's commits, a fix and its follow-ups) rather than listing them flat.
-2. **Merged and open PRs** — only when a PR interface is reachable (a `gh` CLI that responds, a connector/MCP tool). This portion is capability-gated: when no interface is reachable, note "PR evidence unavailable" in one line and move on — never treat the missing interface as an error and never guess PR state from branch names.
-3. **Project docs** — plans, brainstorms, and solution docs added or modified in the window (`<root>/plans/`, `docs/brainstorms/`, `<root>/solutions/`, or wherever this repo keeps them). These carry the *why* behind the git activity — quote the decision or problem statement, not the whole doc.
+1. **JJ activity** — run `(cd "$workspace_root" && jj log -r "$window_revset")`, with `workspace_root` set to the supplied absolute repo root. Scope the [revset](https://docs.jj-vcs.dev/latest/revsets/) to the relevant history: intersect it with `committer_date(after:"<start>") & committer_date(before:"<end>")` for a date window, or use `<verified-ref>..<verified-head>` for a since-ref. Capture subjects, commit IDs, committer dates, and authors. For substantial commits, use `(cd "$workspace_root" && jj diff -r "$commit" --stat)` to see what they touched. Exclude the virtual root and any empty working-copy tip from the activity count. Group obviously-related commits (a feature's commits, a fix and its follow-ups) rather than listing them flat.
+2. **Merged and open PRs** — only when a PR interface is reachable (a `gh` CLI that responds, a connector/MCP tool). Run repository-scoped GitHub CLI reads as `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`. This portion is capability-gated: when no interface is reachable, note "PR evidence unavailable" in one line and move on — never treat the missing interface as an error and never guess PR state from bookmark names.
+3. **Project docs** — plans, brainstorms, and solution docs added or modified in the window (`<root>/plans/`, `docs/brainstorms/`, `<root>/solutions/`, or wherever this repo keeps them). These carry the *why* behind the changes — quote the decision or problem statement, not the whole doc.
 
 ## Output
 

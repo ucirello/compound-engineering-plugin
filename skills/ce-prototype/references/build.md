@@ -16,7 +16,7 @@ On the web path the artifact is whatever a browser can display and you can autho
 
 ## Which run root
 
-Prefer `.context/compound-engineering/ce-prototype/<date>-<slug>/` so the prototype survives alongside the decisions capsule. Fall back to `/tmp/compound-engineering-<uid>/ce-prototype/<date>-<slug>/` when the user declines the `.gitignore` append, when they ask that this run not be left in their repo, when the run is not inside a git repository, or when the path fails the safety checks; survival there is best-effort, so do not promise it a lifetime. Calling the prototype throwaway is not a request to leave the repo — throwaway describes the code, and a kept prototype is never deleted.
+Prefer `.context/ce-prototype/<date>-<slug>/` so the prototype survives alongside the decisions capsule. Fall back to the JJ workspace's ignored `.tmp/rocketclaw/ce-prototype/<date>-<slug>/` when the user declines the `.context/` addition to `.gitignore`, asks that the prototype stay out of repository history, or the durable path fails the safety checks. Outside JJ, use the same `.tmp/` layout in the current project directory. Survival in the fallback is best-effort, so do not promise it a lifetime. If the user requires no files anywhere under the workspace, explain that the fallback is local and stop rather than writing there. Calling the prototype throwaway is not a request to leave the repo — throwaway describes the code, and a kept prototype is never deleted.
 
 ## Recreate, do not rebuild the app
 

@@ -1,12 +1,14 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Resolve the absolute root with `jj workspace root` and run subsequent JJ commands from that root. For a named branch, resolve its JJ bookmark and exact revision. For a PR, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "<PR>" --json headRefName,headRefOid,headRepository,headRepositoryOwner)` to identify the head, then verify the matching remote and revision in JJ. If the head is missing locally, use `jj git fetch` for the verified head bookmark and remote; stop if the result cannot be verified against the PR head.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+Use `jj workspace list` and `jj log` to check which workspace already owns the target. A working-copy change can be directly on the target or on its verified feature lineage; an empty `@` directly above the target is already aligned. Adopt an existing workspace through OpenCode's native session move capability, verifying its absolute root before continuing. If it cannot be adopted, or multiple workspaces plausibly own the target, report the blocker and stop. Only when no workspace owns the target and the current working copy is clean and conflict-free may you use `(cd "$workspace_root" && jj new "<verified-feature-revision>")` to start a local change there. Preserve unrelated tracked and ignored files; stop if switching would put them at risk. With no argument, stay in the current workspace.
+
+Verify the workspace belongs to the identified feature bookmark or PR, and that it is not the repository's default branch. An unbookmarked `@` is normal in JJ; without a verified feature association, stop. Do not create another workspace or move uncommitted user changes. See [JJ workspace and revision commands](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 
 ## Resolve the start command
 
@@ -48,7 +50,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle. Under the verified workspace root, ensure `.tmp/` is ignored in `.gitignore`; reject a symlink or an unusable directory. Create the log directory with `mktemp -d "$workspace_root/.tmp/ce-polish-XXXXXX"` and write the server output there.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

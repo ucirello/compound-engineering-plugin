@@ -1,5 +1,9 @@
 # Completion reports
 
+## Interactive parent of delegated Full
+
+Relay the delegate's report and the path of the learning it wrote or updated. Then offer the interactive steps the delegate reported and did not apply: the discoverability instruction-file edit and, for an eligible prescriptive capture, the Compound Pack destination. Obtain the usual consent from `references/refresh-and-discoverability.md` or `references/assembly.md` respectively. Keep the learning doc intact in the parent: if the user selects a pack, publish its rule-shaped entry as the opted-in separate action, without revising or deleting the delegate's learning. Do not rerun Full. If the delegate failed, relay its actual failure and any paths already written.
+
 ## Success Output
 
 **User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
@@ -40,6 +44,7 @@ Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
+Pack destination (delegated Full only): <not applicable | eligible, not offered — writable destinations and rule candidate>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
@@ -47,6 +52,8 @@ Documentation complete
 ```
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
+
+For delegated Full, report any skipped or degraded coverage and give the parent enough information to offer eligible, unapplied interactive steps: the discoverability file and proposed insertion, and the eligible writable pack choices plus the rule-shaped candidate. Do not offer or write those changes yourself.
 
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
 

@@ -23,4 +23,4 @@ Build and exercise an iOS app on a simulator, preserving screenshots, logs, huma
 1. **Prepare and launch.** Read `references/setup-and-build.md`. It defines the XcodeBuildMCP availability check, project and scheme discovery, simulator choice, build, install, launch, and log-capture start.
 2. **Exercise and report.** After launch, read `references/test-and-report.md`. It defines per-screen evidence, human-only flows, the SwiftUI inline-link automation limitation, what to do when a check fails, cleanup, and the fixed summary fields.
 
-Do not replace either required read with remembered tool names. XcodeBuildMCP adapters differ by host, while their observable success conditions do not.
+Do not replace either required read with remembered tool names. Discover the XcodeBuildMCP capabilities exposed by the current OpenCode session; use the observable success conditions in the references.

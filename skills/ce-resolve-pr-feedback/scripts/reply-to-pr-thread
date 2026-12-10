@@ -21,8 +21,13 @@ if [ -n "$3" ]; then
     OWNER=$(echo "$3" | cut -d/ -f1)
     REPO=$(echo "$3" | cut -d/ -f2)
 else
-    OWNER=$(gh repo view --json owner -q .owner.login 2>/dev/null || true)
-    REPO=$(gh repo view --json name -q .name 2>/dev/null || true)
+    workspace_root=$(jj workspace root 2>/dev/null) || workspace_root=
+    if [ -n "$workspace_root" ]; then
+        owner_repo=$(cd "$workspace_root" && GIT_DIR=$(jj git root) &&
+            GIT_DIR="$GIT_DIR" gh repo view --json nameWithOwner -q .nameWithOwner) || owner_repo=
+        OWNER=${owner_repo%%/*}
+        REPO=${owner_repo#*/}
+    fi
 fi
 
 if [ -z "$OWNER" ] || [ -z "$REPO" ]; then

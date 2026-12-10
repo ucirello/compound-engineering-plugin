@@ -29,13 +29,13 @@ The summary must contain:
 The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
 The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule). Describe the report-only change using the change-description rules in `references/loop.md` and advance the verified optimization bookmark to it, so a PR carries the evidence and the summary outlives the ledger. Keep unrelated review fixes or user edits on their own changes. Report the path to the user together with the summary; the user may name a different tracked path instead.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
 1. **Run `ce-code-review`** on the cumulative diff (baseline to final), on the optimization branch. Do not commit or push from this step.
 2. **Run `ce-compound`** to document the winning strategy as an institutional learning.
-3. **Create PR** from the optimization branch to the default branch.
+3. **Create PR** from the optimization bookmark to the default branch. Use `ce-commit-push-pr`; run repository-scoped GitHub CLI calls from the absolute target workspace root as `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`.
 4. **Continue**: re-enter Phase 3, state re-read first.
 5. **Done**: leave the branch for manual review.
 
@@ -46,9 +46,17 @@ Option 4 (continue) re-enters Phase 3 with the current state, state re-read from
 
 ### 4.4 Cleanup
 
-Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
+Once CP-5 is written the run is over, so leave behind only what someone will still read. After workspace cleanup and evidence verification, remove disposable working files this run created: the strategy digest, judge cache, and scratch payloads or decision files, and result marker copies no longer needed for recovery or audit. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>` or its workspace-local `.tmp/` scratch directory; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message.
+
+**Retire an experiment workspace** here or after an experiment closes in Phase 3:
+
+1. Stop workers and end pending use of that workspace. Move any active OpenCode session to a surviving workspace through the harness and leave the target directory. Respect harness-owned workspace lifecycle authority; if it cannot perform the required JJ-owned cleanup, report the blocker.
+2. From the survivor, check `jj workspace list` and reconcile the registration's exact name, path, and working-copy revision with the target's absolute root and the run ledger. Verify run ownership and that cleanup is authorized. Inspect tracked edits, conflicts, ignored and untracked contents in the target. JJ snapshots the working copy during removal, but ignored or still-untracked files are not protected. Preserve unrelated or non-disposable content and leave uncertain or still-referenced workspaces in place.
+3. Verify kept changes are integrated at the expected optimization bookmark. Preserve recovery references, and copy and read back required markers and measurement evidence outside the target before removal.
+4. Run `(cd "$surviving_workspace_root" && jj workspace remove "$verified_workspace_name")`. Check both that the exact name is absent from `jj workspace list` and that the target directory disappeared. If removal fails or leaves the directory, retain remaining state and report the blocker. Use `jj workspace forget` only for an authorized unregister-only operation that preserves files.
+5. Treat deletion of any experiment bookmarks as a separate decision; preserve optimization, archive and recovery bookmarks and all still-needed references.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
 Do NOT delete experiment worktrees that are still being referenced.

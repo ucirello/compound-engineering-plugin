@@ -2,9 +2,11 @@
 
 This reference owns the path from invocation to a launched app with log capture running.
 
+Use a run-specific evidence directory under `.tmp/xcode-test/` in the target workspace. Resolve its absolute root with `jj workspace root` from that workspace; outside a JJ workspace, use the absolute working directory for the run. Keep run-written screenshots, logs, and other temporary files there, including setup-failure evidence. Pass local output paths to tools that accept them, and save evidence returned by tools in the same directory.
+
 ## Availability gate
 
-Confirm that the active harness exposes XcodeBuildMCP's simulator-listing capability and that the call succeeds. Host-specific MCP tool prefixes are adapters, not the contract.
+Confirm that the current OpenCode session exposes XcodeBuildMCP's simulator-listing capability and that the call succeeds. Discover the registered tools rather than assuming a fixed MCP tool prefix.
 
 If the capability is absent or errors, stop before discovery or build. Report that XcodeBuildMCP must be installed and connected, with these setup options for the user to run:
 
@@ -16,7 +18,7 @@ npx:
   npx -y xcodebuildmcp@latest mcp
 ```
 
-Then tell the user to add XcodeBuildMCP as an MCP server and restart the agent. Testing does not authorize installing or configuring it for them.
+Then tell the user to add XcodeBuildMCP as a local MCP server in their OpenCode configuration, using the installed `xcodebuildmcp mcp` command or the `npx` command above, and restart OpenCode. Testing does not authorize installing or configuring it for them.
 
 Also stop with the missing prerequisite when Xcode, its command-line tools, a valid project/workspace, or an iOS simulator is unavailable.
 
@@ -29,4 +31,4 @@ Also stop with the missing prerequisite when Xcode, its command-line tools, a va
 
 Any failure before the app is visibly launched with log capture running is a setup blocker: preserve its evidence, report it, and stop later stages.
 
-At handoff, retain the project/workspace, scheme, simulator identity, app identity, and log-capture handle needed by `test-and-report.md`.
+At handoff, retain the project/workspace, scheme, simulator identity, app identity, evidence directory, and log-capture handle needed by `test-and-report.md`.

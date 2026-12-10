@@ -257,7 +257,23 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            workspace_root = Path.cwd()
+            try:
+                result = subprocess.run(
+                    ["jj", "workspace", "root"], cwd=workspace_root,
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=False,
+                )
+            except FileNotFoundError:
+                pass
+            else:
+                if result.returncode == 0:
+                    workspace_root = Path(result.stdout.rstrip("\n"))
+            scratch_parent = workspace_root / ".tmp"
+            scratch_parent.mkdir(exist_ok=True)
+            path = Path(tempfile.mkdtemp(dir=scratch_parent, prefix="pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

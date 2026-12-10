@@ -2,6 +2,8 @@
 
 The ledger is how later runs grade what landed and avoid re-proposing what the user turned down. The bundled `scripts/retro-state.py` is its only writer. Run its subcommands with the same `SKILL_DIR` and interpreter lines `references/sessions-and-window.md` uses, and see `--help` for flags and input shape.
 
+When switching from an earlier installation, confirm whether the previous ledger needs to be carried over before relying on empty results from `read`. With the user's approval and no retro writing either store, copy the verified previous ledger into the new `store` path only when the destination has no ledger records. Preserve file permissions and the original copy, then use `read` to confirm decisions and cutoffs. When both stores have records, report the two paths and leave them intact rather than replacing either history.
+
 ## Decision records
 
 Record one decision per item with `record`, after its outcome is known. It reads one JSON object on stdin with `target`, `kind`, `state`, `session_ids`, `harness`, and either `signal` or `reason`:

@@ -6,6 +6,8 @@ node_modules/
 todos/
 .worktrees
 .context/
+.tmp/
+.rocketclaw/*.local.yaml
 .claude/worktrees/
 __pycache__/
 *.pyc

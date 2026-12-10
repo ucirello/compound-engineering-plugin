@@ -13,95 +13,24 @@ options," and "the three options presented" mean the single unambiguous
 subject identified by the active conversation. Return missing context to the caller when several possible subjects would
 materially change the POV and context cannot distinguish them.
 
-Keep four identities separate for the host and every peer:
+Keep the user-facing target, actual OpenCode provider route, requested model and
+served model separate. The requested choice and the native tool argument are
+routing intent. Only runtime-published serving metadata counts as a receipt;
+an inventory listing, launch argument or a peer's self-report does not. Record
+`model_actual: unverified` if the native tool furnishes no serving receipt.
+Resolve the host's own serving family from runtime-published model metadata as
+well. A product name or requested model is insufficient.
 
-- **target** — the user-facing choice (`codex`, `claude`, `grok`, `cursor`,
-  `composer`, `opencode`, `antigravity`, or `pi`);
-- **harness/intermediary route** — the CLI or intermediary that runs it;
-- **requested model** — an explicit model or the route's declared default; and
-- **served model** — the model the worker's receipt (the route's adapter
-  reporting which model answered) names, otherwise `unverified`.
-
-The requested model is a fact about the request and is always known; the served
-model is a claim about the backend and is known only from a receipt. `unverified`
-means no receipt exists, not that the model is unknown. In anything the user
-reads, name a peer by its target and requested model. Add a serving caveat only
-when a receipt disagrees with the request, or when the route requested no model
-(Cursor default/Auto, OpenCode auto). A receipt-less route with a requested model
-carries `model_actual: unverified` in the panel record and needs no caveat in
-the chat note.
-
-Attest the host from host-provided markers and serving evidence, never from
-another installed CLI or home directory. Set `independence_verified: true` only
-when the peer's served model family is attestably different from the host's.
-Otherwise retain the useful cross-check but label independence unverified; do
-not present it as different-model corroboration. If the host family is unknown,
-automatic discovery excludes any candidate whose independence cannot be
-verified rather than guessing.
-
-Attest the host harness and its serving family as two separate tokens:
-
-```bash
-XHOST_SEEN=;
-if [ "${CLAUDECODE:-}" = "1" ]; then XHOST_SEEN="$XHOST_SEEN claude"; fi;
-if [ -n "${CODEX_SANDBOX:-}${CODEX_SANDBOX_NETWORK_DISABLED:-}${CODEX_SESSION_ID:-}${CODEX_THREAD_ID:-}${CODEX_CI:-}" ]; then XHOST_SEEN="$XHOST_SEEN codex"; fi;
-if [ "${GROK_AGENT:-}" = "1" ] || [ -n "${GROK_SESSION_ID:-}" ]; then XHOST_SEEN="$XHOST_SEEN grok"; fi;
-if [ -n "${OMPCODE:-}" ]; then XHOST_HARNESS=omp; XHOST_FAMILY=unknown;
-elif [ "${CROSS_MODEL_HOST_HARNESS:-}" = pi ]; then XHOST_HARNESS=pi; XHOST_FAMILY=unknown;
-elif [ "$XHOST_SEEN" = " claude" ] || [ "$XHOST_SEEN" = " codex" ] || [ "$XHOST_SEEN" = " grok" ]; then XHOST_HARNESS="${XHOST_SEEN# }"; XHOST_FAMILY="$XHOST_HARNESS";
-elif [ -n "$XHOST_SEEN" ]; then XHOST_HARNESS=unknown; XHOST_FAMILY=unknown;
-elif [ -n "${CURSOR_AGENT:-}${CURSOR_CONVERSATION_ID:-}" ]; then XHOST_HARNESS=cursor; XHOST_FAMILY=unknown;
-elif [ -n "${OPENCODE_TERMINAL:-}" ]; then XHOST_HARNESS=opencode; XHOST_FAMILY=unknown;
-else XHOST_HARNESS=unknown; XHOST_FAMILY=unknown; fi
-```
-
-Both tokens come from the same peer-key vocabulary as the targets above, never
-from a provider's corporate name: `<host-serving-family>` (`XHOST_FAMILY`) is
-`codex`, `claude`, `grok`, `composer`, `gemini`, or `unknown`. `<host-harness>`
-(`XHOST_HARNESS`) is `codex`, `claude`, `grok`, `cursor`, `opencode`,
-`antigravity`, `omp`, `pi`, or `unknown`. The
-snippet is evidence, not the verdict: it resolves the harnesses whose
-environment markers it already names, and where it yields `unknown` on a harness
-you can identify from your own runtime, attest what you know instead. A harness
-the snippet does not name needs no new branch here.
-
-Claude Code, Codex, and Grok each serve their own model family, so the snippet
-takes the family from that harness's marker when it is the only such marker
-present. Another harness can copy one of those markers (oh-my-pi sets
-`CLAUDECODE=1` whatever model serves it), and a session started from inside
-another harness inherits that harness's marker. So the snippet leaves family
-`unknown` on a harness that serves any model (oh-my-pi or Pi) or when more
-than one of those markers is present.
-Pass a family the snippet names. Where it leaves family `unknown`, set it only
-from a model id the runtime publishes as the model serving this session, and
-only when that id maps to `codex`, `claude`, `grok`, `composer`, or `gemini`. A
-requested model, the model's own claim, and the product name are not that id.
-Never infer serving family from the Cursor brand.
-
-Section 4 passes `XHOST_FAMILY` as the worker's first argument and
-`XHOST_HARNESS` as `CROSS_MODEL_HOST_HARNESS`; a provider name such as
-`anthropic`, `openai`, or `xai` in either slot makes the worker refuse the
-job and produce no artifact.
-
-`Cursor` and `Composer` are distinct targets:
-
-- `cursor` uses `cursor-agent` with no forced model, allowing Cursor's configured
-  default/Auto choice. No model was requested, so unless a receipt identifies it,
-  report `Cursor default/Auto; serving model unverified` and
-  `independence_verified: false`.
-- `composer` requests the current compatible Composer model through
-  `cursor-agent`.
-- `grok` prefers the native Grok CLI; Grok through Cursor is a different route
-  and recipient. Section 3 binds which token.
-- `antigravity` runs a Gemini model through Google Antigravity's ACP runtime,
-  and its serving family is `gemini`. A request for a Gemini peer binds this
-  target. `CROSS_MODEL_PEERS` sanctions it only through the literal token
-  `antigravity`, so a skip there names that token. It is never a peer when the
-  host's serving family is `gemini` or its harness is `antigravity`.
-- `pi` runs the Pi coding agent on its own configured model unless a
-  `provider/model` pin names one. Pi serves any provider, so its serving family
-  is unknown and its POV is never independent. It is never a peer when the
-  host's harness is `pi`.
+Independent reasoning and cross-model independence are separate. Compare
+receipt-supported serving families before counting a voice as different-model
+corroboration. A same-model peer can supply a separately formed opinion but
+cannot fulfill a required different-model pass. If the host or peer family is
+unverified, record `independence_verified: false`, disclose the incomplete
+cross-model coverage, and do not present agreement as independently served.
+For automatic discovery, select only candidates capable of serving a different
+family given the verified host family; confirm actual serving after launch.
+If the host family cannot be verified, do not auto-select; an exact named peer
+may still run when its route can be honored.
 
 Apply exactly one participation branch:
 
@@ -110,11 +39,11 @@ request to consult other models, gather independent peer opinions, pressure-test
 with named peers, or reconcile their disagreement enters the same protocol even
 when the request never says `oracle`. A request for ce-pov's take alone does not.
 
-- **Named peers:** exact and uncapped. Announce and run every named target.
+- **Named peers:** exact and uncapped. Announce and attempt every named target within the permissions and routes below.
   Explicit names override
   `oracle` discovery and its cap. Never rewrite named `Cursor` to Composer or
   replace an explicitly named model with another model.
-- **Bare `oracle`:** select up to two reachable, attestably different-model
+- **Bare `oracle`:** select up to two reachable, eligible different-model
   targets using conversation preference, local configuration, active project
   conventions, then the default order `codex -> claude -> grok -> antigravity`;
   announce the selection and run
@@ -150,7 +79,7 @@ Normalize the allowed read scope once as:
 - one repository-relative workspace root; and
 - optional ordered include and exclude path patterns.
 
-Pass that identical representation to every peer prompt and route adapter. The
+Pass that identical representation to every native peer prompt. The
 default is the repository root. A narrower user- or host-supplied scope is
 binding and is never broadened. Peers launched on the same host inspect existing
 subject files and supporting evidence directly from this shared working tree;
@@ -158,21 +87,27 @@ point them to those files instead of copying their contents into the payload.
 Pass material inline only when it exists solely in the conversation or is
 otherwise unavailable in the workspace.
 
-Treat include and exclude path patterns as cooperative unless the concrete
-adapter turns them into filesystem controls. Never present prompt-only patterns,
-a working directory, or a read-only flag as a confidentiality boundary, and
-never promise that secrets inside the readable scope are inaccessible. Peers may
-search and read within the declared scope but may not mutate the project or
-intentionally inspect outside it. Every route denies the peer's write requests
-and runs the adapter's read-only mode where one exists, but the Codex adapter
-does not enforce its read-only mode, so no route is a write sandbox.
+Treat include and exclude path patterns as cooperative unless the native tool
+turns them into filesystem controls. Never present prompt-only patterns, a
+working directory or a read-only instruction as a confidentiality boundary.
+Use native read-only permissions where available. In every peer brief forbid
+writes, mutating commands, escalation requests, further delegation and reads
+outside scope. Allow only scoped evidence reads and public subject-level web
+checks under existing permissions. If the required access controls cannot be
+enforced, mark the affected route unavailable.
 
-Before initial dispatch, capture one **repository-scope identity**: the committed
-revision plus a digest of dirty and untracked content inside the normalized
-scope. Include it in every peer payload. Revalidate it before every reconcile
-dispatch and before final fold-in. If it changed, never reconcile or fold stale
-voices into the current project: disclose the change and either restart all
-voices on the new identity or return an incomplete panel result.
+Before initial dispatch, capture one **repository-scope identity**. In a JJ
+workspace, record the committed parents of the live working-copy change with
+`(cd "$workspace_root" && jj log --no-graph -r '@-' -T 'commit_id ++ "\n"')`.
+For workspaces and non-repository projects alike, use shell or local file reads
+to compute a deterministic digest of scoped working-tree content, including dirty
+and untracked files. Hash ordered relative paths and content with mode/type and
+symlink targets; do not follow links outside scope. Exclude administrative
+metadata and the current run's own scratch. Include the identity in every peer
+brief and revalidate it before every reconcile dispatch and final fold-in. If
+identity changed or cannot be validated, do not fold potentially stale voices
+into the current project: restart all voices on a verified new identity or
+return an incomplete panel result.
 
 The caller passes this panel the resolved absolute `$SCRATCH_DIR` created in
 SKILL.md Phase 1. Keep payloads, raw output, logs, and result artifacts there;
@@ -180,71 +115,62 @@ do not reconstruct the scratch root in this reference. Create each payload under
 `umask 077`, then `chmod 600 "$PAYLOAD_PATH"` before dispatch; do not rely on
 the ambient umask or a mode flag alone.
 
-## 3. Resolve and announce one fixed route
+## 3. Resolve and announce one fixed native route
 
-Routing is adaptable only inside hard boundaries. The requested target plus
-safety, authority, independence, read scope, and the rules on which external
-recipients may receive project content are durable;
-concrete model IDs, CLI flags, and availability are adapter defaults.
+Resolve model intent from the explicit request, then active project conventions
+and configuration (`.rocketclaw/config.yaml` and applicable
+`.rocketclaw/config.local.yaml` settings), then these default preferences. Use
+`opencode.models` to resolve exact advertised `provider/model` IDs and variants
+without sending project material. A similar name alone does not establish the
+same target, model or authorized recipient.
 
-For each peer:
+| Target | Preferred model and tier |
+|---|---|
+| `codex` | `gpt-6.1-sol`, high |
+| `claude` | `claude-opus-5-5`, high |
+| `grok` | `grok-4.7`, xhigh; through Cursor only when that distinct route is requested and natively available, high/fast with 256k context |
+| `cursor` | Cursor configured default/Auto; no forced model |
+| `composer` | `composer-2.5`, fast (the Composer ceiling) |
+| `opencode` | OpenCode configured Auto/default or an explicit pin |
+| `antigravity` | `gemini-4-argon`, high; preferred fallback `gemini-3.8-flash` if Argon is unavailable |
+| `pi` | Pi configured default, or the specified provider/model pin |
 
-1. Probe current route and model capabilities without giving the process project
-   content or repository access.
-2. Try the declared preferred mapping first.
-3. If that default is observed unavailable, obsolete, or incompatible, choose
-   only the closest compatible equivalent in the same requested target, model
-   family, and reasoning tier. Record the observed local fact and substitute.
-   An explicit user model request cannot become another model. For
-   `antigravity`, the worker's own fallback from `gemini-4-argon` to
-   `gemini-3.8-flash` is the preferred mapping, so the host passes no
-   replacement model for it.
-4. Resolve one concrete target, model choice, harness route, provider, and every
-   intermediary. Confirm every actual recipient is on the allowlist of permitted
-   external recipients.
-5. Announce the selected target and route in ordinary language before dispatch.
+Cursor default and Composer remain distinct. Preserve provider or intermediary
+requirements in a named route: a Cursor or Pi default is not OpenCode's inherited
+model, and Grok through Cursor is not a direct Grok route. Treat any target whose
+actual route is not available through native OpenCode dispatch as unavailable.
+A Gemini peer uses the `antigravity` target in selection and the allowlist. Never
+select the host's own family as an automatic different-model peer.
 
-The fixed route passed to the worker accepts exactly these tokens; the worker
-refuses anything else (including route-shaped guesses like `codex-cli`):
+Where an active `CROSS_MODEL_PEERS` allowlist is supplied, enforce it along with
+project recipient restrictions. Grok through Cursor requires both `grok` and a
+sanctioned Cursor intermediary (`cursor` or the legacy `composer` token).
+Resolve the target, model/variant, actual provider and every intermediary before
+sending material. A retry that adds an unexpected recipient or intermediary
+requires disclosure and approval. Separate active consultation gates still apply.
+An unavailable default may use one advertised closest equivalent in the same
+requested target, family and tier, with unchanged recipients and recorded reason.
+Never swap an explicitly requested model or silently drop its required tier.
 
-| Target | Route token(s) |
-|--------|----------------|
-| `codex` | `codex` |
-| `claude` | `claude` |
-| `grok` | `grok-cli` (native CLI) or `grok-cursor` (via Cursor intermediary) |
-| `cursor` | `cursor` |
-| `composer` | `composer` |
-| `opencode` | `opencode` |
-| `antigravity` | `antigravity` |
-| `pi` | `pi` |
+Apply the three separate checks in `references/grounding.md`: this skill
+explicitly requests native delegation for the authorized panel; a user-or-skill
+permission rule allows it, but a prohibition or denial controls. Only pass a
+`model` override if separately authorized under host policy; bare `oracle` or
+project configuration alone does not satisfy a host rule requiring an explicit
+user model request. An inherited model can supply a separately formed opinion
+only where the request permits it. If the fixed route, tier, or different-model
+coverage cannot be satisfied, disclose it as incomplete. Check discovered
+`experimental.subagent_depth`, source precedence and actual remaining capacity
+separately. Use actual errors to distinguish depth/capacity, tool availability,
+permission and model rejection. Do not bypass any of them through shell, an
+alternate harness, or improvised dispatch.
 
-The host harness does not choose the Grok route. Target `grok` binds `grok-cli` when that CLI is installed. Bind `grok-cursor` only when the user asked for Grok through Cursor, or when the grok CLI is absent and Cursor is a sanctioned recipient.
+Announce who will inspect the subject and that the review is read-only before
+dispatch. Do not recite probes, repository identity, scratch paths or job
+mechanics. Do not promise that repository secrets are inaccessible. Mention a
+cooperative scope restriction only when it affects the user's choice.
 
-Binary presence proves only that a route is a candidate. Pre-dispatch capability
-evidence may refine the fixed route only when the current host context makes that
-evidence authoritative. Do not preflight authentication there: the
-provider-capable worker attempt owns authentication truth, and a valid artifact
-is the usability proof. Classify a failed run from its structured diagnostics
-rather than guessing from a generic terminal state.
-
-The dispatched worker runs only the fixed route. It must return failure to the
-host rather than automatically hopping to another provider or intermediary. If
-a retry would add an unexpected recipient or intermediary, resolve it at the
-host, explain the change, and ask before starting a new fixed-route job. An
-active user, project, or organization instruction that separately gates external
-consultation also requires approval. Otherwise the explicit peer, cross-check,
-or `oracle` invocation is the authority to proceed. A named peer that cannot run
-within these rules is reported, never silently replaced or dropped.
-
-The pre-dispatch update should say who will inspect the subject and that the
-review is read-only. Do not recite scope mechanics, promise that repository
-secrets are inaccessible, or describe probe results, CLI versions, model tiers,
-commit hashes, repository identity, route health, job lifecycle, or scratch
-paths. Mention a cooperative scope restriction only when it materially changes
-the user's choice. Refer to the codebase as "this project" or "the repository"
-unless the user supplied a recognizable name.
-
-## 4. Dispatch, wait, reap, and collect
+## 4. Dispatch, wait, and collect
 
 Prepare one complete canonical payload containing the framed question, subject
 shape, normalized read scope, repository-scope identity, mode, paths to subject
@@ -278,194 +204,51 @@ independent verdict. For `skeptic` mode, include
 ce-pov's position because critiquing it is the task. Reconciliation payloads
 follow Section 5 and deliberately include already-formed positions.
 
-Verify that the same complete payload fits every selected route; never truncate
-it per provider. A route that cannot accept it is unavailable under the ordinary
-partial-panel degradation rule.
+Apply the canonical payload size gate (200,000 bytes by default, or a valid
+`CROSS_MODEL_MAX_PAYLOAD_CHARS` setting). Verify that the same complete payload
+fits every selected route's context; never truncate it per provider. A route that
+cannot accept it is unavailable under the ordinary partial-panel degradation rule.
 
-Use `scripts/cross-model-pov.sh` from this skill's directory to run one resolved
-fixed route per peer, and `scripts/peer-job-runner.py` for detached lifecycle
-control. Pass the actual repository root separately from
-any narrower read root, and pre-create the round output directory as private
-scratch outside the repository. For named peers, start one job per exact target;
-for a selected panel, start one job per selected peer. Start all jobs before
-waiting.
+Dispatch one fresh generic OpenCode native subagent per eligible peer. Pass the
+canonical payload, `references/agents/pov-peer.md` and `references/pov-schema.json`
+with the declared absolute workspace and read scope. Bind each native task/session
+ID to the fixed route and round. Start peers together before waiting, and collect
+completed peers while others run. Never open or reuse an unrelated session.
 
-**At the defaults, the peer budget needs nothing from you.** This skill's worker
-stops itself at 600s and the runner supervisor derives a floor of 1230s, so the
-runner window is already longer than the worker's cap and kills nothing healthy.
+Use the native tool's supported wait/status and cancellation facilities when
+background dispatch is available. Preserve the aggregate wait window measured
+from the last initial launch: 600 seconds by default, or a valid larger user-set
+`CROSS_MODEL_HARD_SECS`, plus at most 10 seconds of grace. Continue a pending native
+wait rather than launching another peer. Where native progress metadata exposes
+actual inactivity, preserve the 180-second peer idle window or a valid
+`CROSS_MODEL_IDLE_SECS` setting; a silent or unsupported progress interface does
+not establish inactivity. On deadline or interruption, cancel
+outstanding run-owned jobs when the tool permits it and make a final bounded
+status check. If cancellation is unavailable or incomplete, report that fact;
+exclude late or unsettled results and never claim they were stopped.
 
-**Raising `CROSS_MODEL_HARD_SECS` widens the runner window automatically.** The
-runner derives its supervisor hard cap from the ambient knob
-(`max(1230, knob + 30)`). Do not set a numeric `CE_PEER_HARD_SECS` here — and
-clear any ambient one on the start prefix (`CE_PEER_HARD_SECS=`) so a stale
-export cannot undercut the derivation. Do not re-export a *resolved*
-`CROSS_MODEL_HARD_SECS` onto the worker's command line: that converts a
-fallback into an override and strips the worker of its own default.
+Classify each peer using the observed native outcome. A completed task alone
+proves neither an answer nor the requested serving route. Accept only a usable
+schema-shaped response with non-empty position and reasoning, the expected mode,
+and valid movement (`initial` for the initial round; `moved` or `held` with an
+explanation for reconciliation). `final: true` declares a settled response,
+including a reasoned `Blocked` verdict. Retry a non-final response once on the
+same route and within the same window; if it recurs or time runs out, drop the
+voice and record the non-final response. Read only outputs belonging to the
+recorded native tasks. If materializing results, keep them under the private run
+scratch with one target-specific file per round.
 
-Each worker writes `<run-dir>/pov-<target>.json`, where `<target>` is the resolved
-route target with `grok-cli`/`grok-cursor` collapsing to `grok`. Pass exactly that
-path as `--result-path` to `peer-job-runner.py start`, so `done` is keyed to the
-artifact and `result <job-id>` reads it without guessing the filename or the
-host's provider key.
-
-**Runner prefix.** Every runner call below starts with these two lines, in the
-*same* tool call as the command, because each tool call is a fresh shell. Set
-`SKILL_DIR` to the absolute directory of **this** skill's `SKILL.md`; the shell's
-working directory is the user's project, not the skill directory. Do not
-hardcode `python3`: on native Windows it resolves to a Microsoft Store stub that
-exits without running Python and still satisfies `command -v`, so the prefix
-probes execution rather than presence.
-
-```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-```
-
-**Host command-sandbox boundary.** The detached worker inherits the permission
-context of the `start` call that launches it. Before executing that exact call,
-treat `CODEX_SANDBOX_NETWORK_DISABLED` as a positive signal that the current
-Codex command sandbox cannot reach the provider; unsetting it does not change
-the sandbox policy. A DNS or authentication failure alone is not proof of that
-condition. Use the narrowest host permission that restores the fixed route's
-provider connection. When Codex exposes only full command escalation, attach
-this request to the exact `peer-job-runner.py start ...` tool call after the
-existing disclosure of which external provider receives the subject:
-
-```json
-{
-  "sandbox_permissions": "require_escalated",
-  "justification": "Allow the disclosed read-only cross-model panel request to reach the fixed external provider."
-}
-```
-
-Disclose that this is not launcher-only isolation: the detached worker inherits
-that launch context for its lifetime, so the adapter's declared read-only/tool
-restrictions — not the Codex command sandbox — bound the peer while the subject
-is sent to the provider. If the grant is denied or unavailable, do not execute `start`; create
-no peer job, drop that voice, and continue with the surviving panel. After
-`start` returns a job id, any network, authentication, or provider failure is a
-started-job outcome and follows the ordinary terminal/recovery rules; keep
-`status`, `wait`, `result`, and `reap` sandboxed because they need no provider
-connection.
-
-Start one job per peer with the runner prefix and this command, filling every
-`<...>` slot. The command is complete: do not read either script's source or a
-peer CLI's help to build it.
-
-```bash
-CE_PEER_HARD_SECS= "$PY" "$SKILL_DIR/scripts/peer-job-runner.py" start --skill ce-pov --run-id "<run-id>" --label "<target>" --result-path "<run-dir>/pov-<target>.json" -- env CROSS_MODEL_HOST_HARNESS="<host-harness>" CROSS_MODEL_REPO_ROOT="<repo-root>" CROSS_MODEL_READ_ROOT="<read-root>" CROSS_MODEL_SCRATCH_PARENT="<scratch-dir>" bash "$SKILL_DIR/scripts/cross-model-pov.sh" "<host-serving-family>" "<fixed-route>" "<payload-path>" "<run-dir>"
-```
-
-- `<host-serving-family>` is `codex`, `claude`, `grok`, `composer`, `gemini`,
-  or `unknown`; `<host-harness>` is `codex`, `claude`, `grok`, `cursor`,
-  `opencode`, `antigravity`, `omp`, `pi`, or `unknown`. Both are the Section 1 attestation,
-  not a provider name.
-- `<fixed-route>` is the sanctioned route token from Section 3's table;
-  `<target>` is its resolved target, with `grok-cli` and `grok-cursor`
-  collapsing to `grok`.
-- `<payload-path>` is this round's mode-600 payload and `<run-dir>` the
-  pre-created round output directory; `<scratch-dir>` is the Phase 1 scratch
-  root, and `<run-id>` its basename.
-- `<read-root>` is Section 2's normalized workspace root and `<repo-root>` the
-  actual repository root containing it.
-- Add `CROSS_MODEL_INCLUDE_PATHS` / `CROSS_MODEL_EXCLUDE_PATHS` only when
-  Section 2 resolved patterns, and `CROSS_MODEL_MODEL_OVERRIDE_TARGET` /
-  `CROSS_MODEL_MODEL_OVERRIDE` only for a Section 3 same-family substitution.
-
-Record every job id. Then wait for all of them with the runner prefix and this
-command, which polls for up to 30 seconds per call:
-
-```bash
-"$PY" "$SKILL_DIR/scripts/peer-job-runner.py" wait --max-secs 30 --deadline-secs "${CROSS_MODEL_HARD_SECS:-600}" --deadline-grace-secs 10 <job-ids...>
-```
-
-Each call prints one row per job (label, job id, state, seconds since start,
-and the reason for any job that ended without a result), then one line that
-says what to do next:
-
-- `all settled` — no job is still running. Collect results from the rows that
-  say `done`. Every other row is a peer that did not answer; its reason is only
-  the runner's view, so take the cause you report from that job's log, as
-  described below.
-- `waiting: ...` — run the same command again. Do not add a separate shell
-  sleep; `wait` itself provides the bounded polling delay.
-- `deadline passed: reap <job-ids>, then wait once more; ...` — reap every
-  listed job in one call with the runner prefix and the command below, then
-  run the wait command once more. If that final wait prints the same line,
-  stop waiting and treat the jobs still running as timed out.
-
-```bash
-"$PY" "$SKILL_DIR/scripts/peer-job-runner.py" reap <job-ids...>
-```
-
-Job ids or job-directory paths are positional. `--skill`, `--run-id`, and
-`--label` are start-only; never pass them to `wait` or `reap`. The deadline is
-the worker's own cap plus 10 seconds (610s by default). It is counted from the
-last job's start. The command passes the cap from `CROSS_MODEL_HARD_SECS` in
-the host's environment to the runner, which adds the 10 seconds itself and
-rejects a value that is not a plain number of seconds. The workers inherit the
-same environment, so a user who exported a larger value keeps their wider
-window. Never add `CROSS_MODEL_HARD_SECS` to the
-start command's `env` prefix: the worker would see a cap this wait does not.
-Never set a smaller `CROSS_MODEL_HARD_SECS` to finish sooner: some peers routinely need about four minutes, and a shorter cap drops
-them after they have spent their run. Let each wait call run its full slice:
-when your shell tool hands back control before the command exits (a Codex
-shell session still running, a background task), keep reading that command's
-output rather than starting another wait. Between waits, read the result of
-any job whose row says `done` instead of holding it until the rest finish.
-
-Classify every started job from its terminal state; `done` alone does not
-prove a usable artifact exists.
-
-Read artifacts and logs only through the runner's ownership-checked `result`
-interface. Accept only schema-shaped artifacts whose `position` is a settled
-answer to the framed question, with non-empty `reasoning`, a valid `movement`,
-and the route/model receipt tuple. Settledness is the peer's own declaration
-through the schema's required `final` flag, never a reading of its prose: a
-settled `Blocked — …` verdict marked `final: true` is a usable answer, while
-any shaped artifact whose `final` is not true is a placeholder. The worker
-retries a non-final artifact once on the same route with a final-answer
-requirement, inside the same hard window, and if it recurs or no window
-remains drops the voice with `peer skip evidence: non-final position`. Should
-a non-final artifact still reach you, treat it as no usable artifact, not as a
-peer voice. Initial responses require `movement: initial`; reconcile
-responses require `moved` or `held` plus what changed or why the new evidence
-was insufficient.
-
-Attribute a served model only from a receipt, never from the request. Record
-target, actual harness/intermediary route, requested model, served model, and
-`independence_verified` separately. A served model of `unverified` stays
-`unverified` in the record; it does not become "unknown model" in the note,
-because the requested model is known.
-
-Every route runs through acpx, which needs Node 22.13 or newer and `npx`. A
-worker line `transport unavailable (pre-egress, <scope>): <reason>` means the
-peer did not run and nothing reached the provider; report that voice as not run
-with the reason. Scope `shared` (Node, `npx`, or the npm fetch of acpx) fails
-every route the same way, so another route cannot replace it. Scope `route`
-(that route's CLI is missing, an acpx config file replaces its launch command,
-or the model was rejected, with the available models listed) affects only that
-route. A rejected model follows the refused-model rule below; any other
-replacement follows Section 3's recipient rules.
-
-When the requested model itself was refused (the adapter did not offer it, or
-the provider rejected it for this account, which `peer skip evidence (reply):`
-carries when the provider sent it as reply text), only the model failed and
-the route is still usable. If the worker ran its own default model rather than
-one the user named, start one new job for that voice on the same route, with
-no new recipient. Give it Section 3's closest same-family substitute, picked
-from `peer skip evidence (advertised models):` when that line is present. The
-note says which model was rejected. A model the user named is never swapped.
-
-If a job yields no usable artifact, use bounded `peer skip evidence`
-from its log to state an observed quota, authentication, or route failure; never
-invent a cause. Attribute an account authentication failure only after
-provider-capable dispatch is positively established by the launch context or
-provider response; then report the observed failure and login or
-credential-refresh remediation. Without that proof, authentication-shaped peer
-text describes only the peer's execution context: a sandboxed host can produce
-the same signal as a genuine logout, so never report it as the user's account
-being logged out or prompt a login command.
+Bind the response to the task's known target and OpenCode route; record requested
+model, receipt-supported served model, and `independence_verified` separately.
+Use `unverified` when there is no serving receipt. A reply from a different
+model than a required fixed model is not completed coverage. If the native tool
+rejects an eligible default model before launch, apply the single same-route
+substitution rule in Section 3 within the remaining window. Never retry a denied
+operation or replace an explicit model. Report observed quota, authentication,
+provider and dispatch errors at the scope they actually affect. Attribute an
+account authentication failure or offer login remediation only when provider
+metadata or a provider response establishes it. Generic errors and peer text do
+not establish account state.
 
 ## 5. Detect dissent, verify claims, and reconcile
 
@@ -553,12 +336,13 @@ note:
 Retain target, route, requested model, served model, and independence receipts in
 the panel record, but keep the default chat note decision-relevant: name the
 peer by target and requested model, its position and movement, any observed
-failure, and a serving or independence caveat only where a receipt disagreed, no
-model was requested, or independence affects credibility. Do not dump route or model diagnostics unless they
+failure, and a serving or independence caveat where a receipt disagreed, no
+model was requested, or independence is unverified for requested cross-model
+coverage. Do not dump route or model diagnostics unless they
 materially change the conclusion or the user asks. Never attribute a position to
 a model that did not run.
 
-The panel itself never mutates. After delivery, apply SKILL.md Phase 4's
+The panel itself never mutates the project. After delivery, apply `references/followup.md`'s
 four-part conjunction: the original prompt explicitly authorized the named
 downstream action, the result is non-stalemated, the action stays in inherited
 scope, and it is non-destructive and otherwise authorized. All four must pass
@@ -575,25 +359,22 @@ A peer never blocks a POV. Mid-round failure drops only that voice; an
 oversized canonical payload drops routes that cannot accept the identical
 payload; no surviving peer yields the solo POV plus the availability note.
 
-Distinguish a route-level failure from a dispatch-infrastructure failure. A
-route that runs and returns no usable artifact is dropped as above. But if the
-dispatch scripts themselves fail unexpectedly — a crash, a non-zero exit before
-any job starts, an unresolved script path — do not drop that peer on the first
-error. Attempt the same resolved route by hand, holding the selected target and
-model, the normalized read scope, and the round's independence rules fixed.
-Keep attempting only while each failure is a new, plausibly recoverable one and
-the panel's aggregate deadline has not passed; stop and fall to the solo POV
-once a failure repeats or the deadline is spent. A hand recovery may not
-substitute a different target, widen read scope, or include a withheld
-position — those make the recovered peer's result untrustworthy, not merely
-unavailable.
+Distinguish returned route failures from pre-launch native dispatch failures.
+For a plausibly recoverable pre-launch error, verify that no task began; correct
+the actual error and retry the same fixed route only within the aggregate deadline
+and only while failures are new and recoverable. Never retry a denial, evade a
+depth limit, duplicate a running session, widen scope, or reveal a withheld
+position. Drop the affected voice on repeated failure, an unavailable route, or
+expiry. Continue with the remaining voices and disclose incomplete coverage.
 
 ## 8. Cleanup
 
-Remove every consumed job directory, round output directory, payload, raw log,
-and result beneath this run's private scratch root on success, failure, timeout,
-interruption, and reap. Never delete outside the current run root. Peer reasoning
-and project context must not outlive their use.
+After peer work has settled or been cancelled, remove consumed panel payloads,
+raw logs, and result files owned by this run under its private scratch directory,
+on success, failure, timeout, or interruption. Preserve deliverable write-ups and
+files still in use; never delete outside the verified run directory. Native
+session retention follows the host's lifecycle; do not modify its internal storage
+or claim deleting local scratch deletes native session records.
 
 ## Participation, announcement, and disclosure (relocated from the body)
 

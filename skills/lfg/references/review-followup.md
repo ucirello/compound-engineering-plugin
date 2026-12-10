@@ -10,13 +10,15 @@ When the repo has no remote, the run finishes locally. That is a final state, no
 
 Simplification runs before review so the code-review in step 4 covers the simplified code. It reviews code only. Code is source in a programming language that a compiler, interpreter, or shell runs, and the tests written in one. Prose is not code in any format, including markdown that agents read, such as skills, prompts, and agent instructions. Neither are documentation, plans, data, or configuration. A change with none of that code is docs-only for step 3's skip, however large it is.
 
-When `ce-work`'s return carries `simplified_through: <sha>`, its own pass already covered everything up to that commit, so pass only the changes after it as the scope (`git diff <sha>`, which includes the working tree). Otherwise let `ce-simplify-code` resolve the branch-diff scope itself. Either way it preserves behavior and runs the test suite, and the sub-10-line skip applies to that scope. Pass the `size-cutoff:` token step 3 names unchanged; `ce-simplify-code` measures the scope and picks single-pass or the full team. Pass the plan path from step 1 as context about structure the simplification must keep, not as the simplification scope; on the defect route pass the debug return's `root_cause` and `changed_files` instead, so the fix is not simplified away. On either route, pass each test `verification_evidence` names as proving the work (the regression or red-before-fix test, characterization coverage, or an existing test used unchanged) as its own `proof-test:<path>`, so the simplification leaves those tests untouched. Add a one-line constraint: KTDs labeled `session-settled:` describe structure the simplification must preserve, so deliberate duplication stays duplicated.
+When `ce-work`'s return carries `simplified_through: <sha>`, its own pass already covered everything up to that commit, so verify it in the target workspace and pass only the changes after it as the scope (`jj diff --from "<sha>" --to @`, which includes the working copy). Otherwise let `ce-simplify-code` resolve the branch-diff scope itself. Either way it preserves behavior and runs the test suite, and the sub-10-line skip applies to that scope. Pass the `size-cutoff:` token step 3 names unchanged; `ce-simplify-code` measures the scope and picks single-pass or the full team. Pass the plan path from step 1 as context about structure the simplification must keep, not as the simplification scope; on the defect route pass the debug return's `root_cause` and `changed_files` instead, so the fix is not simplified away. On either route, pass each test `verification_evidence` names as proving the work (the regression or red-before-fix test, characterization coverage, or an existing test used unchanged) as its own `proof-test:<path>`, so the simplification leaves those tests untouched. Add a one-line constraint: KTDs labeled `session-settled:` describe structure the simplification must preserve, so deliberate duplication stays duplicated.
 
 Do not commit in this step. `ce-simplify-code` leaves its changes in the working tree; step 4's review scopes the working tree (uncommitted changes included), and step 9's `ce-commit-push-pr` commits whatever remains. Committing here would sweep any still-uncommitted `ce-work` edits into a misleading `refactor` commit and could stall on a tree that never goes clean.
 
 ## Step 4 — invoke `ce-code-review`
 
 Load `ce-code-review` from the host catalog's listed path. A host skill named `review` is not this step; do not invent `skills/review/SKILL.md` under this plugin.
+
+Apply the native dispatch permissions in `stage-routing.md` to both simplification and review. Accept an inline or inherited-model fallback only under the child workflow's contract. Preserve the child's Coverage and required independent passes: if a required pass could not run, report the missing coverage and stop before claiming review complete or shipping as reviewed.
 
 ```
 ce-code-review mode:agent plan:<plan-path-from-step-1>
@@ -55,7 +57,40 @@ Do not treat `autofix_class` as permission to auto-apply.
 1. Filter `actionable_findings` (or markdown Actionable Findings) with the bar above.
 2. Apply eligible fixes in the working tree in severity order (`#` stable from the review).
 3. Run targeted tests when `requires_verification: true` on any applied finding.
-4. If `git status --short` shows changes, stage only review-driven files and commit `fix(review): apply review findings`. Then push before step 6 **when a remote is configured** (per LFG's shipping precondition) and, on the defect route, when everything the push would publish is work the user offered (`references/debug-return.md`). To push: if an upstream exists, run `git push`. If no upstream exists but a remote is configured (common on a fresh feature branch), pick a writable remote at run time: prefer `origin` when present, otherwise run `git remote` and choose the first configured remote. Then run `git push --set-upstream <remote> HEAD`. If there is no remote at all, do not push; the local commit suffices. If no eligible fixes were applied, say so explicitly and skip the commit.
+4. Inspect `jj status` and the working-copy diff. If eligible fixes were applied, commit only the review-driven changes using the procedure below. If none were applied, say so and skip the commit. Push an owned review-fix commit before step 6 only when the shipping precondition holds and all changes it would publish are authorized (`debug-return.md` governs the defect route). Resolve the verified delivery bookmark and writable remote from the run's context; use its verified tracked remote when one exists, otherwise prefer a verified writable `origin` or another uniquely verified writable destination. Before moving the bookmark or pushing, check the published range, destination, and PR head identity where a PR exists; updating an existing remote bookmark must be a forward move. Use `jj bookmark create` for an authorized new bookmark or `jj bookmark move` for an existing one, targeting the exact committed revision, then `jj git push --remote "exact:<verified-remote>" --bookmark "exact:<verified-bookmark>"`. Preserve unrelated work and stop at the existing shipping blocker if ownership, destination, or push authority is unclear. Without a remote, the local commit suffices.
+
+### Owned-path commits
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and inspect several recent full descriptions (subjects and bodies) from the target workspace's absolute root using `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`, substituting the verified history anchor for this task. Compare prefixes or package names, casing, tense, subject/body spacing, wrapping, and issue-reference placement. Repository instructions and observed local syntax win; use compatible Go advice for clarity and structure. If no history exists, use explicit project/user instructions and the Go guidance without inventing a precedent.
+
+Go source guidance (the example is illustrative, not a repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Describe what the selected files actually implement or fix. From the target workspace root, use `jj commit -m "<message composed from the standards above>" -- "<owned-path>" ...` with explicit file arguments for the owned changes. If a file also contains unrelated edits, select only owned hunks using JJ's interactive commit flow when available, or report the blocker if they cannot be separated safely. Verify the resulting commit and that unrelated edits remain in the working-copy change. An empty `@` above the committed change is normal; resolve the committed revision explicitly before moving a bookmark or pushing.
 
 ## Step 6 — residual handoff
 

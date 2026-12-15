@@ -63,7 +63,7 @@ Record the axes (or skip-reason) at the head of generation. Generation will dist
 
 ## How to generate
 
-Generate the full candidate list before critiquing any idea. Use the same six frames as software ideation, described in domain-agnostic language. Each frame is a **starting bias, not a constraint** — follow promising threads across frames. When dispatching frames as parallel sub-agents (Full depth), follow the model tiers in `references/grounding.md`: evidence-driven frames (pain, inversion, leverage) on the generation tier; ceiling frames (assumption-breaking, analogy, constraint-flipping) on the ceiling tier.
+Generate the full candidate list before critiquing any idea. Use the same six frames as software ideation, described in domain-agnostic language. Each frame is a **starting bias, not a constraint** — follow promising threads across frames. At Full depth, use OpenCode's native subagent tool under the dispatch rules in `references/grounding.md`: evidence-driven frames (pain, inversion, leverage) on the generation tier; ceiling frames (assumption-breaking, analogy, constraint-flipping) on the ceiling tier. If a frame cannot launch and is not queued, run it inline and disclose the reduced independent generation.
 
 **Greenfield runs.** The Frames and Per-idea contract sections of `references/greenfield-ideation.md` replace three of the frames below and the contract's summary and why-it-matters fields. Its Generation section replaces the depth rule for who generates: the facilitator writes every pass itself at every depth, in the order that section gives. Its Development pass runs after the merge below and before "How to converge".
 
@@ -114,7 +114,7 @@ Apply adversarial critique. For each candidate, write a one-line reason if rejec
 
 Wrap up with the same flow as `references/post-ideation-workflow.md` Phases 4–5 — the mechanics are identical in this mode:
 
-- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Location: `<root>/ideation/` when it already exists, otherwise the run's CE temp area (`<scratch-root>/ce-ideate/<run-id>/`) — never the user's CWD. `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
+- **Auto-write the deliverable** (Phase 4.1). The full per-idea detail (title, description, axis, basis, rationale, downsides, complexity) and the rejection summary go in the **file** — persistence is automatic, not opt-in. Location: `<root>/ideation/` when it already exists, otherwise the local `.tmp/` run directory (`<scratch-root>/ce-ideate/<run-id>/`). `OUTPUT_FORMAT` (`references/output-mode.md` Phase 0.0; default `html`) sets the extension.
 - **Present a concise summary** (Phase 4.2) — the ranked list (title · axis · complexity), counts, the path, and any zero-survivor axis. Do not reprint the full detail in the session; the rich file is what the user engages with. For HTML, best-effort open it in the browser (Phase 4.3).
 
 Then offer the Phase 5 next-steps menu through the host's blocking question tool, with the fallback SKILL.md Boundary 4 states. Up to four options:

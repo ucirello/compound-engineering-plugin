@@ -7,7 +7,7 @@ This reference owns evidence collection after the app launches.
 Derive the key screens and flows from the user's request and the changed iOS surface. For each one:
 
 - Navigate through the running app and record what was exercised.
-- Capture a descriptively named screenshot of the resulting state.
+- Capture a descriptively named screenshot of the resulting state. Save screenshots and log evidence in the local run directory selected during setup. If the MCP tool chooses its own output path, copy the evidence into that directory and use the local copy in the report.
 - Check that expected content and controls render without visible error or broken layout.
 - Read the captured simulator logs for crashes, exceptions, error-level messages, and failed network requests attributable to the flow.
 
@@ -33,7 +33,7 @@ State the exact action and expected observation, then ask whether it worked. Sta
 
 For a failed screen or flow, preserve its screenshot, relevant logs, and reproduction steps. Ask whether to investigate now or continue testing the remaining scope without investigation. That routing choice does not change the observed `FAIL`.
 
-- **Investigate now:** invoke `ce-debug` with the failure evidence and simulator reproduction context. Narrow its inherited authority to diagnosis and any fix the user approves at `ce-debug`'s informed fix gate, with no commit, push, or PR authority. Let it complete its owned quality and summary work, then return here. Only an applied fix triggers rebuild and retest. Derive any replacement status from the completed retest evidence; until that evidence exists, retain `FAIL` and continue the remaining scoped checks.
+- **Investigate now:** load `ce-debug` using OpenCode's skill tool and follow it in the current session with the failure evidence and simulator reproduction context. Narrow its inherited authority to diagnosis and any fix the user approves at `ce-debug`'s informed fix gate, with no commit, push, or PR authority. Let it complete its owned quality and summary work, then return here. Only an applied fix triggers rebuild and retest. Derive any replacement status from the completed retest evidence; until that evidence exists, retain `FAIL` and continue the remaining scoped checks.
 - **Continue without investigation:** retain `FAIL`, preserve the observed failure evidence in its notes, and proceed with the rest of the scoped checks.
 
 ## Cleanup and summary

@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+For repository evidence, resolve the target's absolute root with `jj workspace root` from the target project and run the commands from that root. Use the PR or release context to verify which revisions shipped; skip an ambiguous source rather than guessing.
+
+- **Merged/active PR** — resolve the PR from its known URL, number, or verified source bookmark, then run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json title,body,url)`. The title and body usually state the user-facing value.
+- **The diff** — for a branch comparison, resolve the verified target base and source head with `jj log`, then resolve their single common ancestor with `fork_point(<base> | <head>)`. Run `(cd "$workspace_root" && jj diff --from "$fork_point" --to "$head" --stat)` and skim notable changes. For a known shipping range, use its exact before/after revisions instead.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent changes** — `(cd "$workspace_root" && jj log --no-graph -r "::$head" -n 15 -T 'description.first_line() ++ "\n"')` for the arc of the change. Anchor to the verified shipping or PR head rather than an unrelated working-copy change.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

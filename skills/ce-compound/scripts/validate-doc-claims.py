@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate cited claims in a solution doc against the git tree.
+"""Validate cited claims in a solution doc against the JJ workspace.
 
 Usage:
     python3 validate-doc-claims.py <doc-path>
@@ -17,7 +17,7 @@ citations against the repository:
        exist in the working tree, including already-absolute citations that
        fall inside the repo (rewritten to repo-relative before candidacy).
        Tokens containing '../' resolve from the doc's directory (those
-       escaping the repo are skipped). Misses tracked at HEAD or the
+       escaping the repo are skipped). Misses tracked at the parent or the
        upstream default branch still count as real paths and are classified
        (deleted/uncommitted vs stale checkout). Tokens missing everywhere
        are flagged only when path-shaped; slash-delimited identifiers
@@ -25,9 +25,9 @@ citations against the repository:
        URL routes are skipped. A `:N` or `:A-B` suffix on a path that
        exists in the working tree is also checked: a line, or range end,
        past the end of that file is flagged as a stale line number.
-    2. Cited commit SHAs (7-40 hex chars with at least one digit and one
+    2. Cited commit SHAs (7-64 hex chars with at least one digit and one
        a-f letter) resolve to commits, classified by reachability from
-       HEAD and the upstream default branch. Session ids, content hashes
+       the working-copy revision and the upstream default bookmark. Session ids, content hashes
        and blob hashes are hex too, so an unresolvable hex word is
        reported in one of two tiers rather than asserted to be fabricated:
        FLAG when the text right before it presents it as a commit (a
@@ -49,21 +49,23 @@ decides per flag: fix, annotate as historical, or confirm intentional.
 Only the summary exit code distinguishes "clean" from "needs a look".
 
 The script never touches the network (no fetch); classification uses
-whatever refs exist locally. Run a best-effort `git fetch --quiet` first
+whatever refs exist locally. Run a best-effort `jj git fetch --quiet` first
 when freshness matters. Pure stdlib (no third-party deps).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 import sys
+from functools import cache
 
 # Tokens containing these are placeholders/examples, not real citations.
 PLACEHOLDER_CHARS = set("<>{}*$")
 PLACEHOLDER_SUBSTRINGS = ("path/to", "...", "…")
 
-SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
+SHA_RE = re.compile(r"\b[0-9a-fA-F]{7,64}\b")
 # Words that name a commit or a commit operation, so a hex token right after
 # one is a commit citation. Words naming some other git object ("blob", "tree"),
 # any hash ("sha"), and the bare tool name ("git", which precedes every object
@@ -105,10 +107,10 @@ def usage_fail(msg: str) -> "NoReturn":
     sys.exit(2)
 
 
-def git(args: list[str], cwd: str) -> tuple[int, str]:
+def jj(args: list[str], cwd: str) -> tuple[int, str]:
     try:
         result = subprocess.run(
-            ["git", *args],
+            ["jj", "--ignore-working-copy", *args],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -196,7 +198,7 @@ def cites_a_commit(prefix: str) -> bool:
     ("the git history shows session 7e6861b4") describes the surroundings,
     not the token. Digits are word characters so a hash named after its
     algorithm ("SHA256") stays one non-cue word, and command flags drop out
-    first so `git show --format=%H <sha>` reads like `git show <sha>`.
+    first when analyzing shell snippets.
     """
     if REPO_PIN_RE.search(prefix):
         return True  # owner/repo@<sha> pins a commit
@@ -248,7 +250,7 @@ def strip_repo_prefix(token: str, base: str) -> str:
 
     Relative tokens, URL routes, and out-of-repo absolute paths are
     unchanged so the existing candidacy guard still drops them. Realpath
-    both sides so a host where /tmp is a symlink still matches. A
+    both sides so a host with a symlinked workspace path still matches. A
     successful rewrite is slash-normalized so Windows relpath output
     stays a candidate.
     """
@@ -289,26 +291,24 @@ def main(argv: list[str]) -> int:
     flags: list[str] = []
 
     # --- Repo context -----------------------------------------------------
-    code, repo_root = git(["rev-parse", "--show-toplevel"], doc_dir)
-    in_git = code == 0 and bool(repo_root)
+    code, repo_root = jj(["workspace", "root"], doc_dir)
+    in_repo = code == 0 and bool(repo_root)
     upstream: str | None = None
-    if in_git:
-        code, ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"], repo_root)
-        if code == 0 and ref:
-            upstream = ref
-        else:
-            for candidate in ("origin/main", "origin/master"):
-                code, _ = git(
-                    ["rev-parse", "--verify", "--quiet", candidate], repo_root
-                )
-                if code == 0:
-                    upstream = candidate
-                    break
+
+    @cache
+    def revision_ids(revset: str) -> list[str]:
+        code, output = jj(
+            ["log", "--no-graph", "-r", revset, "-T", 'commit_id ++ "\\n"'],
+            repo_root,
+        )
+        return output.splitlines() if code == 0 else []
+
+    if in_repo:
+        if revision_ids("exactly(trunk() ~ root(), 1)"):
+            upstream = "trunk()"
         if upstream:
-            code, behind = git(
-                ["rev-list", "--count", f"HEAD..{upstream}"], repo_root
-            )
-            if code == 0 and behind.isdigit() and int(behind) > 0:
+            behind = len(revision_ids(f"@..{upstream}"))
+            if behind:
                 infos.append(
                     f"INFO: worktree is {behind} commits behind {upstream} — "
                     "verify merge-state claims against remote truth (gh pr view), "
@@ -317,36 +317,39 @@ def main(argv: list[str]) -> int:
         else:
             infos.append(
                 "INFO: no upstream default branch found — "
-                "path/SHA classification limited to HEAD"
+                "path/SHA classification limited to local history"
             )
     else:
         infos.append(
-            "INFO: not a git repository — path and SHA classification skipped "
+            "INFO: not a JJ workspace — path and SHA classification skipped "
             "(scaffold and link checks still apply)"
         )
 
-    def upstream_has_path(path: str) -> bool:
-        if not (in_git and upstream):
+    def has_path(revision: str | None, path: str) -> bool:
+        if not in_repo or revision is None:
             return False
-        code, _ = git(["cat-file", "-e", f"{upstream}:{path}"], repo_root)
-        return code == 0
-
-    def head_has_path(path: str) -> bool:
-        if not in_git:
-            return False
-        code, _ = git(["cat-file", "-e", f"HEAD:{path}"], repo_root)
-        return code == 0
+        # A merge working copy can have several parents; a path in any of
+        # them is evidence of a historical citation.
+        for commit_id in revision_ids(revision):
+            code, paths = jj(
+                ["file", "list", "-r", commit_id, "-T", 'path ++ "\\n"',
+                 f"root:{json.dumps(path, ensure_ascii=False)}"],
+                repo_root,
+            )
+            if code == 0 and paths:
+                return True
+        return False
 
     # --- 1. Cited repo paths ----------------------------------------------
     checked_paths = 0
     seen_paths: set[str] = set()
     seen_line_refs: set[tuple[str, int]] = set()
     line_totals: dict[str, int | None] = {}
-    base = repo_root if in_git else os.getcwd()
+    base = repo_root if in_repo else os.getcwd()
     for raw in BACKTICK_RE.findall(body):
         token = normalize_path(raw)
         rewritten_abs = False
-        if in_git:
+        if in_repo:
             before = token
             token = strip_repo_prefix(token, base)
             rewritten_abs = token != before
@@ -356,7 +359,7 @@ def main(argv: list[str]) -> int:
         if token.startswith("../") or "/../" in token:
             # A `../` citation is doc-relative (matching how markdown links
             # resolve), so map it to a repo-root path before checking.
-            if not in_git:
+            if not in_repo:
                 continue
             resolved = os.path.realpath(os.path.join(doc_dir, token))
             check = os.path.relpath(resolved, os.path.realpath(base))
@@ -383,8 +386,8 @@ def main(argv: list[str]) -> int:
         if os.path.exists(full):
             checked_paths += 1
             continue
-        tracked_head = head_has_path(check)
-        tracked_upstream = upstream_has_path(check)
+        tracked_head = has_path("@ | @-", check)
+        tracked_upstream = has_path(upstream, check)
         if not (tracked_head or tracked_upstream) and not is_path_shaped(
             check, base
         ):
@@ -393,7 +396,7 @@ def main(argv: list[str]) -> int:
         loc = loc_suffix(raw)
         if tracked_head:
             flags.append(
-                f"FLAG path `{token}`{loc} — tracked at HEAD but missing from "
+                f"FLAG path `{token}`{loc} — tracked at @ or its parent but missing from "
                 "the working tree: deleted or uncommitted removal? Annotate as "
                 "historical (e.g. removed by this fix) or restore it."
             )
@@ -414,7 +417,7 @@ def main(argv: list[str]) -> int:
 
     # --- 2. Cited commit SHAs ----------------------------------------------
     checked_shas = 0
-    if in_git:
+    if in_repo:
         # One entry per distinct hex word: the line to report it at, and
         # whether any occurrence of it is presented as a commit. A doc often
         # quotes a token in a transcript before citing it, so a later citing
@@ -422,7 +425,7 @@ def main(argv: list[str]) -> int:
         seen_shas: dict[str, tuple[int, bool]] = {}
         order: list[str] = []
         for m in SHA_RE.finditer(body):
-            sha = m.group(0)
+            sha = m.group(0).lower()
             if not (any(c.isdigit() for c in sha) and any(c in "abcdef" for c in sha)):
                 continue  # dates and decimal ids are not SHAs
             line_start = body.rfind("\n", 0, m.start()) + 1
@@ -435,8 +438,8 @@ def main(argv: list[str]) -> int:
                 seen_shas[sha] = (line_no, True)
         for sha in order:
             line_no, cited = seen_shas[sha]
-            code, _ = git(["cat-file", "-e", f"{sha}^{{commit}}"], repo_root)
-            resolved = code == 0
+            citation = f"commit_id({sha})"
+            resolved = bool(revision_ids(citation))
             loc = f" (line {line_no})"
             if not resolved:
                 if not cited:
@@ -457,31 +460,25 @@ def main(argv: list[str]) -> int:
                 )
                 continue
             checked_shas += 1
-            in_head = (
-                git(["merge-base", "--is-ancestor", sha, "HEAD"], repo_root)[0] == 0
-            )
-            in_up = (
-                upstream is not None
-                and git(["merge-base", "--is-ancestor", sha, upstream], repo_root)[0]
-                == 0
-            )
+            in_head = bool(revision_ids(f"{citation} & ::@"))
+            in_up = upstream is not None and bool(revision_ids(f"{citation} & ::{upstream}"))
             if in_head and (in_up or upstream is None):
                 continue
             if in_head and not in_up:
                 flags.append(
-                    f"FLAG sha {sha}{loc} — reachable from HEAD but not {upstream}: "
+                    f"FLAG sha {sha}{loc} — reachable from @ but not {upstream}: "
                     "local-only commit whose SHA may be rewritten on merge "
                     "(rebase/squash). Prefer citing the PR number."
                 )
             elif in_up:
                 flags.append(
-                    f"FLAG sha {sha}{loc} — not reachable from HEAD but reachable "
+                    f"FLAG sha {sha}{loc} — not reachable from @ but reachable "
                     f"from {upstream}: this checkout predates the merge. Add a "
                     "temporal qualifier or verify the claim via gh."
                 )
             else:
                 flags.append(
-                    f"FLAG sha {sha}{loc} — exists but unreachable from HEAD"
+                    f"FLAG sha {sha}{loc} — exists but unreachable from @"
                     + (f" or {upstream}" if upstream else "")
                     + ": likely a rebased-away commit. Prefer citing the PR number."
                 )

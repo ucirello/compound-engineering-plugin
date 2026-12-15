@@ -1,16 +1,20 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Identify the current JJ workspace's absolute root and run each JJ command from the absolute root it targets, for example `(cd "$workspace_root" && jj workspace list)`. See the [JJ workspace documentation](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+If the user named a PR or branch, resolve its exact feature bookmark and revision. For a PR, read its head repository, branch, and commit with `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json headRepository,headRepositoryOwner,headRefName,headRefOid)`; corroborate those fields against JJ's bookmarks and remotes before choosing a revision. Never substitute a different bookmark or stale local tip for the requested PR. Compare registered workspace tips and their bookmark ancestry, including `@-` when `@` is an empty child, to locate an existing workspace for the feature.
+
+If the feature already has a workspace, verify its absolute path and registered identity and use OpenCode's supported session move to enter it if needed. If the path or ownership is ambiguous, or the session cannot enter it, report the blocker and stop. Reuse existing isolation as-is; do not create, rename, or remove a workspace. If no other workspace owns the target, align the current workspace only after verifying it has a clean, empty working-copy change and that ignored or untracked files will not be disturbed. An empty `@` directly above the verified revision is already aligned; otherwise use `(cd "$workspace_root" && jj new "$verified_feature_revision")`. With no argument, leave the working-copy revision in place.
+
+Before continuing, verify that the workspace is on the intended feature lineage with a known feature bookmark, rather than at the default-branch tip or an unidentified revision. Stop on ambiguity, conflicts, or unrelated changes that would be affected; never discard or move the user's work.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Run them from the selected absolute workspace root. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +52,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a fresh private directory in the selected workspace's local `.tmp/`, as described under "Run directory and endpoint" in `references/live-start.md`.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

@@ -8,7 +8,7 @@ A rule that quietly does nothing never causes friction, so a retro that starts f
 
 Audit the project's root instruction file, the one the harness loads at session start. When it is a symlink or only includes another file, audit the file that holds the rules. When the user named a different instruction file or one rule, audit that. A file outside the repo, such as the user's global instruction file, follows the rules for files outside the repo in `references/approval-and-apply.md`.
 
-List the rules: each instruction, prohibition, or pointer an agent is expected to act on, numbered, with its section and line. Headings, explanation that asks for no action, and examples are not rules. Run `git log` on the file to date each rule: a session that ran before a rule was added says nothing about it. When a rule's date is unclear, such as after the file was reformatted, take the later date.
+List the rules: each instruction, prohibition, or pointer an agent is expected to act on, numbered, with its section and line. Headings, explanation that asks for no action, and examples are not rules. From the absolute workspace root, run `(cd "$workspace_root" && jj log -r "::$history_head" -p -- "$instruction_path")`, using the verified history head for the instruction file and a repo-relative path. Date each rule from the changes that introduced it: a session that ran before a rule was added says nothing about it. When a rule's date is unclear, such as after the file was reformatted, take the later date. For a rule outside the repo, use available dated evidence for that file and mark its date unknown when you cannot establish it.
 
 ## Evidence from the sessions
 

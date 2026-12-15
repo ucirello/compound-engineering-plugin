@@ -15,7 +15,7 @@ Each group carries one identity: the plan's file name without its extension plus
 - **built** when an unpublished branch carries it and holds the group's finished work: every unit of the group is present and its verification passes. A branch carries the marker before its work is done, so a branch without finished work is a build in progress: resume its unfinished units on that branch;
 - **unbuilt** otherwise.
 
-Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. A branch is visible only in the checkout or session that made it. Treat a group with no PR and no visible branch as unbuilt only when no session started for this plan, by this run or an earlier one, may still be building it. An earlier run's report names those sessions; when you cannot rule one out, stop and report rather than build the group again. When the evidence conflicts or you cannot tell, stop and report what you found: rebuilding a group duplicates its PR, and skipping one ships the plan with a hole.
+Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. Check the matching JJ bookmark in the shared repository and any separate session's repository. Treat a group with no PR and no visible bookmark as unbuilt only when no session started for this plan, by this run or an earlier one, may still be building it. An earlier run's report names those sessions; when you cannot rule one out, stop and report rather than build the group again. When the evidence conflicts or you cannot tell, stop and report what you found: rebuilding a group duplicates its PR, and skipping one ships the plan with a hole.
 
 ## Which groups to build
 
@@ -41,7 +41,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use a separate long-lived OpenCode session only when its supported session interface can provide the required lifecycle and access to the verified task base. A turn-bound subagent cannot own hours of CI, review, and merge. Detect existing isolation first; for new group isolation use `ce-worktree` and the dated-name, absolute destination, colocation, verification and ownership rules in `references/workspace-setup.md`. Keep the PR/source bookmark unchanged and use the separate workspace identity for the session location.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 

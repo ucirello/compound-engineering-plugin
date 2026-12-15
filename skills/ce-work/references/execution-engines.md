@@ -1,6 +1,6 @@
 # Execution Engines
 
-`ce-work` has two implementation engines: native execution (inline or subagents, scheduled by `references/execution-strategy.md`) and cross-model execution. The engine decides who authors the code. It never changes who runs the finishing steps (final simplify, review, PR, and CI; see "Resume the correct tail" below). Native execution is the default: it stays selected unless applicable live intent, a caller binding, or an enabled standing preference selects cross-model execution.
+`ce-work` runs in OpenCode: inline, with inherited-model subagents, or with a model-specific OpenCode subagent route. The engine decides who authors the code. It never changes who runs the finishing steps (final simplify, review, PR, and CI; see "Resume the correct tail" below). Session-model execution is the default unless applicable live intent, a caller binding, or an enabled standing preference selects a model-specific route.
 
 Engine selection applies only to code execution. Knowledge-work keeps its carve-out. Legacy plans and bare code prompts may select cross-model execution; otherwise they use the inline/subagent flow in `references/execution-strategy.md`.
 
@@ -25,14 +25,16 @@ For example, current-task strict Composer resolves to Composer with `require` ev
 
 Input triage passes only a fully validated and normalized typed caller binding. Treat it as one already-selected candidate; preserve its caller-visible provenance in the durable run record and never send its fields into planning or review input. Downstream consumers and workers may narrow its authority or restrictions but never broaden them.
 
+A live assignment naming only a model or alias (for example, `use opus`) is a model pin with `target: opencode`, just like an LFG binding with `"target":"opencode","model":"opus"`. Preserve the requested pin and resolve it to an exact provider/model through configured choices and `opencode.models`. An unknown or ambiguous pin makes the route unavailable; it does not select the default model.
+
 A validated recovery run id selects durable state. It never authorizes a fresh dispatch or a different route.
 
 ### Standing configuration
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary RocketClaw yaml keys from the two repo files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Read** `<repo-root>/.rocketclaw/config.local.yaml`, then `config.yaml` (`<repo-root>` is the absolute JJ workspace root). Missing files are skipped. Ignore rules do not change resolution.
 - **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
 - **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
 <!-- ce-config-layers:end -->
@@ -48,7 +50,7 @@ For a bare prompt, cross-model execution is eligible only after Phase 0 has esta
 ## Run the chosen engine
 
 - **Native:** follow `references/execution-strategy.md` for scheduling and dispatch, and the Phase 2 loop in `references/implementation-loop.md`. `ce-work` creates the tasks, orders the units, dispatches, verifies, and commits.
-- **Cross-model:** follow the serial external-unit transaction in `references/cross-model-execution.md` through the bundled controller, detached runner, and fixed adapter. Never let the detached worker select a fallback recipient.
+- **Model-specific:** follow the OpenCode-native transaction in `references/cross-model-execution.md`. The host resolves the fixed model using `opencode.models` and dispatches with the native subagent interface. Never let a worker select a fallback recipient.
 
 ## Resume the correct tail
 
@@ -61,4 +63,4 @@ After either engine finishes implementation, inspect the diff and continue with 
 
 ## Progress visibility (independent of tail ownership)
 
-Whoever runs the finishing steps opens the PR. During a long run, commit each completed unit so progress stays observable in git. In return-to-caller mode `ce-work` must not open any PR, but it may commit and report progress in its structured summary. Never write progress or status into the plan body; git, commits, and the returned summary carry it.
+Whoever runs the finishing steps opens the PR. During a long run, commit each completed unit so progress stays observable in JJ. In return-to-caller mode `ce-work` must not open any PR, but it may commit and report progress in its structured summary. Never write progress or status into the plan body; JJ history and the returned summary carry it.

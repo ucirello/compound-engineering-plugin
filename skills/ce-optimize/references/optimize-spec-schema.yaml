@@ -16,7 +16,7 @@ required_fields:
   name:
     type: string
     pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for git refs and worktree paths)"
+    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for JJ bookmarks and workspace paths)"
     example: "improve-issue-clustering"
 
   description:
@@ -414,8 +414,8 @@ optional_fields:
       backend:
         type: enum
         values:
-          - worktree  # git worktrees for isolation (default)
-          - codex     # Codex sandboxes for isolation
+          - worktree  # colocated JJ workspaces with OpenCode subagents (default)
+          - codex     # legacy input; use the native worktree route
           - remote    # detached workers with their own checkout; results arrive as a pushed ref or store file
         default: worktree
         description: "Where experiments run. remote needs a detached-worker capability (SKILL.md Execution Surface); without one the run falls back to worktree. remote workers measure paired on their own machine, so it requires a relative or paired comparison."
@@ -423,7 +423,7 @@ optional_fields:
         type: integer
         default: 4
         minimum: 1
-        description: "Maximum experiments to run in parallel. Capped at 6 for worktree backend. 8+ only valid for Codex or remote backends. For remote this caps dispatched workers, not local worktrees."
+        description: "Maximum experiments to run in parallel. Effective local concurrency is capped at 6, including legacy or remote fallback. For remote this caps dispatched workers."
       max_experiments_per_tick:
         type: integer
         default: null
@@ -432,10 +432,10 @@ optional_fields:
       codex_security:
         type: enum
         values:
-          - full-auto                                # --full-auto (workspace write)
-          - yolo                                     # --dangerously-bypass-approvals-and-sandbox
+          - full-auto                                # legacy workspace-write preference
+          - yolo                                     # legacy input; grants no extra permissions
         default: null
-        description: "Codex security posture. If null, user is asked once per session."
+        description: "Legacy security intent. Respect required restrictions using native OpenCode permissions; report any unsupported requirement. This field never grants extra permissions."
 
   parallel:
     type: object

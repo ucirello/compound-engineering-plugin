@@ -38,11 +38,10 @@ def build(core, repo, policy, rows, number, sha, shots):
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
+    mb = core.j.merge_base(base, head)
     files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
+    for name, a, d in core.j.stats(mb, head):
+        add, cut = add + (a or 0), cut + (d or 0)
         files.append(name)
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
@@ -59,7 +58,11 @@ def build(core, repo, policy, rows, number, sha, shots):
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            "undo": ("In a disposable JJ workspace at the verified landed merge's first parent, restore the landed "
+                     "merge's tree into the new change with `jj restore --from <landed-merge> --into @`. "
+                     "Then `jj revert -r @ --onto <verified-current-target-tip>` reverses the first-parent delta."
+                     if policy["autonomous_merge_method"] == "merge"
+                     else "From the absolute target workspace root: `jj revert -r <landed-commit> --onto <verified-current-target-tip>`.") if undoable
             else "This changes data or publishes something, so reverting the code does not undo it."}, []
 
 

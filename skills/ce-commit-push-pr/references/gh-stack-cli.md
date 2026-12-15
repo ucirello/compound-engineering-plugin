@@ -7,6 +7,10 @@ does not work; it prints top-level help.)
 Only the behavior that changes a decision in stack mode is listed. This file is self-contained on
 purpose: do not depend on the user having a separate `gh-stack` skill installed.
 
+All commands here use the absolute workspace root and the `GIT_DIR=$(jj git root)` rule from
+`context.md`. Verify the checkout context and colocation as in `stack-submit.md` before any
+command that switches branches. Use JJ to inspect and build the changes.
+
 ## Classifying a parent
 
 ```bash
@@ -42,8 +46,12 @@ the stack and no documented branch ordering, so do not derive position from this
 
 `gh pr view "<n>" --json headRefName,headRefOid,author` identifies the head; `headRefName` alone
 does not, because a same-repo name can be absent or stale locally and can collide with an unrelated
-branch. Create a local branch at `headRefOid`, fetching `refs/pull/<n>/head` when that commit is not
-reachable — reachability leaves the commit with no branch to name.
+branch. Check whether `headRefOid` is already reachable in JJ (including after an authorized
+stack checkout). Otherwise resolve the exact head repository and fetch its branch with
+`jj git fetch --remote "exact:<head-remote>" --branch "exact:<head-name>"`. Verify the fetched
+commit is `headRefOid`, then create an equal-name local JJ bookmark if absent; reachability alone
+does not give the stack CLI a branch to name. If the exact commit cannot be retrieved or the
+bookmark is already at another commit, stop with a residual.
 
 ## Building
 
@@ -63,8 +71,8 @@ gh stack add "<branch>"
 Must run from the **top** branch of the stack (or the trunk while it is still empty); anywhere else
 exits **5**. Exit 5 here means "you are not on the top", and moving there with `gh stack top` is a
 decision, not a fix: it changes which layer the new branch is parented to. Whether that is correct
-belongs to the caller — when a specific parent was named, it is not. Without `-Am`, `add` does not
-touch the working tree, so staged and unstaged changes follow onto the new branch.
+belongs to the caller — when a specific parent was named, it is not. Do not use `-Am`; prepare the
+layer with JJ and verify the parent and work state before and after registering the bookmark.
 
 ```bash
 gh stack submit --auto [--open]

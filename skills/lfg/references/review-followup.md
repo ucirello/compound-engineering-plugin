@@ -21,9 +21,9 @@ Start no subagent for a small change beyond what step 4's gate asks for. When re
 
 Simplification runs before review so the code-review in step 4 covers the simplified code. It reviews code only. Code is source in a programming language that a compiler, interpreter, or shell runs, and the tests written in one. Prose is not code in any format, including markdown that agents read, such as skills, prompts, and agent instructions. Neither are documentation, plans, data, or configuration. A change with none of that code is docs-only for step 3's skip, however large it is.
 
-When `ce-work`'s return carries `simplified_through: <sha>`, its own pass already covered everything up to that commit, so pass only the changes after it as the scope (`git diff <sha>`, which includes the working tree). Otherwise let `ce-simplify-code` resolve the branch-diff scope itself. Either way it preserves behavior and runs the test suite, and the sub-10-line skip applies to that scope. Pass the `size-cutoff:` token step 3 names unchanged; `ce-simplify-code` measures the scope and picks single-pass or the full team. Pass the plan path from step 1 as context about structure the simplification must keep, not as the simplification scope; on the defect route pass the debug return's `root_cause` and `changed_files` instead, so the fix is not simplified away. On either route, pass each test `verification_evidence` names as proving the work (the regression or red-before-fix test, characterization coverage, or an existing test used unchanged) as its own `proof-test:<path>`, so the simplification leaves those tests untouched. Add a one-line constraint: KTDs labeled `session-settled:` describe structure the simplification must preserve, so deliberate duplication stays duplicated.
+When `ce-work`'s return carries `simplified_through: <sha>`, its own pass already covered everything up to that commit, so pass only the changes after it as the scope (`jj diff --from <sha> --to @`, which includes the working copy). Otherwise let `ce-simplify-code` resolve the branch-diff scope itself. Either way it preserves behavior and runs the test suite, and the sub-10-line skip applies to that scope. Pass the `size-cutoff:` token step 3 names unchanged; `ce-simplify-code` measures the scope and picks single-pass or the full team. Pass the plan path from step 1 as context about structure the simplification must keep, not as the simplification scope; on the defect route pass the debug return's `root_cause` and `changed_files` instead, so the fix is not simplified away. On either route, pass each test `verification_evidence` names as proving the work (the regression or red-before-fix test, characterization coverage, or an existing test used unchanged) as its own `proof-test:<path>`, so the simplification leaves those tests untouched. Add a one-line constraint: KTDs labeled `session-settled:` describe structure the simplification must preserve, so deliberate duplication stays duplicated.
 
-Do not commit in this step. `ce-simplify-code` leaves its changes in the working tree; step 4's review scopes the working tree (uncommitted changes included), and step 9's `ce-commit-push-pr` commits whatever remains. Committing here would sweep any still-uncommitted `ce-work` edits into a misleading `refactor` commit and could stall on a tree that never goes clean.
+Do not commit in this step. `ce-simplify-code` leaves its changes in the working tree; step 4's review scopes the working tree (uncommitted changes included), and step 9's `ce-commit-push-pr` commits whatever remains. Committing here could sweep in still-uncommitted `ce-work` edits.
 
 ## Step 4 — invoke `ce-code-review`
 
@@ -40,6 +40,8 @@ Pass the plan file path from step 1 so `ce-code-review` can verify requirements 
 `mode:agent` is report-only **by design**: it reports findings but never edits the tree, and LFG applies the eligible ones in step 5. When narrating progress to the user, frame this as "review found X -> applied X in step 5," not as "code review did not auto-fix." A report-only review followed by an LFG-applied fix is the intended contract, not a gap.
 
 Capture parsed JSON (`status`, `actionable_findings`, `findings`, `artifact_path`, `run_id`) or the markdown Actionable Findings section. If `status` is `failed`, stop and report `reason`.
+
+Let the loaded review skill dispatch its required reviewers through native OpenCode subagents. Its explicit dispatch request satisfies a host rule permitting user- or skill-requested delegation; an unconditional prohibition or actual denial still applies. Discover configured model routes with `opencode.models`. If overrides require an explicit user model request and none was given, omit the subagent `model` argument and use the inherited model when suitable. Verify remaining nesting capacity separately: inspect the workspace's configuration sources with `opencode api get '/api/config?location%5Bdirectory%5D=<URL-encoded-absolute-root>'`, resolve `experimental.subagent_depth` by precedence, and account for the current nesting. Classify an actual dispatch error as depth/capacity, permission, model rejection, or missing tool. Use only fallbacks permitted by the review contract. Capture Coverage alongside the findings; a required unavailable route or independence pass is incomplete, and same-model reviewers do not establish cross-model independence. Carry the gap into the user-facing recap and stop as blocked before shipping when required review coverage is incomplete.
 
 ## Step 5 — apply and persist review fixes
 
@@ -66,7 +68,40 @@ Do not treat `autofix_class` as permission to auto-apply.
 1. Filter `actionable_findings` (or markdown Actionable Findings) with the bar above.
 2. Apply eligible fixes in the working tree in severity order (`#` stable from the review).
 3. Run targeted tests when `requires_verification: true` on any applied finding.
-4. If `git status --short` shows changes, stage only review-driven files and commit `fix(review): apply review findings`. Then push before step 6 **when a remote is configured and the run is not local-only** (per LFG's shipping precondition) and, on the defect route, when everything the push would publish is work the user offered (`references/debug-return.md`). To push: if an upstream exists, run `git push`. If no upstream exists but a remote is configured (common on a fresh feature branch), pick a writable remote at run time: prefer `origin` when present, otherwise run `git remote` and choose the first configured remote. Then run `git push --set-upstream <remote> HEAD`. If there is no remote at all, do not push; the local commit suffices. If no eligible fixes were applied, say so explicitly and skip the commit.
+4. Inspect `jj status` and `jj diff` in the active workspace. If eligible fixes were applied, commit only the review changes using the message procedure below; the message describes the applied findings. If no eligible fixes were applied, say so explicitly and skip the commit. Push the committed review fixes before step 6 **when a remote is configured and the run is not local-only** and, on the defect route, only when everything the push would publish is work the user offered (`references/debug-return.md`). Resolve the verified feature bookmark and its tracked remote with `jj bookmark list --all-remotes`. Without a tracked remote, prefer a verified writable `origin`, otherwise the first configured writable remote. Before moving or creating the exact feature bookmark, verify the committed target, bookmark ownership, and that the update preserves the published head's ancestry. Push only that bookmark with `jj git push --remote "$remote" --bookmark "$bookmark"` (add `--allow-new` only for a verified new remote bookmark). Never point it at unrelated working-copy edits or push to a guessed target; report a blocker if the target or authority cannot be verified.
+
+### Compose and commit owned changes
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and compare several recent subjects **and** bodies. Resolve the history head appropriate to the task, then run `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')`. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Repository syntax established by project instructions and history wins. Apply compatible Go guidance to clarity and structure. With no history, use explicit project/user instructions and Go guidance.
+
+Go source guidance (illustrative, not a repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Use `jj commit -m "<message composed from the standards above>" -- <owned-paths>` from the absolute workspace root when entire selected files are owned. For paths with mixed ownership, separate only the owned hunks with `jj commit --interactive` and verify the resulting changes. If ownership cannot be separated safely, stop and report the affected paths.
 
 ## Step 6 — residual handoff
 
@@ -76,7 +111,7 @@ Two further triggers also require step 6, both outside the apply path: step 4 em
 
 A residual at this point is undecided, not accepted debt. Step 5 declined it because it needs judgment, and the pipeline does not merge unless the user granted it, so the human reviewing the PR supplies that judgment: fix it in this branch, dismiss it, or file it to carry past merge. The record therefore goes where that reviewer already looks, the PR body. The pipeline files no tickets for these; one ticket per finding, decided by nobody, is how a run of small nits floods a tracker.
 
-**When a PR will exist (a remote is configured):** compose a `## Unapplied review findings` section, one checkbox bullet per item so a human ticks it when they close it:
+**When this run will publish to a PR:** compose a `## Unapplied review findings` section, one checkbox bullet per item so a human ticks it when they close it:
 
 - For each unapplied actionable finding: `- [ ] <severity> — <file:line> — <title>`, plus the reviewer's `suggested_fix` on the next line when present.
 - For each `settled_conflict`-stamped finding from step 4: the same bullet plus the conflicting KTD the stamp names — included even though the finding is report-only.
@@ -84,7 +119,7 @@ A residual at this point is undecided, not accepted debt. Step 5 declined it bec
 
 Close the section with the review run context (`run_id`, `artifact_path`). Hand the section to step 9 as PR-description context; `references/shipping.md` says where step 9 passes it into `ce-commit-push-pr`. Step 9 writes the body, so nothing here edits the PR directly, and nothing posts a PR comment for these.
 
-**When no PR will exist (no remote):** load `references/tracker-defer.md` in **non-interactive mode** with the same items, collect `{ filed: [...], failed: [...], no_sink: [...] }`, and state every `failed` and `no_sink` item verbatim in the DONE report. The report is the only record those get.
+**When this run will not publish to a PR:** load `references/tracker-defer.md` in **non-interactive mode** with the same items, collect `{ filed: [...], failed: [...], no_sink: [...] }`, and state every `failed` and `no_sink` item verbatim in the DONE report. The report is the only record those get.
 
 ## Step 7 — compound before shipping
 

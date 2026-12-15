@@ -35,9 +35,10 @@ agent-browser fill @e1 "text"
 agent-browser type @e1 "text"
 agent-browser press Enter
 
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+# Capture evidence (evidence_dir is the absolute, run-specific directory
+# created under the target workspace's .tmp/rocketclaw/browser-tests/)
+agent-browser screenshot "$evidence_dir/out.png"
+agent-browser screenshot --full "$evidence_dir/out-full.png"
 
 # Navigation and waits
 agent-browser back

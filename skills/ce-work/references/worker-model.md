@@ -9,9 +9,9 @@ Read this before dispatching the first native implementation worker. It decides 
 
 Do not use a model cheaper than mid-tier. Cheaper models take more turns on multi-step work and end up costing more. When the session model is itself mid-tier or cheaper, every worker gets the session model with no override.
 
-**Take the model name from the host, not from memory.** Choose the mid-tier model from the models the current dispatch tool says it accepts, such as the values its model parameter lists or an allowlist it reports. Do not copy a model name from a skill, an earlier session, or your own knowledge without checking it against that list, because hosts change which models they accept. When the host states no accepted models, use the plain tier alias its dispatch tool documents, if it has one. Otherwise omit the override.
+**Take the model name from OpenCode, not from memory.** Use `opencode.models` and the native subagent tool's accepted selectors to resolve the chosen tier. Only pass a model or effort if host permissions allow it; when the host requires an explicit user request, configuration and this skill alone do not authorize an override. Use the inherited model where suitable and report unmet model requirements.
 
-When the dispatch tool takes a reasoning effort, pass one together with the model. A model passed without an effort runs at that model's default effort, which can be much lower than the session's. Pass the session's own effort.
+When a permitted model override supports a permitted reasoning effort, pass the session's effort together with the model.
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 

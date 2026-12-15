@@ -11,7 +11,7 @@ Loaded from SKILL.md when the invocation names a pack to add, create, or scaffol
 ## Facts the scaffold needs
 
 - The pack id is kebab-case ASCII (`a-z`, `0-9`, `-`): the resolver names a pack after its directory, and the id appears in citations as `(pack: <id>, <file>)`. Take it from the `pack:<id>` token, otherwise from the words of the request; ask when neither yields one.
-- The default target is `compound-packs/<id>/` relative to the repository root (`git rev-parse --show-toplevel`). When the user names another repo-relative directory, the `uses:` entry points there instead.
+- The default target is `compound-packs/<id>/` relative to the repository root (`jj workspace root`). When the user names another repo-relative directory, the `uses:` entry points there instead.
 - A rule is discovered only when it is a top-level `.md` with `title` and `applies_when` frontmatter; the pack's `README.md` is its description and never a rule; subdirectories and non-`.md` files are storage. The scaffold exists so a first pack starts in this shape.
 - A live pack entry is `- source: compound-packs/<id>` under the top-level `uses:` key of `compound.yaml` at the repository root. That file belongs to no one tool, so keep every other key in it as it is.
 
@@ -42,4 +42,4 @@ Loaded from SKILL.md when the invocation names a pack to add, create, or scaffol
 
 5. **Verify with the health check.** Run the bundled `scripts/check-health` exactly as SKILL.md Step 2 does, with the same `SKILL_DIR` anchor, and report its `pack <id>` line. A `Pack config error` or `publishes no packs` line about this pack means the scaffold is not done: fix the cause and run the check again.
 
-6. **Tell the author.** In one sentence: a rule is discovered only when it is a top-level `.md` with `title` and `applies_when`; everything else in the pack folder is storage, and `README.md` is the description. Point at `https://everyinc.github.io/compound-engineering-plugin/guides/packs/`, "Pack layout", for the annotated tree. In the Phase 3 summary, report whether the pack was written or the user declined.
+6. **Tell the author.** In one sentence: a rule is discovered only when it is a top-level `.md` with `title` and `applies_when`; everything else in the pack folder is storage, and `README.md` is the description. Point at `docs/guides/packs.md`, "Pack layout", for the annotated tree. In the Phase 3 summary, report whether the pack was written or the user declined.

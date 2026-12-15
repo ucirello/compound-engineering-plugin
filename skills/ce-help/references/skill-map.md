@@ -32,7 +32,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
+| Work in an isolated JJ workspace | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Test an iOS app on the simulator | `ce-test-xcode` (manual) |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
@@ -45,7 +45,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Turn a Riffrec recording, video, or notes into feedback | `ce-riffrec-feedback-analysis` |
 | Check tools and repo config, or scaffold a pack or review docs | `ce-setup` |
 | Retune a skill collection for a new model | `ce-retune` (manual) |
-| Get oriented in CE | `ce-help` (manual) |
+| Get oriented in RocketClaw | `ce-help` (manual) |
 
 ## Skills that sound alike
 
@@ -57,6 +57,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 - `ce-prototype` tests how something should work or feel. `ce-brainstorm` decides what to build. `ce-polish` refines something that already works.
 - `ce-simplify-code` improves code with behavior unchanged. `ce-code-review` looks for bugs and regressions.
 - `ce-code-review` produces new findings. `ce-resolve-pr-feedback` handles feedback already on a PR. `ce-babysit-pr` watches a PR over time.
+- For JJ isolation, route to `ce-worktree` and let it detect existing isolation before selecting a workspace. Reuse a verified existing workspace under its current name. A new one uses a colocated JJ workspace and the same `YYYYMMDD-<meaningful-kebab-case-slug>` for its name and destination basename; leave date capture, collision handling, colocation verification, and safe removal to `ce-worktree`.
 - `ce-test-browser` tests the current change. `ce-dogfood` works through the user flows hands-off and fixes small breakages.
 - `ce-compound` holds one lesson in its cheapest form: a test or lint rule, a coding standard, or a learning. Its refresh job maintains the learnings already captured and keeps the standards in step with the repo's checks.
 

@@ -19,7 +19,7 @@ SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read
 bash "$SKILL_DIR/scripts/detect-riffrec.sh" "<project-root>"
 ```
 
-One JSON line: `dependency`, `installed`, `live_build`, `version`, `mount`, `package_manager`. Live mode needs positive proof of an installed live-capable build, not a declaration: `installed` true (riffrec is present under `node_modules`), `live_build` true (its built `dist/index.d.ts` carries the `live` provider config), and `mount` true with `live=` on the mount (open the mounting file to check the prop; the script reports only that a mount exists). `version` is informational: riffrec is installed from GitHub at the commit `references/install-riffrec.md` pins, so `live_build` is the check, whatever range or spec `package.json` declares. Anything short of that: read `references/install-riffrec.md` and complete it before continuing. The setup commit it makes stays after the session.
+One JSON line: `dependency`, `installed`, `live_build`, `version`, `mount`, `package_manager`. Live mode needs positive proof of an installed live-capable build, not a declaration: `installed` true (riffrec is present under `node_modules`), `live_build` true (its built `dist/index.d.ts` carries the `live` provider config), and `mount` true with `live=` on the mount (open the mounting file to check the prop; the script reports only that a mount exists). `version` is informational; `live_build` is the check, whatever range or spec `package.json` declares. Anything short of that: read `references/install-riffrec.md` and complete it before continuing. The setup commit it makes stays after the session.
 
 ## Dev server
 
@@ -27,11 +27,19 @@ Start or attribute the dev server per `references/run.md`, "Start and hand off",
 
 ## Run directory and endpoint
 
-Create the run directory the helper owns under the private scratch root (it will hold bearer tokens and the full session log, so the shipped preamble's ownership, symlink, and permission checks are required); everything the session writes lives under it:
+Use the absolute JJ workspace root verified in `references/run.md`. Create a fresh private run directory below its local `.tmp/` (the live run holds bearer tokens and the full session log). Ensure `.tmp/` is ignored, especially before writing credentials or session data there. For dev-server logs use the same preamble with `ce-polish-server-XXXXXX` instead of `ce-polish-live-XXXXXX` and keep that directory separate. Stop on a scratch-path error.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)"; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)"; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && chmod 700 "$SCRATCH_ROOT" || { echo "unsafe scratch root: $SCRATCH_ROOT" >&2; exit 1; };
-LIVE_ROOT="$(mktemp -d "$SCRATCH_ROOT/ce-polish-live-XXXXXX")" && chmod 700 "$LIVE_ROOT" && echo "$LIVE_ROOT"
+workspace_root="<verified absolute JJ workspace root>"
+umask 077
+SCRATCH_ROOT="$workspace_root/.tmp"
+if [ -L "$SCRATCH_ROOT" ] || ! mkdir -p "$SCRATCH_ROOT" ||
+   [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ] || [ ! -w "$SCRATCH_ROOT" ]; then
+  echo "unsafe scratch root: $SCRATCH_ROOT" >&2
+  exit 1
+fi
+LIVE_ROOT=$(mktemp -d "$SCRATCH_ROOT/ce-polish-live-XXXXXX") || exit 1
+chmod 700 "$LIVE_ROOT" && printf '%s\n' "$LIVE_ROOT"
 ```
 
 Start the endpoint with the browser-facing origin of the verified actual URL resolved above (`--app-origin` is the exact scheme, host, and port the page loads from; it is the CORS allow-list, and a running helper refuses a restart with a different one). If the URL changes after this point, `stop` the endpoint and start a fresh root; do not hand over a URL whose origin differs from the one the endpoint was given.

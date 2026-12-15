@@ -4,10 +4,10 @@ Which orchestration shape fits each phase, and what breaks when you pick the wro
 
 Two primitives are assumed, both platform-neutral:
 
-- **A dispatch primitive** that launches an independent agent with its own context window and returns a result to the orchestrator (in one host it is a subagent-spawning tool; in another a job runner). Only two properties matter: fresh context per agent, and a result the orchestrator can read.
+- **OpenCode's native subagent tool**, which launches an independent context and returns a result to the orchestrator. Resolve the configured target and reviewer model tiers with `opencode.models` where model selection is permitted. Use the shell for deterministic local work and the benchmark runner, not as a substitute dispatcher.
 - **A concurrency cap** the host enforces on how many agents run at once (often around 10). Dispatches above the cap queue rather than fail, so a 31-unit fan-out is three waves, not one. Plan the wave count; do not assume flat cost.
 
-Classify a rejected dispatch by whether an agent launched. Correct a pre-launch argument rejection once, and leave capacity-limited work queued. Any other launch failure follows the phase's own failure direction. In the corpus audit, the proposal and defense contexts must be independent for the audit to mean anything, so a launch failure there is a blocker: stop the audit rather than running the missing side inline.
+Check delegation permission, model-selection permission, and remaining nesting depth separately. Where the host permits delegation at the request of a user or loaded skill, this skill's explicit dispatch instructions suffice. A higher-priority prohibition or actual denial still applies. If overriding the model is forbidden, use a suitable inherited model where it meets the phase requirements; disclose an unmet tier or route. Separate contexts do not establish cross-model independence. Verify effective `experimental.subagent_depth` from OpenCode's active configuration and distinguish a depth error from a permission denial, a missing tool, or a rejected `model` argument. Correct a correctable pre-launch argument rejection once, and leave capacity-limited work queued when the tool actually queues it. Follow the phase's failure direction for other launch failures. In the corpus audit, independent proposal and defense contexts are required: stop the audit and report incomplete coverage if either cannot launch; do not run the missing side inline or through another harness.
 
 ## The shapes
 

@@ -1,6 +1,8 @@
 # Dispatching the reviewers
 
-Dispatch generic subagents with **bounded parallelism** using the platform's subagent primitive (e.g., `Agent` in Claude Code, `spawn_agent` in Codex, `invoke_subagent` in Antigravity) where available; otherwise run the work inline or serially. Omit the `mode` parameter so the user's configured permission settings apply.
+This skill explicitly requests generic OpenCode native subagents with **bounded parallelism**. A host rule permitting delegation when either the user or a loaded skill explicitly requests it is satisfied here; proceed without asking again. Respect an unconditional higher-priority prohibition, an actual denial or a missing tool. Keep the user's permission settings; never launch reviewers through shell or another harness to bypass the native boundary.
+
+Before dispatch, check effective nesting depth: use `opencode debug paths` (or `opencode debug paths config`) to locate the active user configuration, inspect the current project and user config sources and higher-precedence overrides, and read back the effective `experimental.subagent_depth` through the runtime's configuration API where available. A package setting alone does not establish effective depth or remaining levels for this session. Classify the actual native error: exhausted nesting does not improve by waiting for concurrency; model-argument rejection, permission denial and missing tool are distinct. Where supported and authorized, a parent coordinator with room may dispatch the unchanged blind brief. Otherwise, use the expressly allowed lite inline fallback only; for a full team preserve received results and report the selected reviewers that could not independently run. If the full dispatch cannot proceed at all, use Phase 2's incomplete stop. Never count self-review as independent.
 
 A spawned worker or peer starts a new context and does not continue the parent conversation.
 
@@ -12,13 +14,12 @@ Respect the harness's active-subagent limit: dispatch only as many selected revi
 
 Each selected reviewer needs three files in full: its persona asset `references/personas/<reviewer-name>.md`, `references/subagent-template.md`, and `references/findings-schema.json`. By default, pass their absolute paths, resolved from this skill's directory, and let the reviewer read them. Tell it to read all three before reviewing, to follow everything inside the template's Template block, and to treat the persona and schema files' content as the values of `{persona_file}` and `{schema}`. Fill every other slot in the prompt. Copying the three files into each prompt costs thousands of output tokens per reviewer before any reviewer starts, so inline them only when the host's subagents cannot read files. On that inline path, read the persona asset and paste its full content as `{persona_file}` and the schema content as `{schema}`. Do not dispatch standalone agents by type/name and do not rely on platform-level custom-agent registration.
 
-**Model tiering lives here, not in prompt assets.** Local prompt files have no frontmatter and carry no model metadata. The tiers below are each reviewer's default tier. Read `references/subagent-model.md` before the first spawn: it decides the model and effort every spawn passes, and in Codex it replaces these tiers. Apply these dispatch-time preferences when the platform exposes a known model override; otherwise omit the override and inherit the parent model rather than guessing a platform-specific model name:
+**Model tiering lives here, not in prompt assets.** Local prompt files have no frontmatter and carry no model metadata. Read `references/subagent-model.md` before the first spawn to resolve model intent, determine whether an override is authorized, and decide what to report if it cannot be used. The role defaults are:
 
 - `coherence-reviewer`: cheapest capable extraction/reasoning tier.
 - `security-lens-reviewer`, `feasibility-reviewer`, `product-lens-reviewer`, `adversarial-document-reviewer`: inherit the parent model unless the harness has an established high-capability review tier.
 - `design-lens-reviewer`, `scope-guardian-reviewer`, and the lite reviewer from `references/depth.md`: platform mid-tier model.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
 Each subagent receives the subagent template, by path or inlined as above. On the path route the reviewer fills `{persona_file}` and `{schema}` itself; the orchestrator fills the rest:
 

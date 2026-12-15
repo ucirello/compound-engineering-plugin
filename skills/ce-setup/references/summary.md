@@ -7,6 +7,7 @@ The summary lets a user who skimmed the run see what they gained and what to do 
 - Keep what the user declined apart from what needed no change.
 - For each config file Step 5a looked at, say which happened: rebuilt or cut down, declined, refused with the reason, already current, or left alone because a newer plugin wrote it. Name each setting it removed, migrated, or renamed, with its reason, including the setting that replaced it. Without that line the user cannot learn what to use instead. If the refresh could not run, say why and what would let it run. Name any unrecognized setting it kept.
 - Name missing optional tools as optional, not as failures, and say to install them only for the workflows the user runs. Do not offer a bulk install: the diagnostic already printed each install command or project URL.
+- If OpenCode nesting depth is below `3` or could not be confirmed, name the configuration source involved and summarize the user-level merge and precedence check in `SKILL.md`. Report model-route availability separately from delegation permission and nesting capacity.
 - Name the files left uncommitted. The closing question offers to commit them, so leave committing out of the to-do list.
 - List what the user still has to do, most important first. Put first any step without which a new file has no effect, such as a reviewer that does not read it yet.
 

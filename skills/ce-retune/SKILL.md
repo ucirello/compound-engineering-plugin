@@ -28,6 +28,8 @@ If any is missing, **stop and say so**, naming what to build. Do not fall back t
 
 State the target model and the harness you found before continuing.
 
+Keep per-run scratch, including fallback and failure artifacts, under `.tmp/retune/` in the workspace that produces it (`jj workspace root` from that workspace's absolute root). Use local `.tmp/retune/` outside a JJ repository. Keep durable evidence in the locations specified by the phase references.
+
 ## The phases
 
 They run in order, and each names the reference it cannot start without. Read `references/workflow-shapes.md` before dispatching any phase: the wrong orchestration shape is the common failure. Fan out by disjoint file ownership, never by item. Items cross files, and agents that share a file lose each other's edits.

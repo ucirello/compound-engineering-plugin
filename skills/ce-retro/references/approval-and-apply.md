@@ -27,13 +27,42 @@ For each approved item `ce-retro` owns:
 
 1. Make the edit. In an instruction file, keep it outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`. That tool rewrites the block on its next sync, so an edit inside it is lost or breaks the checksum the tool keeps. An addition whose only fitting spot is inside such a block goes right after the block. A fix that must change or remove text inside one is reported as approved but not applied, naming the block, because the change belongs in that tool's source.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. Commit it alone from the absolute JJ workspace root. If committing the current change would replace an existing user description or attach the item to an unrelated bookmark, leave the edit uncommitted and report why. Confirm the item has a verified diff, then use `jj commit -m "<message composed from the standards below>" -- <exact approved workspace-relative filesets>`. Use one exact fileset per approved file, for example `'root-file:"path/to/file"'`. Never run it without a path selection. The message must say what friction the item removes. Do not push.
+
+   Before composing the message, read the full [Go CommitMessage guide](https://go.dev/wiki/CommitMessage). From the absolute workspace root, resolve the verified history head for the work and read multiple complete subjects and bodies with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Compare prefixes and package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Project instructions and the observed repository syntax win; apply compatible Go guidance for clarity and structure. With no history, use the user and project instructions and Go guidance.
+
+   Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+   Go source guidance (illustrative, not a repository template):
+
+   > Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+   ```text
+   net/http: handle foo when bar
+
+   [longer description here in the body]
+
+   Fixes #12345
+   ```
+
+   > Notably, for the subject (the first line of description):
+   > - the name of the package affected by the change goes before the colon
+   > - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+   > - the verb after the colon is lowercase
+   > - there is no trailing period
+   > - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+   > For the body (the rest of the description):
+   > - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+   > - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+   > - there is no Markdown in the commit message.
+   > - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
 When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path> --dest-root <this run's scratch directory>` and keep the printed path. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path; retain that backup with the run's recovery evidence.
 
 ## Route the rest
 

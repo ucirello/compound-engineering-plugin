@@ -40,6 +40,7 @@ Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated | high — moved up a form>
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
+Session history: <source title/path used | N relevant prior sessions | no relevant prior sessions | degraded — reason>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
@@ -62,6 +63,12 @@ conversation history" or "solution not yet verified">
 Documentation skipped
 ```
 
+### Delegated Full capture
+
+The reviewer uses the usual non-interactive report (including its terminal line). Before that terminal line include any changed paths, the read-only discoverability findings for solutions and `CONCEPTS.md`, and whether the normal interactive pack offer applies (prescriptive capture, writable destination; include eligible pack names and paths). If the reviewer cannot read the source session, report the exact Full blocker. The interactive caller relays that result without switching to Lightweight. If the caller cannot identify the source session before launch, it reports the Full blocker directly.
+
+The interactive caller then uses the ordinary discoverability consent flow in `references/refresh-and-discoverability.md` for any gap. If eligible for a pack destination, present the ordinary choices in `references/assembly.md`. The repository learning is the default and is already captured. If the user chooses a pack, use the chosen learning as the source for a rule in that pack, applying the assembly destination and rule-validation contract; ask before scaffolding a pack or changing `compound.yaml`. Leave the captured learning intact and report the additional pack path. These consent actions do not trigger another Full pass or edit the learning again.
+
 ### Interactive mode
 
 ```
@@ -74,7 +81,7 @@ Research Results:
   ✓ Classified: performance_issue in background_job (component from corpus), category: performance-issues/
   ✓ Drafted: 3 code fixes, prevention strategies
   ✓ Related Docs Finder: 2 related issues
-  ✓ Session History: 3 prior sessions on same branch, 2 failed approaches surfaced
+  ✓ Session History: 3 relevant prior sessions, 2 failed approaches surfaced
 
 Grounding Validation:
   ✓ Mechanical check: 14 paths, 2 SHAs, 3 links checked — 1 flag annotated as historical

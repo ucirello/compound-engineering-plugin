@@ -2,6 +2,8 @@
 
 This reference owns evidence collection after the app launches.
 
+Save screenshots and log exports in the run evidence directory established in `setup-and-build.md`.
+
 ## Exercise the requested surfaces
 
 Derive the key screens and flows from the user's request and the changed iOS surface. For each one:

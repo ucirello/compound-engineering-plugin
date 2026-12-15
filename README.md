@@ -334,15 +334,17 @@ Qwen Code installs Claude Code-compatible plugins directly from GitHub and conve
 
 ### OpenCode
 
-Add Compound Engineering to the `plugins` array in your global or project `opencode.json`:
+On OpenCode V2, add RocketClaw to the `plugins` array in your global or project `opencode.json`:
 
 ```json
 {
-  "plugins": ["compound-engineering@git+https://github.com/EveryInc/compound-engineering-plugin.git"]
+  "plugins": ["git+https://github.com/ucirello/compound-engineering-plugin.git"]
 }
 ```
 
-On OpenCode 1.x, the config key is `plugin` (singular). Restart OpenCode after changing the config. The plugin registers the Compound Engineering skills and `/commands` directly; no Bun installer or generated skill copy is required. See [`.opencode/INSTALL.md`](.opencode/INSTALL.md) for pinning examples.
+Deep agentic delegation requires a depth of at least 3. Merge `"experimental": { "subagent_depth": 3 }` into `~/.config/opencode/opencode.json`. Use `opencode debug paths` or `opencode debug paths config` to find your actual global configuration directory and update the existing `opencode.json` or `opencode.jsonc` there. Preserve unrelated settings, other `experimental` fields, and any existing integer depth higher than 3. Do not replace the whole file or create a competing JSON or JSONC file. Installing the plugin or shipping a package-local `opencode.json` alone does not enable this setting in a consuming project, and higher-precedence configuration must not lower the depth below 3.
+
+Restart OpenCode after changing the configuration. RocketClaw registers its skills and `/commands` directly; no Bun installer or generated skill copy is required.
 
 ### Pi
 

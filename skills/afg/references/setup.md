@@ -2,17 +2,19 @@
 
 Interactive only. This is the payer's own setup, once, on one machine: how many tokens to spend, on which repositories, and when. It changes no repository and decides nothing that happens inside one. A repository's own settings are `references/welcome.md`.
 
-Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+For nested native reviewers and workers, find the existing global `~/.config/opencode/opencode.json` or `opencode.jsonc` with `opencode debug paths` (or `opencode debug paths config`). The user merges `experimental.subagent_depth` of at least `3` into that file, preserving unrelated settings, sibling `experimental` keys, and any higher integer. Do not create a competing config file. Installing RocketClaw or relying on its packaged config does not set this for a consuming project; no higher-precedence config may lower it.
+
+Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.rocketclaw/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
 
 ## Questions
 
 1. **Which repositories, in what share.** Each by its local folder. Say which have settings, which have a contract, and which have neither and will be skipped. `everything`, or the kinds of work from its contract.
-2. **How many tokens a month.** Only tokens are counted, and only where this host's transcripts can be read (Claude Code today); a grant that cannot be measured is charged in full. Say that subscription limits are not read, so a run still ends where the provider ends it.
+2. **How many tokens a month.** AFG charges a grant in full when it cannot measure usage, including OpenCode sessions without a supported transcript source. Say that subscription limits are not read, so a run still ends where the provider ends it.
 3. **How much to keep for the user.** A percentage that is never granted (default 20%), and hours in which nothing starts.
 4. **How much at once.** Tokens and hours for one grant (default two hours), and jobs at a time (default 1).
 5. **How many questions may wait for the user** (default 5). At that many, only work that merges by itself is granted.
 
-Write `~/.compound-engineering/afg/budget.yaml`:
+Write `~/.rocketclaw/afg/budget.yaml`:
 
 ```yaml
 budget: 1
@@ -32,6 +34,6 @@ repos:
 
 ## Schedule
 
-One schedule for the user, not one per repository: hourly, with the prompt `/afg next` (rendered as `references/welcome.md` says), from any project. Look at the host's schedules first. A schedule that still runs `/afg` in one of these repositories spends without a grant: list those and ask whether to stop them. Never stop, start or resume one unasked.
+One OpenCode schedule for the user, not one per repository: hourly, with the prompt `/afg next` (rendered as `references/welcome.md` says), from any project. Look at the existing schedules first. A schedule that still runs `/afg` in one of these repositories spends without a grant: list those and ask whether to stop them. Never stop, start or resume one unasked.
 
 Where the host already has an allocator that writes the same allowance file, say so: this one leaves a repository alone while another's allowance is there, so only one of them should have it.

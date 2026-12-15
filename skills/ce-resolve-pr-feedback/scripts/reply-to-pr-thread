@@ -15,12 +15,17 @@ fi
 
 PR_NUMBER=$1
 ROOT_COMMENT_ID=$2
+workspace_root=$(jj workspace root 2>/dev/null || true)
+if [ -n "$workspace_root" ]; then
+    GIT_DIR=$(cd "$workspace_root" && jj git root)
+    export GIT_DIR
+fi
 IFS= read -r -d '' BODY || true
 
 if [ -n "$3" ]; then
     OWNER=$(echo "$3" | cut -d/ -f1)
     REPO=$(echo "$3" | cut -d/ -f2)
-else
+elif [ -n "$workspace_root" ] || [ -n "$GH_REPO" ]; then
     OWNER=$(gh repo view --json owner -q .owner.login 2>/dev/null || true)
     REPO=$(gh repo view --json name -q .name 2>/dev/null || true)
 fi

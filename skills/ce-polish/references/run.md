@@ -4,13 +4,15 @@ This reference owns checkout safety, server startup, reachability, and browser h
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Resolve the absolute current workspace root with `jj workspace root`. Run subsequent JJ commands from the intended workspace's absolute root, for example `(cd "$workspace_root" && jj workspace list)` (see the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace)). For a named PR, run repository-scoped `gh` calls from that same root, for example `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "<PR>")`; verify the head repository, remote, bookmark and exact head commit against JJ. For a named branch, resolve the intended JJ bookmark unambiguously. Do not substitute another ref when verification fails.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+Use `jj workspace list` and each relevant workspace's working-copy revision to determine whether an existing workspace already owns the feature. In JJ, the workspace may have an empty working-copy change directly above the feature head. Adopt that existing workspace through OpenCode's native session move; if it cannot be reached or the target is ambiguous, report the blocker and stop. If no workspace already owns the verified target, switch the current workspace only when it is clean and conflict-free and the switch will preserve ignored and untracked files. Use `jj new <verified-feature-head>` from the current workspace root to start an editable working-copy change above that head. With no argument, stay in the current workspace.
+
+Confirm that the working-copy change belongs to a verified feature bookmark or PR rather than the repository's default branch or unrelated/unanchored history. Report and stop when a safe feature workspace cannot be reached. Do not create another workspace or move uncommitted user changes.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Run them from the resolved workspace's absolute root. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +50,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle. Create a private log directory under the selected workspace's ignored `.tmp` using the scratch-root preamble in `references/live-start.md` and `mktemp -d "$SCRATCH_ROOT/polish-server-XXXXXX"`. If the preamble fails, report the blocker before launching.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

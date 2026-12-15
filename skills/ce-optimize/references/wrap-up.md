@@ -27,9 +27,36 @@ The summary must contain:
 ### 4.3 Preserve and Offer Next Steps
 
 The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
-The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
+The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the bookmark (local state is ignored, and a durable store is outside the checkout).
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` in the verified optimization workspace (`<root>` from the body's Artifact Root rule, resolved within that workspace). Finalize only the report path with `jj commit -m "<composed description>" "<report path>"` from that workspace's absolute root, verify the resulting revision, and advance the optimization bookmark from the exact previous tip. The PR then carries its evidence and the summary outlives the ledger. Report the path to the user; the user may name a different tracked path instead.
+
+**Report change description.** Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Read the full guide and run `(cd "$report_workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`, anchored to the verified optimization tip. Compare multiple subjects and bodies for syntax, casing, tense, separation, wrapping and issue references. Project instructions and observed syntax take precedence; without history use user/project instructions and compatible Go guidance. Describe the report being exported and why.
+
+Go source guidance (example, not a required template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
@@ -46,9 +73,9 @@ Option 4 (continue) re-enters Phase 3 with the current state, state re-read from
 
 ### 4.4 Cleanup
 
-Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
+Once CP-5 is written the run is over. Apply [Retire an experiment workspace](loop.md#34-evaluate-batch) to any still-owned experiment workspaces before deleting scratch evidence. Then remove disposable working files this run created: the strategy digest, judge cache, result markers, and scratch payloads or decision files. Keep `experiment-log.yaml`, `spec.yaml`, and anything still required for recovery; tell the user where they are and remove the ledger or spec only if asked. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>` or its workspace-local scratch directory; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Keep recovery and best bookmarks.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
 Do NOT delete experiment worktrees that are still being referenced.

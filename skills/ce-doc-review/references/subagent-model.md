@@ -2,20 +2,26 @@
 
 This rule decides the model and reasoning effort for every subagent this skill spawns: reviewers, the lite reviewer, checks, leaves, and validators. Read it before the first spawn. The orchestrator itself keeps the session model.
 
-**Default tier.** The step that spawns the subagent names its default tier. In Codex (the host whose subagent tool is `spawn_agent`), the default tier for every subagent is instead `gpt-6.1-terra` with reasoning effort `high`, passed as the spawn's `model` and `reasoning_effort`. That replaces the step's tier, including a step that would otherwise run the subagent on the session model or a cheaper tier. In Antigravity (the host whose subagent tool is `invoke_subagent`), pass the tool's accepted `Model` tier for the step's role: `inherit` for session-model subagents (use `pro` only when explicitly requested for complex work), `flash` for mid-tier and multi-step extraction subagents, and `flash_lite` only for trivial single-judgment checks such as single-shot skip triage; omit `effort`, which `invoke_subagent` does not take.
+**Default tier.** The dispatch step names its intended tier. Resolve permitted overrides to exact provider/model IDs and advertised variants with `opencode.models`.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+**Delegation.** This skill explicitly requests the reviewers it selects. Under a rule allowing user- or skill-requested subagents, proceed without a second approval. An unconditional prohibition, absent tool, or actual permission denial still applies.
 
-**Configured model.** `review_subagents` in CE config is the model configured for this subagent's role. Read it under this rule:
+**Model permission.** A preferred tier or configured model does not grant permission to override the session model. If the host requires an explicit user model request and there is none, omit optional model and effort arguments. Use suitable inherited-model reviewers for permitted local review and disclose unmet model or effort requirements in Coverage. Separate inherited-model contexts are independent local reviewers, but cannot prove cross-model independence.
+
+**Depth.** A permitted spawn can still exceed runtime nesting depth. When diagnosing, inspect the applicable OpenCode config source documents using the authenticated `opencode api get '/api/config?location%5Bdirectory%5D=<URL-encoded-absolute-workspace-root>'`; apply discovery precedence to `experimental.subagent_depth` and check whether a higher-precedence source lowers it. The package config does not set consumer depth, and configured depth is not remaining capacity. Classify the actual tool error as nesting depth, temporary active slots, permission denial, model-argument rejection, or missing tool. Use only the fallback permitted for that review stage. Do not retry a denial or evade depth through another harness.
+
+When an override is permitted, an explicit user or active project model request takes precedence over role configuration, which takes precedence over the dispatch step's default. Requests can name the reviewer's tier, prompt asset, or the subagents being dispatched. A project preference does not satisfy a host rule requiring an explicit user request.
+
+**Configured model.** `review_subagents` is the model configured for this subagent's role. Read it under this rule:
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary YAML keys from the two repo files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
+- **Read** `<repo-root>/.rocketclaw/config.local.yaml`, then `config.yaml` (`<repo-root>` = `jj workspace root`). Missing files are skipped. Ignore status does not change resolution. Outside a JJ workspace there are no checkout settings.
 - **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
 - **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
 <!-- ce-config-layers:end -->
 
-The key maps a harness name (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`) to an entry with an optional `model` and an optional `effort`. Only the entry for the current harness applies, and it applies to every subagent this skill spawns. A field the entry leaves out keeps the default tier's value. A field that is not a string is ignored. On a host whose subagent tool accepts only a fixed tier enum (such as Antigravity's `inherit`, `pro`, `flash`, `flash_lite`), configure one of those values rather than a raw model ID. Pass an effort only when the spawn tool takes one; otherwise say in Coverage that the configured effort was not applied.
+The key maps harness names (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`) to an entry with optional `model` and `effort` strings. Only `opencode` applies to native review. Omitted or non-string fields keep the dispatch step's preferred default. Pass effort only when the tool takes it and actual permission allows it; report unapplied configured effort in Coverage.
 
-**Refused model.** When the spawn is refused because the requested model or effort is not available, spawn that subagent once more with no model or effort override, so it inherits the session model. Do not try a different model. Say in Coverage which model was refused and, when the error lists them, which models the host offers. A spawn refused because the host is at its active-agent limit is not this case; the spawning step's own capacity handling covers it.
+**Refused model.** If a local reviewer spawn rejects the model or effort argument, dispatch once without the override only if delegation remains allowed and inheritance meets the review contract. Say in Coverage which request was refused and, when the error lists them, which models the host offers. This fallback cannot fulfill an unavailable fixed route or required cross-model pass. For peers follow the bounded, fixed-route recovery in `references/cross-model-review.md`.

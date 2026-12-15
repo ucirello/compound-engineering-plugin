@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# $workspace_root/.tmp/rocketclaw/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -196,6 +196,32 @@ structure:
       caps:
         type: object
         description: "The limits the user approved: stopping.* as in force, metric.judge.max_total_cost_usd (null only with the explicit uncapped-spend yes), execution.max_concurrent"
+
+  workspace_allocations:
+    type: array
+    required: false
+    description: "Persist before dispatch or measurement; keep allocations stable across retries. Missing in legacy logs."
+    items:
+      type: object
+      children:
+        role:
+          type: string
+          description: "Baseline, report, or experiment iteration and measurement role"
+        name:
+          type: string
+          description: "Exact registered JJ workspace name"
+        path:
+          type: string
+          description: "Verified absolute workspace root"
+        base:
+          type: string
+          description: "Exact commit used to create the workspace"
+        ownership:
+          type: string
+          description: "Run and lifecycle owner, including whether this run created the workspace"
+        marker:
+          type: string
+          description: "Absolute local recovery marker path, when the allocation is for an experiment"
 
   run_state:
     type: object
@@ -498,7 +524,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Commit ID on the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string
@@ -517,7 +543,7 @@ experiment_entry:
 # ============================================================================
 #
 # Written by the measuring party immediately after measurement, before CP-3.
-# Local backends write it at the experiment worktree root with metrics only.
+# Local backends write it under the experiment workspace's .tmp with metrics only.
 # A remote worker writes it at its checkout root, commits it on the result ref,
 # and the orchestrator copies it to <state-root>/exp-<NNN>-result.yaml.
 

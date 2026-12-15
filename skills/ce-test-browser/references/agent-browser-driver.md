@@ -35,9 +35,9 @@ agent-browser fill @e1 "text"
 agent-browser type @e1 "text"
 agent-browser press Enter
 
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+# Capture evidence (EVIDENCE_DIR is the absolute run directory under the workspace's .tmp/)
+agent-browser screenshot "$EVIDENCE_DIR/out.png"
+agent-browser screenshot --full "$EVIDENCE_DIR/out-full.png"
 
 # Navigation and waits
 agent-browser back

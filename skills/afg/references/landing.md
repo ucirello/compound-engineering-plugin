@@ -27,7 +27,7 @@ For what only a person may land, finish it as above, then `page --pr <n>` or `pa
 
 ## Direct landing
 
-`test`, `review`, `rule` and `guard` take `--sha` in place of `--pr`; then `direct --sha <sha> --job <id>`. When the tip moves first (`base-moved`), have the worker rebase, adopt the new commit under the same job, and repeat. One job lands one commit; with `autonomous_merge_method: merge`, that commit sits on the tip and the adopted `<sha>` is the `--no-ff` merge of it. Below level `merge`, keep the branch unpublished and park `commit:<sha>`, naming the branch.
+`test`, `review`, `rule` and `guard` take `--sha` in place of `--pr`; then `direct --sha <sha> --job <id>`. When the tip moves first (`base-moved`), have the worker rebase, adopt the new commit under the same job, and repeat. One job lands one commit. With `autonomous_merge_method: merge`, the source commit sits on the tip; from the isolated workspace's absolute root use `jj new <verified-tip> <verified-source>` to create the two-parent merge, and verify parent order and tree content before adopting the merge revision. Use the commit-description guidance in SKILL.md for both descriptions. Below level `merge`, keep the bookmark unpublished and park `commit:<sha>`, naming the bookmark.
 
 Base independent commits on the tip, not on each other: their reviews run at once and carry over as the others land. Stack only a commit that needs the one below, because a fix below voids every review above.
 

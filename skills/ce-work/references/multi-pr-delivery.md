@@ -43,7 +43,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+Where the host offers such sessions and its own rules and the user’s authority let the agent start them, hand each group to its own session and coordinate from this one. Apply the isolation lifecycle in `references/workspace-setup.md` using `ce-worktree` with the exact verified group base and the meaningful group slug or recorded dated name. Reuse existing verified isolation where it applies. Stop if the harness cannot honor required naming or colocation.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.

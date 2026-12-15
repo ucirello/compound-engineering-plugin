@@ -23,7 +23,7 @@ METADATA_FILE = "metadata.json"
 # Stages whose end marks the receipt being written; a run with one of these
 # ended and no dangling start is complete.
 RECEIPT_STAGES = {"report", "receipt"}
-# The job directory holds detached-runner state, not review output.
+# Exclude lifecycle files when summarizing older runs.
 EXCLUDED_DIRS = {"jobs"}
 # Stages that produce candidates; merge and validate only filter them, so
 # their counts stay per stage and never enter the total.
@@ -42,7 +42,7 @@ def parse_iso(value: str) -> datetime | None:
 
 
 def host_from_env() -> str:
-    """The same attestation the cross-model reference uses, host only."""
+    """Identify the host for profiling; this is not a serving-model receipt."""
     env = os.environ
     seen = [
         host

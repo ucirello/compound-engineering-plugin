@@ -8,7 +8,7 @@ A non-interactive run has no one to answer a question, so it asks none, in any p
 
 Apply a write when a reviewer can judge it from the pull request alone. That covers generated output (Step 5's example refresh), the `.gitignore` entries of Steps 7 and 8, and, when the invocation asked for review docs, the drafts and pointer lines `references/project-docs.md` produces. It also covers Step 5a's refresh of `config.yaml`: the pull request body lists every change with its reason, and the script's verification shows nothing else moved. On a reused refresh branch, first restore `config.yaml` from the default branch and refresh that copy, so edits the team made there since the branch opened are kept.
 
-Report a write instead of making it when it needs a choice only a person can make, removes content a person wrote, changes a file the pull request cannot show, or changes this machine rather than the checkout. That covers creating `config.yaml`, every change to the gitignored `config.local.yaml`, deleting `compound-engineering.local.md`, repairing `docs_root` or the `ce-work` engine settings, every Step 9 addition, moving rules out of an agent-instructions file or an AI reviewer's file, removing the legacy Codex tool map, and warming the npm cache.
+Report a write instead of making it when it needs a choice only a person can make, removes content a person wrote, changes a file the pull request cannot show, or changes this machine rather than the checkout. That covers creating `config.yaml`, every change to the ignored `config.local.yaml`, deleting the obsolete local config, repairing `docs_root` or the `ce-work` engine settings, every Step 9 addition, moving rules out of an agent-instructions file or an AI reviewer's file, removing the legacy Codex tool map, and updating the user-level OpenCode delegation depth.
 
 A run that did not ask for review docs leaves them alone. It reports whether they exist, because a repository without them has made a valid choice.
 
@@ -24,9 +24,9 @@ Follow `references/project-docs.md`, with these differences:
 
 ## Publishing
 
-Name the branch `ce-setup/refresh-<YYYY-MM-DD>` so later runs can find this run's pull request. When an open pull request from a branch starting with `ce-setup/refresh` exists, do this run on the newest such branch, so the existing pull request is updated rather than joined by a second one. Otherwise start a new branch from the default branch. Never commit to the default branch.
+Use a JJ bookmark named `ce-setup/refresh-<YYYY-MM-DD>` so later runs can find this run's pull request. Resolve the repository and remote first. When an open pull request from this repository has a head bookmark starting with `ce-setup/refresh`, use the newest such PR and verify its exact remote head before starting work there. Otherwise start from the verified default-branch revision and create the new refresh bookmark on the resulting change. Use `jj new <verified-revision>` from the absolute workspace root to start a change, and for repository-scoped `gh` resolve `GIT_DIR=$(jj git root)` from that root. Never move the default-branch bookmark.
 
-If the working tree has uncommitted changes before the run writes anything, write nothing and report that, because those changes would land in the pull request with this run's.
+If `jj status` shows working-copy changes or conflicts before the run writes anything, write nothing and report that, because those changes could mix with this run's. Also leave unrelated ignored files untouched.
 
 After writing, invoke the `ce-commit-push-pr` skill with `mode:pipeline` to commit, push, and open or update the pull request. Pipeline mode leaves an existing pull request's description alone, so when this run updated one, invoke `ce-commit-push-pr` again with `mode:pipeline` to update that pull request's description from this run's changes.
 

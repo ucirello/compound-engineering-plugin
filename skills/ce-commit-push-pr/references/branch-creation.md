@@ -1,47 +1,9 @@
-# Branch creation from default branch
+# Feature bookmark from the default branch
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+From the absolute target workspace root, capture the exact local default bookmark, the working-copy change and its parent, and the intended base remote. Confirm that the default bookmark and working-copy parent agree; otherwise resolve the relationship before acting.
 
-## Decision flow
+1. Fetch only the verified default branch with `jj git fetch --remote "<base-remote>" --branch "exact:<base>" --config git.abandon-unreachable-commits=false`. Verify `<base>@<base-remote>` resolves uniquely and still corresponds to the verified server branch. Compare its exact OID against the captured local default with `jj log --no-graph -r '<fresh-base-oid>..<local-default-oid>'`. Re-read the local bookmark and working-copy parent before acting if the fetch updated tracking state.
+2. If the range is empty, choose the fetched OID. If it is nonempty, show the commits and ask whether to carry them onto the feature or leave them on the default bookmark. Carrying starts at the captured local OID; leaving starts at the fetched OID. In pipeline mode, report the decision as a blocker. Keep the default bookmark at its original commit.
+3. When the selected parent differs, move only `@` with `jj rebase -r @ -o "<selected-parent-oid>"`. Before changing files, inspect the incoming tree differences and JJ status; stop if tracked changes, conflicts, ignored/untracked paths, or path-prefix collisions make the change unsafe. Never stash, reset, or remove colliding files. If a rebase surfaces conflicts, stop before committing or publishing. Create the new bookmark at the intended feature commit as described in `commit-and-push.md`, without moving any existing bookmark.
 
-### 1. Fetch fresh remote base
-
-```bash
-git fetch --no-tags origin <base>
-```
-
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
-
-### 2. Check for unpushed local commits on `<base>`
-
-```bash
-git log origin/<base>..HEAD --oneline
-```
-
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+If the fetch fails, the local parent can anchor a new feature bookmark when its identity and ancestry are clear. Skip the unpushed-commits comparison and report that base freshness was not verified. Retry verification before publication if the base or push target is still uncertain.

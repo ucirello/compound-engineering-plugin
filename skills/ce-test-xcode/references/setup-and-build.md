@@ -23,10 +23,11 @@ Also stop with the missing prerequisite when Xcode, its command-line tools, a va
 ## Discover and launch
 
 1. Discover projects and workspaces, then list schemes for the selected project. An empty argument or `current` selects the default or last-used scheme; a named argument selects that scheme. Ask only when no such scheme can be resolved or project discovery itself remains materially ambiguous.
+   Store temporary run artifacts (including build logs, exported simulator logs, and screenshots) in a run-specific directory under `$(jj workspace root)/.tmp`, resolving the workspace root from the target project. For a project outside a JJ workspace, use `.tmp` under the project root. Pass absolute output paths to the tools where supported, including on failure paths. If an adapter cannot write to the run directory, use its inline evidence where available and report any evidence that could not be saved there.
 2. List simulators. Reuse a compatible booted simulator when practical; otherwise prefer an available iPhone 15 Pro and boot it by UUID. Wait until it is ready.
 3. Build the simulator app with the selected project/workspace and scheme. On failure, report the relevant build errors and stop; do not install or launch a missing artifact.
 4. From the successful build result, retain the app path and bundle identifier. Install the app, launch it, and start simulator log capture for that bundle.
 
 Any failure before the app is visibly launched with log capture running is a setup blocker: preserve its evidence, report it, and stop later stages.
 
-At handoff, retain the project/workspace, scheme, simulator identity, app identity, and log-capture handle needed by `test-and-report.md`.
+At handoff, retain the project/workspace, scheme, simulator identity, app identity, log-capture handle, and run evidence directory needed by `test-and-report.md`.

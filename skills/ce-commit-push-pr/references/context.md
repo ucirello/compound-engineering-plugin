@@ -1,42 +1,18 @@
-# Repository context, branch, and PR state
+# Context and branch resolution
 
-Gather this before Step 1 (resolve branch and PR state), and re-verify branch, remote, and PR state immediately before each
-consequential step (the push in Step 3, `gh pr create` in Step 5).
+Obtain the absolute root with `jj workspace root`; stop if the target is not a JJ workspace. Run every subsequent command from that root. Resolve and verify `jj git root` separately, then pass its result as `GIT_DIR` on each repository-scoped `gh` call (equivalently, `GIT_DIR=$(jj git root) gh ...` once the root is known). On a fork, also use explicit `-R <base-owner>/<repo>` for base-repository queries and writes. Do not assume the base and head remotes are the same.
 
-Gather the repository context by running each command below as its **own** shell tool call — a single argv-style invocation (just the program and its arguments). Do **not** join them with `;`, `&&`, `||`, pipes, `$(...)`, or redirects like `2>/dev/null`: that syntax parses only under POSIX shells and aborts under Windows PowerShell. Read each command's exit status directly. A non-zero exit is a normal state to interpret (no PR yet, no `origin/HEAD`, detached HEAD), not a failure to suppress.
+Run each probe separately with literal argv and inspect its exit status independently: `jj status`, `jj diff --summary`, `jj log -r '@ | @-'`, `jj bookmark list --all-remotes`, `jj git remote list`, and scoped `gh repo view --json defaultBranchRef`. Stop on dirty/conflicted state that cannot be safely separated, divergent bookmarks, or an ambiguous remote/branch. Do not guess a default branch after a failed probe; use independently verified project configuration or stop.
 
-Run them in order — the existing-PR check needs the branch name from `git branch --show-current`:
+## Step 1: Resolve branch and PR state
 
-| Command | Purpose | Non-zero exit / empty output means |
-| --- | --- | --- |
-| `git rev-parse --show-toplevel` | Repo root | Not a git repository — report and stop |
-| `git status` | Working-tree state | (fails only outside a repo) |
-| `git diff HEAD` | Uncommitted changes | Unborn repo with no commits yet |
-| `git branch --show-current` | Current branch (`<branch>`) | Empty output = detached HEAD (Step 1 handles it) |
-| `git log --oneline -10` | Recent commit / PR-title style | Unborn repo — no history yet |
-| `git rev-parse --abbrev-ref origin/HEAD` | Remote default branch | No `origin/HEAD` set — resolve per Step 1 |
-| `gh pr list --head <branch> --state open --json number,url,title,body,state,isDraft,headRefName,headRepositoryOwner` | Open PR for this branch (run only once `<branch>` is non-empty) | Exit 0 with `[]` = no open PR. Non-zero = `gh` missing, unauthenticated, or offline — PR state is **unknown**, not "none"; never treat a non-zero check as "no PR"; re-check before creating (Step 5) |
+- Use the verified bookmark at `@` or its applicable ancestor. An empty `@` directly above `@-` is ordinary JJ state: inspect the parent's bookmarks and select the exact intended feature head and remote before deciding there is no branch or PR. A nonempty `@` may hold unpublished work above that same bookmark. Multiple plausible bookmarks require disambiguation.
+- For a default bookmark with work, follow `references/branch-creation.md`. With no feature work, report and stop. For genuinely unbookmarked work, derive a non-conflicting feature bookmark name from the changes and create it at the selected commit in Step 3. A full workflow authorizes this routine action; never advance the default bookmark.
+- With a known feature name, query the verified base repository: `gh pr list --head <branch> --state open --json number,url,body,isDraft,headRefName,headRefOid,headRepository,headRepositoryOwner`. Use the branch name alone: `--head <owner>:<branch>` can return a misleading empty list; never query an empty name. Match the head repository, owner, and exact bookmark name, not array position. Stop if identity cannot be confirmed. Stale PR OIDs require re-verification before acting.
+- Exit-zero `[]`, or verified results belonging only to other heads, means there is no matching PR. Nonzero exit means **unknown**: resolve authentication or connectivity and retry before treating it as absent. Keep the URL and body for an existing PR.
 
-Substitute `<branch>` with the current branch from `git branch --show-current`, and pass the branch **name only**. Two traps:
+These probes are snapshots. Re-verify the exact bookmark, remote, and PR identity immediately before pushing and before creating or editing a PR. For a remote bookmark advanced by another writer, re-evaluate the range instead of overwriting their changes.
 
-- **Empty branch (detached HEAD):** skip the PR check entirely — `gh pr list` with an empty `--head` drops the filter and lists unrelated PRs. Resolve it after Step 1 creates a branch.
-- **Fork checkout:** do **not** pass `<owner>:<branch>` — `gh pr list --head` does not accept that syntax and silently returns `[]` for it, which reads as "no PR" and opens a duplicate. The PR lives on the base repo, so make `gh` target the base: rely on its default-repo resolution, or pass `-R <base-owner>/<repo>` explicitly when the default is the fork.
+## Step 2: Conventions
 
-Everything gathered here is a snapshot taken before any action — treat it as a hint, not ground truth. Re-verify the branch, remote, and existing-PR state immediately before each consequential step (the push in Step 3, `gh pr create` in Step 5), since they can change between gathering and acting.
-
-## Step 1 detail: resolve branch and PR state
-
-The remote default branch returns something like `origin/main`; strip the `origin/` prefix. If that command exited non-zero (no `origin/HEAD` set) or returned bare `HEAD`, try `gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name'`. If both fail, fall back to `main`. For the existing-PR check: an empty `[]` array means no open PR for this branch; a non-zero exit means `gh` is missing, unauthenticated, or offline — treat PR state as **unknown** (not "no PR") and re-run the check, or `gh auth status`, before creating a new PR in Step 5 rather than assuming none exists.
-
-Which branch path to take:
-
-- **Detached HEAD** — automatically create a feature branch from the current `HEAD` before continuing. Derive the branch name from the change content, run `git checkout -b <branch-name>`, re-read `git branch --show-current`, and use that result for the rest of the workflow. Do not ask whether to create the branch — invoking the full commit/push/PR workflow is already confirmation that the work should become branch-backed. If the derived branch name already exists, choose a non-conflicting suffix or ask only if the conflict cannot be resolved safely.
-- **On default branch with work to do** (uncommitted, unpushed, or no upstream) — automatically create a feature branch (pushing the default directly is not supported). Derive a name from the change content and continue at Step 3, which handles branch creation safely. Do not ask whether to branch — committing on the default is not an option here.
-- **On default branch with no work** — report no feature branch work and stop.
-- **Feature branch** — continue.
-
-If the PR check returned a non-empty array, do **not** blindly take index 0. In a base repo with multiple forks, another contributor's PR can share the same branch name (`--head` filters by branch only, not `<owner>:<branch>`). Select the entry whose `headRepositoryOwner` and `headRefName` match the current head — the branch and fork this workflow is pushing. Note the URL and body from that entry (all entries are open — the check filtered `--state open`). If exactly one entry matches, use it. If multiple entries share the branch name from different owners and none can be confirmed as the current head's, treat it as ambiguous: stop and show the candidates to the user rather than acting on the wrong PR. Step 5 uses the URL to choose between creating a new PR and updating the existing one. Step 4 uses the existing body as context for what to preserve when rewriting.
-
-## Step 2 detail: conventions
-
-Match repo style for commit messages and PR titles (project instructions in context > recent commits > conventional commits as default). With conventional commits, default to `fix:` over `feat:` when ambiguous — adding code to remedy broken or missing behavior is `fix:`. Reserve `feat:` for capabilities the user could not previously accomplish. The user may override. The description reference's title step uses this same type default.
+Use the verified feature tip's ancestry for full-message history (see `commit-and-push.md`). Follow applicable project rules and observed syntax for commit messages and PR titles; for PR titles follow the description reference as well.

@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+For repository commands, resolve the absolute root with `jj workspace root` and run from that directory. Verify the revision for what shipped using the PR or workspace context. An empty working-copy change `@` may sit above the shipped revision; check `@-` in that case.
+
+- **Merged/active PR** — use its known number or URL, or a head bookmark verified against the shipped revision. Run `(cd "$workspace_root" && git_dir=$(jj git root) && GIT_DIR="$git_dir" gh pr view "$pr" --json title,body,url)` (the title and body usually state the user-facing value). Skip this source if the PR can't be identified; don't infer it from a detached checkout.
+- **The diff** — compare the shipped revision with its common ancestor with the local `main` bookmark: `(cd "$workspace_root" && jj diff --ignore-working-copy --from "fork_point(main | $shipped_revision)" --to "$shipped_revision" --stat)`. Use a verified commit ID for `shipped_revision`. If `main` or the comparison base is missing or ambiguous, skip this source rather than substituting a different ref. Skim notable changes so the claim is grounded in what actually changed.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `(cd "$workspace_root" && jj log --ignore-working-copy --no-graph -r "::$shipped_revision ~ root()" -n 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')` for the arc of the change
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

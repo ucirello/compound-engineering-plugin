@@ -6,7 +6,7 @@ When a PR changes what a reviewer judges by looking, screenshots in the body let
 
 Capture only when the change makes a material visual claim: rendered UI that a reviewer would judge faster or more correctly by seeing it than by reading about it. Examples are layout, styling, on-screen text, a new or changed screen, state, or component, and a visual bug fix. Otherwise take no screenshots and do not ask. Text output such as CLI output, logs, or API responses belongs in a code block, not in a picture of text.
 
-In description-only mode there is no PR to attach to, so do not capture. Say in one line that screenshots can be added when the description is applied. When the body still waits on the user's confirmation before it is applied, take the screenshots after they confirm. An existing PR body that already has `## Screenshots` or `## Demo` keeps it, so do not capture again. The exceptions are a user request to refresh it and commits made after those images were taken that change what they show; then retake the affected images and replace them.
+In description-only mode, do not capture. Say in one line that screenshots can be added when the description is applied. When an optional rewrite still awaits approval, take the screenshots after approval; an explicit apply request already authorizes routine capture, subject to project instructions. An existing PR body that already has `## Screenshots` or `## Demo` keeps it, so do not capture again. The exceptions are a user request to refresh it and commits made after those images were taken that change what they show; then retake the affected images and replace them.
 
 When the project's instructions require asking before running the app, opening a browser, or taking screenshots, follow them: ask in an interactive run, and skip with a one-line reason in `mode:pipeline`. Otherwise capture without asking. When they say where PR screenshots go, such as a hosted page linked from the body, put them there instead of attaching them. A claim in those instructions that GitHub cannot take uploads is not a reason to skip; the delivery check below decides that.
 
@@ -38,7 +38,7 @@ Net-new UI has no before image. Do not build the base revision in a second workt
 - Take the few images that prove the claim, not a tour of the app.
 - Take still screenshots only. Include video or GIFs only when the user supplied them.
 - Use dev or seed data. Look at every image before publishing. If one shows credentials, tokens, personal data, or a URL carrying a secret, retake it without them or drop it. Never blur or crop instead.
-- Save the images in one new temporary directory outside the repository, with file names that contain no spaces. Copy any supplied before images into the same directory, because the body references every image by a path relative to it. Never commit them.
+- Save the images in one new temporary directory under the absolute workspace root's ignored `.tmp/`, with file names that contain no spaces. Copy any supplied before images into that directory so the body can reference them by relative path. Never commit them.
 
 ## In the body
 

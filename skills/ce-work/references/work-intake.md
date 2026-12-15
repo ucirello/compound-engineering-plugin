@@ -29,9 +29,7 @@ Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before rea
 - Review any references or links provided in the plan
 - Check Sources for prototype citations relevant to the active work. When accessible, inspect the cited decisions and selected screens or states before implementing the affected behavior. Follow the citation's qualifications about locality, availability, and the authority of requirements; an unavailable optional prototype does not block execution.
 - If the user explicitly asks for TDD, test-first, characterization-first execution, or a specific verification style in this session, honor that direction even if the plan has no `Execution note`
-- If anything is unclear or ambiguous, ask clarifying questions now
-- If clarifying questions were needed above, get user approval on the resolved answers. If no clarifications were needed, proceed without a separate approval step — plan scope is the plan's authority, not something to renegotiate
-- **Do not skip this** - better to ask questions now than build the wrong thing
+- Ask only about ambiguity that materially affects implementation. An answer that settles the decision is authority to proceed within it; seek approval separately only for a scope change or when an active rule requires it. In Return-to-Caller Mode, return unresolved decisions as blockers.
 
 ## Compound Pack rules
 

@@ -41,13 +41,14 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use a separate long-lived OpenCode session only when the available native interface can create or adopt a verified workspace and keep that session alive past this turn. An implementation subagent is not a long-lived PR monitor.
 
-Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+When authorized, establish each group's exact base commit and feature bookmark (unchanged if already assigned), and hand it to its verified session. Use the detect-first, named/date-stable creation, explicit `jj workspace add --colocate`, colocation check, native adoption and authorized `jj workspace remove` lifecycle in `references/workspace-setup.md`. For a new workspace derive its single name and absolute destination basename from the group task or PR with the shared naming procedure. A host that cannot honor colocation, workspace naming or adoption takes the main-thread safe path; do not launch a separate CLI.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.
 - **When a session cannot reach the branch:** a chain that builds on a branch the host's sessions cannot reach, such as a local branch from a cloud session, is built in the main thread.
+- **PR monitoring:** verify the exact pushed repository, remote, bookmark and commit before clean alignment and authorized monitoring; an empty `@` over that commit is aligned. No additional approval for routine authorized alignment or re-arm, or for factual description refresh during already-authorized babysitting. Preserve author text, issue links, unrelated workspace changes, monitoring opt-outs and explicit watch limits. An optional standalone rewrite remains separately approved unless expressly requested; a decline does not stop monitoring. Never advance a dirty/conflicted workspace or guessed target, or infer final-merge authority.
 
 Without such sessions, or when the host's rules require the user to ask first, the main thread does all of the above itself.
 

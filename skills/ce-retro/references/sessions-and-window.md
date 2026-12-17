@@ -16,21 +16,23 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 Run `store` and `read` the same way, each in its own call. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
 
-- `roots` names the git common directory, the main checkout, and every worktree. "This repo" means all of them, not only the directory you were started in. Outside a git repository, say so and stop: the ledger and the current-tree check both need git.
-- `store` resolves the ledger directory, shared by every worktree. When it reports `.context/compound-engineering/` is not gitignored at the main checkout, offer to add that line to the main checkout's `.gitignore` before any write. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current worktree, finish as the no-user branch does and tell the user to rerun from the main checkout or with write access to it.
+- `roots` names the current workspace root, the shared JJ metadata directory, and every available registered workspace root. "This repo" includes them all. Report unavailable roots in coverage. Outside a JJ workspace, say so and stop: the ledger and current-tree check both need JJ. Run all subsequent JJ commands from the verified absolute workspace root.
+- `store` resolves the ledger directory in the shared JJ metadata, outside the tracked tree. When it cannot be written, as in a sandbox limited to the current workspace, finish as the no-user branch does and tell the user to rerun with write access to the shared metadata. If an older ledger is known to exist, identify it and ask before moving it to an empty new store; never overwrite an existing ledger or treat an unmigrated earlier rejection as fresh approval.
 - `read` returns the latest decision per item and the per-harness cutoff from earlier runs.
 
-Create this run's scratch directory for extraction output. Never write transcript extracts into the repo. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
+Create this run's scratch directory in the workspace-local, ignored `/.tmp/` tree. Confirm the repo's ignore rules exclude it before writing; if they do not, stop rather than put transcripts in tracked files or use an external fallback. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-retro") || exit 1;
-RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/ce-retro/$(date +%Y%m%d)-XXXXXX")" || exit 1;
+WORKSPACE_ROOT="<verified absolute workspace root>"
+umask 077
+for dir in "$WORKSPACE_ROOT/.tmp" "$WORKSPACE_ROOT/.tmp/rocketclaw" "$WORKSPACE_ROOT/.tmp/rocketclaw/ce-retro"; do
+  if [ -L "$dir" ]; then echo "unsafe scratch directory: $dir" >&2; exit 1; fi
+  mkdir -p "$dir" || exit 1
+  if [ -L "$dir" ] || [ ! -O "$dir" ]; then echo "unsafe scratch directory: $dir" >&2; exit 1; fi
+done
+SCRATCH_ROOT="$WORKSPACE_ROOT/.tmp/rocketclaw/ce-retro"
+chmod 700 "$SCRATCH_ROOT" || exit 1
+RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/$(date +%Y%m%d)-XXXXXX")" || exit 1
 echo "$RUN_DIR";
 ```
 
@@ -49,7 +51,9 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 ## Find sessions
 
-A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
+A single current session needs no search. For the last session or a wider scope, use OpenCode's native session commands for OpenCode history and the bundled `sessions` subcommand for the other supported harnesses. The helper searches available registered workspaces, includes their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Find any stores that host apps keep outside each harness's usual place before running it.
+
+For OpenCode, use `opencode session list --format json --max-count <limit>` from the relevant verified workspace roots to list top-level project sessions. Filter the metadata to the chosen scope before reading transcripts and deduplicate by ID across roots. If the list hits its limit before covering the requested time window, increase it if within budget; otherwise report the coverage limit. Export each chosen ID with `opencode session export --sanitize "<session-id>"`, sending the export and diagnostics to private files in `RUN_DIR`. Verify the ID and workspace against the selected metadata. For the current session after compaction, use the session ID exposed by the host (such as `$OPENCODE_SESSION_ID`) without a project-wide listing. Read OpenCode exports as JSON, separately from the helper's JSONL extracts. Treat child sessions as part of their parent when a supported API makes them available for that selected parent; otherwise report that child coverage is unavailable. Report listing or export errors and any missing coverage; never read OpenCode's private database. Only advance the OpenCode cutoff if the ledger's coverage rule is met.
 
 The search already looks in each harness's usual store, including every Antigravity store under `~/.gemini/`, and in the folders where T3 Code and Orca are known to keep stores of their own. It does not read app settings: when T3 Code is installed, check `~/.t3/userdata/settings.json` for a non-empty `homePath` on a Claude or Codex provider, which names a home of its own for that harness.
 
@@ -71,7 +75,7 @@ This search opens the first lines of recent session files from every project on 
 
 It prints counts per harness, plus `warnings` when part of the search failed, which coverage then names. It writes `sessions.jsonl` to the scratch directory: sessions newest first, each with its subagent count and size, then the subagent rows, which carry `parent_session`. Optional fields are omitted, not null. Fold subagents into their parent when you count evidence, so one session with twelve subagents counts as one session, and list subagents separately in coverage.
 
-Leave out the session this run is in. Match it by the harness session id or its transcript file, never by a scratch or worktree directory name, which can carry a different id. Leave out sessions that are themselves skill evaluations or synthetic runs, such as a prompt that begins by pointing at a skill file to test, and sessions that only processed other transcripts, such as an earlier retro's readers, which some hosts log as sessions of their own. Their first prompt shows it. They show friction no real user hit.
+Leave out the session this run is in. Match it by the harness session id or its transcript file, never by a scratch or workspace directory name, which can carry a different id. Leave out sessions that are themselves skill evaluations or synthetic runs, such as a prompt that begins by pointing at a skill file to test, and sessions that only processed other transcripts, such as an earlier retro's readers, which some hosts log as sessions of their own. Their first prompt shows it. They show friction no real user hit.
 
 The bundled scripts recognize the session file shapes and folder layouts that Claude, Codex, Cursor, Pi, oh-my-pi, and Antigravity use today, and a harness update can change them. A file is not recognized when its skeleton comes back empty or the skeleton's `_meta` carries a `warning`; `extract` lists such files under `unrecognized`. A harness whose store holds recent files that `sessions` keeps none of may have changed format too. The search's `files_without_metadata` count alone does not mean that: it spans every project on the machine and is mostly stub files with no user turn. Then work from the raw JSONL instead; it is plain text. Raw session logs often run to tens of megabytes, mostly tool output and repeated context, so never read one whole: search it for the user's turns, the commands run, and the failures, and write what you find to the run's scratch directory as that session's extract.
 

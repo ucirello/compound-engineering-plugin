@@ -59,7 +59,7 @@ Edits apply silently in every mode. The report's `CONCEPTS.md` line records what
 
 ## Commit
 
-Skip if nothing changed. Otherwise stage **only** the files this refresh modified, and commit in the repo's convention. **Read `references/refresh/commit.md`** for the per-mode branch decision and the git-failure fallback.
+Skip if nothing changed. **Read `references/refresh/commit.md`** for isolating the refresh's own changes, composing its JJ description, choosing its bookmark and handling publication failures.
 
 ## Discoverability Check
 

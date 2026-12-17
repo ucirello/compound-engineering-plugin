@@ -7,20 +7,20 @@ Required read before running one of these end to end: reviewing a shared doc, cr
 When given a Proof URL like `https://www.proofeditor.ai/d/abc123?token=xxx`:
 
 1. Extract the slug and token
-2. Bind presence with the CE identity defaults
+2. Bind presence with the default Proof actor identity
 3. Read via `v3/document`
 4. Edit with `v3/edit` (narrow content ops; review ops for comments/suggestions)
 
 ```bash
 TOKEN="xxx"
 SLUG="abc123"
-AGENT="ai:compound-engineering"
+AGENT="ai:assistant"
 
 curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/presence" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
   -H "X-Agent-Id: $AGENT" \
-  -d '{"name":"Compound Engineering","status":"reading","summary":"Reviewing doc"}'
+  -d '{"name":"AI Assistant","status":"reading","summary":"Reviewing doc"}'
 
 DOC=$(curl -sS "https://www.proofeditor.ai/api/agent/$SLUG/v3/document" \
   -H "Authorization: Bearer $TOKEN" \
@@ -33,8 +33,8 @@ curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/v3/edit" \
   -H "Authorization: Bearer $TOKEN" \
   -H "X-Agent-Id: $AGENT" \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -n --argjson rev "${REVISION:-null}" '{
-    by:"ai:compound-engineering",
+  -d "$(jq -n --arg agent "$AGENT" --argjson rev "${REVISION:-null}" '{
+    by:$agent,
     baseRevision: (if $rev == null then null else $rev end),
     operations:[{op:"comment",on:"text to comment on",body:"Your comment here"}]
   } | if .baseRevision == null then del(.baseRevision) else . end')"
@@ -45,7 +45,7 @@ curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/v3/edit" \
   -H "Authorization: Bearer $TOKEN" \
   -H "X-Agent-Id: $AGENT" \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"by":"ai:compound-engineering","operations":[{"op":"replace","find":"old","with":"new"}]}'
+  -d "$(jq -n --arg agent "$AGENT" '{by:$agent,operations:[{op:"replace",find:"old",with:"new"}]}')"
 
 # Tracked suggestion
 curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/v3/edit" \
@@ -53,7 +53,7 @@ curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/v3/edit" \
   -H "Authorization: Bearer $TOKEN" \
   -H "X-Agent-Id: $AGENT" \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"by":"ai:compound-engineering","operations":[{"op":"suggest","kind":"replace","find":"old","with":"new"}]}'
+  -d "$(jq -n --arg agent "$AGENT" '{by:$agent,operations:[{op:"suggest",kind:"replace",find:"old",with:"new"}]}')"
 ```
 
 ## Workflow: Create and Share a New Document
@@ -78,8 +78,8 @@ OWNER_SECRET=$(echo "$RESPONSE" | jq -r '.ownerSecret')   # required for owner d
 curl -sS -X POST "https://www.proofeditor.ai/api/agent/$SLUG/presence" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $TOKEN" \
-  -H "X-Agent-Id: ai:compound-engineering" \
-  -d '{"name":"Compound Engineering","status":"reading","summary":"Uploaded doc"}'
+  -H "X-Agent-Id: ai:assistant" \
+  -d '{"name":"AI Assistant","status":"reading","summary":"Uploaded doc"}'
 
 echo "$URL"
 ```
@@ -101,24 +101,28 @@ Sync the current Proof doc state to a local markdown file. Used for:
 - Pulling a shared Proof doc that the user (or others) edited back down to a local working copy
 - Refreshing a local working copy against the live Proof version
 
-Canonical read for this workflow: `GET /api/agent/$SLUG/v3/document`.
+Canonical read for this workflow: `GET /api/agent/$SLUG/v3/document`. Set `workspace_root` to the absolute workspace root before running the recipe.
 
 ```bash
-SLUG=<slug>
-TOKEN=<accessToken>
-LOCAL=<absolute-path>
+SLUG="<slug>"
+TOKEN="<accessToken>"
+LOCAL="<absolute-path>"
 
-STATE_TMP=$(mktemp "${TMPDIR:-/tmp}/ce-proof-state.XXXXXX")
-curl -sS "https://www.proofeditor.ai/api/agent/$SLUG/v3/document" \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "X-Agent-Id: ai:compound-engineering" > "$STATE_TMP"
-REVISION=$(jq -r '.revision // empty' "$STATE_TMP")
+(
+  cd "${workspace_root:?Set the absolute workspace root}" || exit 1
+  mkdir -p .tmp/rocketclaw || exit 1
+  scratch=$(mktemp -d "$PWD/.tmp/rocketclaw/ce-proof-sync.XXXXXX") || exit 1
+  trap 'rm -f -- "$scratch/state.json" "$scratch/document.md"; rmdir -- "$scratch"' EXIT
 
-TMP="${LOCAL}.proof-sync.$$"
-jq -jr '.markdown' "$STATE_TMP" > "$TMP" && mv "$TMP" "$LOCAL"
-rm "$STATE_TMP"
+  curl -fsS "https://www.proofeditor.ai/api/agent/$SLUG/v3/document" \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "X-Agent-Id: ai:assistant" > "$scratch/state.json" || exit 1
+  jq -ejr '.markdown | strings' "$scratch/state.json" > "$scratch/document.md" || exit 1
+  python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' \
+    "$scratch/document.md" "$LOCAL"
+)
 ```
 
-`jq -jr` streams markdown bytes without going through a shell variable, so trailing newlines survive. `mv` within the same filesystem is atomic.
+`jq -ejr` writes the markdown string directly, preserving trailing newlines, and fails if the response has no markdown string. `os.replace` atomically installs the staged file on the same filesystem. If the destination is on a different filesystem, report that the pull could not replace it atomically from workspace scratch; the destination is unchanged.
 
 **Confirm before writing when the pull isn't directly asked for.** If a workflow ends up pulling as a side-effect of a different action, surface the impending write with a short confirm like "Sync Proof doc to `<localPath>`?" A silent overwrite is surprising.

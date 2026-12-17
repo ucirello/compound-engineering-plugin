@@ -7,52 +7,42 @@ Required read before Phase 0. Full detail for every phase; the skill body carrie
 Parse the arguments you were invoked with: a PR number, a branch name, or blank (use current branch). Strip `--port PORT` if present.
 
 1. **Identify the target — keep PR identity; do not switch the working tree yet.**
-   - **PR number:** the target *is the PR* — carry the number through every later step (trunk check, isolation, checkout). Read its head only for display (`gh pr view <number> --json headRefName,isCrossRepository`), but do **not** reduce it to a bare branch name: a fork PR's head can even be named `main`/`master`. Do not check out yet.
-   - **Branch name:** the target is that branch.
-   - **Blank:** the target is the current branch.
-2. **Refuse to run on the trunk — branch/blank targets only.** If a *branch-name or blank* target resolves to the trunk (`main`/`master`/the detected default), stop — there is no diff to dogfood. A **PR is always diffable** (it has a base), so this check never applies to a PR target; never refuse a `ce-dogfood <number>` invocation just because the PR's head branch happens to be named `main`.
-3. **Decide isolation by what you're testing; let `ce-worktree` own the worktree mechanics.** Do not re-derive worktree detection or creation here — `ce-worktree` handles existing-isolation detection, the harness-native tool, attaching to a ref, and the "already checked out" constraint, and reports its decision back. The only call this skill makes is *whether to isolate at all*:
-   - **Blank / current-branch target:** do **not** isolate — dogfood in place. You are already on the branch under test, the fix-commits belong on it, and git cannot check the same branch out in a second worktree anyway. (If you happen to already be in a worktree, that is fine — you are simply dogfooding here.)
-   - **A PR or a different named branch:** this is an existing ref to test without disturbing your current checkout. Isolate it without asking: invoke `ce-worktree` for **that target ref** — it attaches a worktree to the ref (or, if already isolated, checks it out in place; or reports "already checked out at `<path>` — work there" when the ref is live elsewhere). Act on `ce-worktree`'s verdict; on that path the primary checkout is never switched. Check the target out in place (`gh pr checkout <number>` for a PR, `git checkout <branch>` for a branch) only when `ce-worktree` cannot isolate it, and ask first, because that switches the user's checkout.
-4. **Resume if a prior run exists.** Look for an existing report at `<root>/dogfood-reports/*-<branch-slug>-dogfood.md` (see the branch-slug rule under Resumability). If one is found with unfinished scenarios, resume it without asking, unless the user asked for a fresh run. Rebuild the task list from its matrix: `Pass`/`Fixed`/`Skipped` stay done; `Pending` and `in_progress` become the remaining work. The two `Blocked` states stay as they are: they wait on a person, so carry them into the end-of-run hand-back instead of re-queuing them or asking about them mid-run.
+   - **PR number:** keep the PR number and base repository identity through isolation and range selection. From the source workspace absolute root, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr_number" --json baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository)`. Verify the base repository and both exact endpoint IDs. A fork head can be named `main`/`master`; a bare bookmark name never identifies it. Do not change the active workspace yet.
+   - **Branch name:** resolve the exact local bookmark, or a verified, unambiguous remote bookmark if there is no local one. Record its commit ID.
+   - **Blank:** use the active JJ working-copy change. Inspect bookmarks on `@`, and on `@-` if `@` is empty, to identify its branch and refuse trunk. For an unbookmarked change, use its change ID as the report label; if branch identity or the comparison base is ambiguous, stop and report the ambiguity.
+2. **Refuse to run on the trunk — branch/blank targets only.** If a *branch-name or blank* target is verified to be the repository's default branch, stop — there is no diff to dogfood. Use the default-branch identity rules in Phase 1; branch names alone do not establish trunk. A **PR is always diffable** (it has a base), so this check never applies to a PR target; never refuse a `ce-dogfood <number>` invocation just because the PR's head branch happens to be named `main`.
+3. **Decide isolation by what you're testing; let `ce-worktree` own the JJ workspace mechanics.**
+   - **Blank / current-branch target:** dogfood in place; reuse any verified existing isolation under its current name. Verify the working-copy state belongs to the intended target; preserve unrelated work.
+   - **A PR or a different named branch:** invoke `ce-worktree` with the PR identity or exact bookmark and verified commit ID. Reuse existing verified isolation and adopt it through the harness; never rename or recreate it. For new isolation, let `ce-worktree` capture the local date once and select one `YYYYMMDD-meaningful-kebab-slug` workspace name and destination basename (e.g. `20261008-pr-214`); it checks registrations and paths, appends `-2`, `-3` as necessary, and preserves the name across retries and resume. Require explicit `jj workspace add --colocate --name … --revision … ABS_DEST` from the source workspace's absolute root for CLI creation and verification with `jj git colocation status` from the destination absolute root. Preserve the source and PR bookmarks. If the harness cannot support or adopt the required isolation, stop and report the blocker; never switch the primary workspace as a fallback. See the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+4. **Resume if a prior run exists.** Look for an existing report at `<root>/dogfood-reports/*-<branch-slug>-dogfood.md` (see the branch-slug rule under Resumability). For a PR, also consider an older branch-named report if its recorded PR identity can be verified. If an unfinished report belongs to this target, resume it without asking, unless the user asked for a fresh run. Use its recorded original endpoints; for old reports without endpoints, reconstruct the range from available evidence before reusing the matrix. If you cannot verify the range, report the blocker and preserve the checkpoint. Rebuild the task list from its matrix: `Pass`/`Fixed`/`Skipped` stay done; `Pending` and `in_progress` become the remaining work. The two `Blocked` states stay as they are: they wait on a person, so carry them into the end-of-run hand-back instead of re-queuing them or asking about them mid-run.
 
 ### Resumability (stop and return at any point)
 
 This workflow is designed to be interrupted and resumed. Two pieces of state make that safe:
 
-- **The task list** (the harness's task tool — `TaskCreate`/`TaskUpdate` on Claude Code, `update_plan` on Codex, or the equivalent elsewhere) is the live to-do — one task per matrix scenario. Mark each `in_progress` when you start it and `completed` only when it genuinely passes.
-- **The report doc** at `<root>/dogfood-reports/<YYYY-MM-DD>-<branch-slug>-dogfood.md` is the durable checkpoint that survives across sessions. `<branch-slug>` is the branch name lowercased with every run of non-alphanumeric characters (slashes included) collapsed to a single `-` (e.g. `feature/Foo_Bar` -> `feature-foo-bar`). **Create it as soon as the matrix exists (end of Phase 2) by instantiating `references/dogfood-report-template.md`** (read that template now if you haven't) so the checkpoint carries the template-owned section shape from the start — then fill in every scenario at `Pending`, and **update it incrementally** — after each scenario is judged and after each fix is committed — not only at the end. An interrupted run must leave a template-shaped checkpoint, not a bare matrix.
+- **The task list** (OpenCode's native to-do tool, when available) is the live to-do — one task per matrix scenario. Mark each `in_progress` when you start it and `completed` only when it genuinely passes.
+- **The report doc** at `<root>/dogfood-reports/<YYYY-MM-DD>-<branch-slug>-dogfood.md` is the durable checkpoint that survives across sessions. `<branch-slug>` is `pr-<number>` for a PR (so fork PRs with the same head name do not collide); otherwise lowercase the branch name or change ID and collapse each run of non-alphanumeric characters to one `-` (e.g. `feature/Foo_Bar` -> `feature-foo-bar`). **Create it as soon as the matrix exists (end of Phase 2) by instantiating `references/dogfood-report-template.md`** (read that template now if you haven't) so the checkpoint carries the template-owned section shape from the start — then fill in every scenario at `Pending`, and **update it incrementally** — after each scenario is judged and after each fix is committed — not only at the end. An interrupted run must leave a template-shaped checkpoint, not a bare matrix.
 
 Because tasks are session-scoped but the report doc is on disk, the report is the source of truth for resuming. Always keep the two in sync so a later run (or a teammate) can pick up exactly where this one stopped.
 
 ### Phase 1: Analyze Changes
 
-Derive the trunk ref once, then pull the full diff against it and read it. Do not hard-code `main` — a repo whose default branch is `master` (or anything else) would fail with `fatal: ambiguous argument 'main...HEAD'`.
+Resolve and pin the comparison endpoints in the target workspace before running the browser.
+
+- **Verified resume:** use the original comparison base and head from the checkpoint as the exact diff endpoints. Do not resolve a new default, substitute a newer PR head, or recompute the merge base. If the original range or the workspace's relationship to it cannot be verified, preserve the checkpoint and report the blocker.
+- **New PR run:** use the verified `baseRefOid` and `headRefOid` from Phase 0 as `base_tip` and `head`. If either is unavailable locally, obtain and verify that exact revision through the corresponding remote before proceeding. Block if the exact revision cannot be obtained.
+- **New branch/blank run:** resolve the exact comparison bookmark explicitly supplied by the user or project, including its remote if specified. Otherwise, verify the default bookmark **and** its remote against the intended base repository. Inspect `jj git remote list` from the absolute workspace root to verify remote identity; use the repository's reported default via `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh repo view "$base_repo" --json defaultBranchRef -q .defaultBranchRef.name)`, with `$base_repo` set to the verified repository. A local `refs/remotes/<remote>/HEAD` from the directory returned by `jj git root` can supply the default when it is a verified symbolic `ref: refs/remotes/<remote>/<name>` for that repository and there is no conflicting evidence. Resolve the exact remote-qualified bookmark for that default. If an exact remote bookmark is missing locally, fetch only it with `(cd "$workspace_root" && jj git fetch --remote "$base_remote" --branch "exact:$base_bookmark")`, then verify that it resolves to one commit. An explicit local-only bookmark must resolve locally. If the base bookmark or necessary remote cannot be verified, or the exact bookmark still does not resolve after fetching, stop and report the blocker. Never guess from `main`, `master`, or a similarly named bookmark. Record the resolved commit as `base_tip`. Capture `head` from `@` for a blank/current-branch target after checking its state, or from the verified target revision for an isolated named branch. For a new run, the active workspace must serve that same change, with only an empty working-copy child allowed above a pinned head.
 
 ```bash
-# Resolve the trunk to a ref that actually exists. Start from the detected
-# default name (origin/HEAD, then gh), then fall back to common names. For each
-# candidate prefer a local branch; else use the remote-tracking ref QUALIFIED as
-# origin/<branch> — an unqualified name resolves via refs/remotes/<name>, NOT
-# refs/remotes/origin/<name>, so a remote-only trunk would otherwise miss. This
-# qualification applies to the detected default too (PR/CI checkouts often have
-# only origin/main, no local main).
-DEFAULT=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's@^origin/@@')
-DEFAULT=${DEFAULT:-$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name 2>/dev/null)}
-TRUNK=""
-for cand in "$DEFAULT" main master; do
-  [ -n "$cand" ] || continue
-  if git show-ref --verify --quiet "refs/heads/$cand"; then
-    TRUNK=$cand; break
-  elif git show-ref --verify --quiet "refs/remotes/origin/$cand"; then
-    TRUNK="origin/$cand"; break
-  fi
-done
-TRUNK=${TRUNK:-main}
-
-git diff --name-only "$TRUNK...HEAD"   # what changed
-git diff "$TRUNK...HEAD"               # how it changed
+# New runs: base_tip and head are full, verified commit IDs.
+(cd "$workspace_root" && jj log --no-graph -r "heads(::$base_tip & ::$head)" -T 'commit_id ++ "\n"')
+# New runs: set comparison_base only after verifying the merge base is a single commit.
+# Resumed runs: use the recorded comparison_base and head directly.
+(cd "$workspace_root" && jj diff --from "$comparison_base" --to "$head" --name-only)
+(cd "$workspace_root" && jj diff --from "$comparison_base" --to "$head")
 ```
+
+If the merge base is missing or ambiguous, stop with the endpoint IDs and the reason. Record the original comparison base and head in the report so resuming after a fix does not change the original range.
 
 Build a mental model of every change: new features, modified behavior, new routes/views/components, touched data flows. Note anything that produces user-visible behavior — that is what the matrix must cover.
 
@@ -119,7 +109,7 @@ Determine the port (priority: explicit `--port` > a port explicitly stated in yo
 Work the task list **one item at a time**. For each scenario, mark the task `in_progress`, then:
 
 1. **Document** what you're testing (the journey and the expected outcome).
-2. **Drive it** with the chosen browser: navigate, read the interactive elements, click, fill, submit, and follow the journey to its real end state. Take screenshots and check console and page errors along the way. Write transient screenshots to OS temp (e.g. `mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX"`), never the repo root. Only copy a screenshot into the report's location if you intend to embed it in the final report.
+2. **Drive it** with the chosen browser: navigate, read the interactive elements, click, fill, submit, and follow the journey to its real end state. Take screenshots and check console and page errors along the way. Store transient screenshots in the run directory below the verified ignored workspace-local `.tmp/rocketclaw/`. Only copy a screenshot into the report's location if you intend to embed it in the final report.
 
 3. **Judge** both correctness and experience: right data, right destination, sensible content, no console errors, and does it feel aligned with the product? Then judge the scenario against each pack criterion attached to it in Phase 2: state whether the behavior you drove honors the rule or contradicts it, quoting the rule's text and what the browser showed. A contradicted criterion is a failure-class result carrying its citation, exactly like a functional failure; an honored one is recorded as honored.
 4. **Walk it as each persona.** Re-run the journey in your head from each primary persona's perspective (from Phase 1, pack personas included) and ask where they'd feel a **paper cut** — a small friction that wouldn't fail a functional test but degrades the experience: a confusing label, an extra click, an unexpected jump, a slow-feeling step, missing feedback, copy that doesn't match how that persona thinks. A scenario can be functionally `Pass` yet still carry paper cuts. Note each paper cut, which persona feels it, and its severity; a paper cut felt by a pack persona carries that persona's citation.
@@ -140,7 +130,7 @@ When a scenario fails — a functional failure or a contradicted pack criterion 
 1. Investigate the root cause. If it's non-obvious, use `ce-debug`.
 2. Apply the fix in the code.
 3. **Add an automated regression test** that fails before the fix and passes after, so the bug can't return. This is the default for behavioral and code bugs. When an automated test is genuinely impractical — a pure copy, spacing, or visual fix with no behavioral assertion to make — substitute a documented browser-replay or screenshot check and **state in the report why no automated test was meaningful**. Do not invent a hollow test just to satisfy the step.
-4. Commit the fix with a clear message (use `ce-commit`). One logical fix per commit.
+4. Route the owned fix and its regression test to `ce-commit` for message composition and recording; describe the root cause and fix when handing it off. One logical fix per commit. Use the same route for the standalone report commit in Phase 6.
 5. Re-run the failing scenario in the browser to confirm it now passes; then continue the matrix.
 6. If the bug carried a reusable lesson, capture it with `ce-compound`. A fix that honored a pack rule teaches nothing new — the rule already says it; cite the rule in the report instead of capturing a duplicate.
 

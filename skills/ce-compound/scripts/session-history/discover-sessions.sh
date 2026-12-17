@@ -149,6 +149,8 @@ discover_pi() {
 # automatic migration), so buckets in the wild use both shapes. Canonicalize
 # with physical paths so symlinked cwds resolve to the same bucket, mirroring
 # omp's resolveEquivalentPath. Prints nothing when the cwd cannot be resolved.
+# TMPDIR (default /tmp) is consulted only to match historical OMP bucket names.
+# This lookup is read-only; it does not select a scratch or output directory.
 encode_omp_raw_cwd() {
     local cwd canon_home canon_tmp rel
     cwd="$(cd "$1" 2>/dev/null && pwd -P)" || return 0

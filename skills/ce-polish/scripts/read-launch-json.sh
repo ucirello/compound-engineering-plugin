@@ -27,15 +27,15 @@
 #
 # The script never exits non-zero for a missing or malformed file -- callers
 # parse the sentinel and decide how to proceed. Exit code 1 is reserved for
-# genuine operational failures (missing `jq`, git root not found).
+# genuine operational failures (missing `jq`, JJ workspace root not found).
 
 set -u
 
 REQUESTED_NAME="${1:-}"
 
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
-if [ -z "$REPO_ROOT" ]; then
-  echo "ERROR: not in a git repository" >&2
+source "$(dirname "$0")/workspace-root.sh"
+if ! REPO_ROOT=$(polish_workspace_root 2>/dev/null) || [ -z "$REPO_ROOT" ]; then
+  echo "ERROR: cannot resolve JJ workspace root" >&2
   exit 1
 fi
 

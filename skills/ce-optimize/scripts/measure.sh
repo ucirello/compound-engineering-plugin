@@ -5,7 +5,7 @@
 # The orchestrating agent (not this script) evaluates gates and handles
 # stability repeats.
 #
-# Usage: measure.sh <command> <timeout_seconds> [working_directory] [KEY=VALUE ...]
+# Usage from workspace root: measure.sh <command> <timeout_seconds> [working_directory] [KEY=VALUE ...]
 #
 # Arguments:
 #   command          - Shell command to run (e.g., "python evaluate.py")
@@ -38,6 +38,9 @@ for arg in "$@"; do
     export "$arg"
   fi
 done
+
+# Keep driver scratch rooted at the workspace, even for nested workloads.
+WORKSPACE_ROOT=$(pwd -P)
 
 # Change to working directory
 cd "$WORKDIR" || {
@@ -117,7 +120,14 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  CENSOR_DIR="$WORKSPACE_ROOT/.tmp"
+  if [[ -L "$CENSOR_DIR" ]]; then
+    echo "Error: refusing symlinked measurement scratch: $CENSOR_DIR" >&2
+    exit 1
+  fi
+  mkdir -p -- "$CENSOR_DIR"
+  CENSOR_STATUS_FILE=$(mktemp "$CENSOR_DIR/ce-optimize-censor-XXXXXX")
+  trap 'rm -f -- "$CENSOR_STATUS_FILE"' EXIT
 fi
 
 # Run the measurement command with timeout
@@ -132,9 +142,7 @@ if [[ $CENSORING -eq 1 ]]; then
     status=$(cat "$CENSOR_STATUS_FILE")
   elif [[ $status -eq 124 ]]; then
     echo "Error: measurement censored after ${CENSOR_AFTER}s (noncompetitive bound)" >&2
-    rm -f "$CENSOR_STATUS_FILE"
     exit 125
   fi
-  rm -f "$CENSOR_STATUS_FILE"
 fi
 exit "$status"

@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+- **Merged/active PR** — use the supplied or verified PR number, URL, or head bookmark; don't rely on a colocated workspace's detached backend HEAD. From the target JJ workspace's absolute root, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && GIT_DIR="$GIT_DIR" gh pr view "$pr" --json title,body,url,baseRefName,baseRefOid,headRefOid,mergeCommit,state)`. The title and body usually state the user-facing value. If the PR or backend directory can't be resolved, use the other evidence.
+- **The diff** — resolve the project's actual base bookmark and the exact shipped head (for example, the verified PR head commit when describing what that PR introduced). For local context, inspect `@` and its parents: an empty `@` above the relevant commit isn't the shipped head. Resolve both refs to single commit IDs, then resolve the single fork point with `(cd "$workspace_root" && jj log --no-graph -r "fork_point($base | $head)" -T 'commit_id ++ "\n"')`. This isolates what the shipped change introduced even if the base moved ahead. With the resolved `fork` and `head` IDs, run `(cd "$workspace_root" && jj diff --from "$fork" --to "$head" --stat)` and skim notable changes in that same range. If the endpoints or fork point are missing or ambiguous, use the other evidence rather than guessing a ref or comparing unrelated snapshots.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent changes** — from the verified head, `(cd "$workspace_root" && jj log --no-graph -r "::$head" -n 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')` gives the arc of the change.
+
+For these commands, start with the active project's absolute JJ workspace root (the nearest ancestor of the project directory containing `.jj`); confirm it from that directory with `jj workspace root`. If the project is outside JJ, use the arguments, changelog, or other supplied evidence. See the [JJ command table](https://docs.jj-vcs.dev/latest/git-command-table/) for diff and history equivalents.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

@@ -8,33 +8,41 @@ Before generating ideas, gather grounding. The dispatch set depends on the mode 
 
 **Surprise-me grounding depth.** In surprise-me mode, grounding goes deeper than specified mode — apply the 0.2 table's `1 grounding` row, and pass issue themes as first-class input rather than a footnote when issue intelligence runs. Specified mode keeps the shallower scan: the user's named subject anchors what is relevant.
 
-**Pre-resolve the scratch directory.** Generate a `<run-id>` once (8 hex chars) and reuse it for the web-research cache and the Phase 2/4 checkpoints so they share one per-run directory. Scratch lives beneath the effective user's private CE root — `/tmp/compound-engineering-<uid>` when it is usable, else the validated `$TMPDIR` fallback the block below selects — never `.context/`. Run this to validate the owner-private root, create the run directory, and capture its absolute path:
+**Pre-resolve the scratch directory.** Set `scratch_base` to the verified absolute JJ workspace root (see `SKILL.md`), or the current absolute directory (`pwd -P`) when outside a workspace. Generate an 8-hex `run_id` and reuse it for the web-research cache and Phase 2/4 checkpoints. Run this with those values set to create a private run directory and capture its absolute path:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/<run-id>";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+SCRATCH_ROOT="$scratch_base/.tmp/rocketclaw/ideation-$(id -u)"
+for directory in "$scratch_base/.tmp" "$scratch_base/.tmp/rocketclaw" \
+    "$SCRATCH_ROOT" "$SCRATCH_ROOT/ce-ideate"; do
+    if [ -L "$directory" ]; then
+        echo "Unsafe scratch symlink: $directory" >&2
+        exit 1
+    fi
+    (umask 077; mkdir -p "$directory") || exit 1
+    if [ -L "$directory" ] || [ ! -O "$directory" ]; then
+        echo "Scratch directory is not safely owned by the current user: $directory" >&2
+        exit 1
+    fi
+done
+chmod 700 "$SCRATCH_ROOT" || exit 1
+SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/$run_id"
+(umask 077; mkdir "$SCRATCH_DIR") || exit 1
+printf '%s\n' "$SCRATCH_DIR"
 ```
 
 Use the echoed absolute path as `<scratch-dir>` for every checkpoint write and cache read in this run. It is **not** deleted on completion — the web-research cache is reused across run-ids in a session, and in the no-repo case the deliverable itself is written here.
 
 **Before either dispatch block, run the research-artifact routing test** from "User-Supplied Research Artifacts" below over any file the prompt or intake named. It has to run here, ahead of both blocks, because each one has a way to swallow an evidence file it was never told to skip: the repo scan reads a named root-level `*.md` into `User-named references`, and elsewhere-mode synthesis reads "any rich-prompt material". Without the test, a long survey or analytics export would be dispatched to synthesis *and* to a distiller, duplicating the file and polluting `Topic context`. Each file takes exactly one path.
 
-**If that test routes anything to evidence, read `references/user-research-artifacts.md` now, before the batch below.** Distillers belong *in* the same parallel foreground batch as the other grounding agents; loading their dispatch spec after the batch has already run serializes the most expensive read in the phase behind everything else.
+**If that test routes anything to evidence, read `references/user-research-artifacts.md` now, before the batch below.** Distillers belong *in* the same parallel batch as the other grounding agents; loading their dispatch spec after the batch has already run serializes the most expensive read in the phase behind everything else.
 
 **Greenfield runs.** The Grounding section of `references/greenfield-ideation.md` changes what the context agent and the web researcher below are asked for, and the shape of the Codebase context or Topic context section in the consolidated summary.
 
-Run grounding agents in parallel in the **foreground** (do not background — results are needed before Phase 2):
+Start grounding agents in parallel through OpenCode's native subagent tool and await their results before Phase 2. Keep the Issue Intelligence scan/question/cluster sequence ordered.
 
 **Repo mode dispatch:**
 
-1. **Quick context scan** — dispatch a general-purpose subagent using the platform's cheapest capable model when the harness exposes a known override; otherwise inherit. Per the routing test above, any named file already classified as evidence goes on the prompt's research-artifacts line rather than into `User-named references`. Dispatch with this prompt:
+1. **Quick context scan** — dispatch a general-purpose subagent on the extraction tier, subject to the model rules below. Per the routing test above, any named file already classified as evidence goes on the prompt's research-artifacts line rather than into `User-named references`. Dispatch with this prompt:
 
    > **Grounding scope:** use the supplied project context and go directly to current patterns bearing on the focus, pain points, leverage points, applicable workflow constraints, and in surprise-me mode representative files plus recent activity. If the focus cannot be scoped, use one targeted root or workspace probe.
    >
@@ -88,7 +96,7 @@ Always-on for both modes. Skip when the user said "no external research", "skip 
 
 Reuse prior web research within a session via a sidecar cache — see `references/web-research-cache.md` for the cache file shape, reuse check, append behavior, and platform-degradation rules. Read it the first time the `web-researcher` local prompt would be dispatched in this run (and on every subsequent dispatch where the cache might apply).
 
-When dispatching web research, read `references/agents/web-researcher.md` and seed a generic subagent with that prompt. Pass the focus hint, a brief planning context summary (one or two sentences), and the mode. Do not pass codebase content — the prompt operates externally. Use the platform's mid-tier model when a known override exists; otherwise omit the override and inherit.
+When dispatching web research, read `references/agents/web-researcher.md` and seed a generic subagent with that prompt. Pass the focus hint, a brief planning context summary (one or two sentences), and the mode. Do not pass codebase content — the prompt operates externally. Use the generation tier subject to the model rules below.
 
 #### User-Supplied Research Artifacts
 
@@ -127,11 +135,11 @@ Sub-agent dispatch is tiered by task shape, never hardcoded to a model name:
 
 If model names are unknown, omit the override and inherit rather than guessing.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+If the user's or project's active instructions or the live prompt name a model for this subagent, that route takes precedence over the default tier above, subject to the host's model-selection permission. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
-**Degradation rule.** When the platform's subagent primitive does not support per-agent model selection, dispatch everything on the inherited model and keep the read budgets and dossier caps — cost control then comes from structure, not tiering.
+Resolve permitted overrides with OpenCode's native model discovery (`opencode.models`); configured roles and these tiers express routing intent. If the host requires explicit user permission to set a model override and the user has not granted it, omit the optional `model` argument. Use the inherited model if it satisfies the lane; keep read budgets and dossier caps. Disclose unmet configured, fixed-model or different-provider lanes; an independent same-model agent does not establish cross-model coverage.
 
-For every native dispatch in this skill, classify rejection by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and send any other failure to that phase's stated degraded path.
+These instructions explicitly request delegation, so proceed when the host permits user- or skill-requested delegation. Honor unconditional denials or a missing tool. Classify actual errors: correct an ordinary pre-launch argument rejection once, leave accepted capacity-limited work queued, and distinguish an exhausted nesting limit from permission denial, forbidden model override, or tool absence. Do not retry a denied operation or bypass it through shell or another harness. Use the phase's degraded path and disclose any unavailable independent coverage.
 
 Two overrides raise the whole ideation fleet to the ceiling tier: surprise-me mode and the `go deep` depth override (Phase 0.5).
 

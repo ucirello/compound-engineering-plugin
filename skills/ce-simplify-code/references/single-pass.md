@@ -6,7 +6,7 @@ Read this when the input carried a `size-cutoff:<N>` token. The caller sets the 
 
 **Choose.**
 - A count of N or more runs Step 2 as written: the full team, one reviewer per persona.
-- A count below N runs one combined reviewer. Give one generic subagent every persona file Step 2 would have dispatched for this scope, each passed verbatim, together with the same scope, mode, proof tests, constraints, and project standards. Ask for one findings list, each finding labeled with the persona that raised it. Dispatch it as `references/reviewer-dispatch.md` describes, including the inline fallback.
+- A count below N runs one combined reviewer. Give one generic subagent every persona file Step 2 would have dispatched for this scope, each passed verbatim, together with the same scope, mode, proof tests, constraints, and project standards. Ask for one findings list, each finding labeled with the persona that raised it. Use the dispatch, fallback, and incomplete-coverage rules in `references/reviewer-dispatch.md`.
 
 The cutoff is never a reason to skip the pass. A scope below N still gets reviewed, by the combined reviewer; whether to skip a small change is the caller's decision and was made before this skill ran.
 

@@ -13,8 +13,8 @@ Design rules (shared with the repo's other state helpers):
   - Every OPERATIONAL failure path prints a parseable STATUS WORD on line 1 and
     exits 0 — it never raises a traceback to the caller. Only genuine CLI
     misuse (bad/missing subcommand args) exits non-zero via argparse.
-  - Writes are atomic: a temp file in the state dir + os.replace (atomic on
-    POSIX), so a concurrent reader never sees a torn file.
+  - Writes use os.replace from workspace-local scratch on the same filesystem,
+    so a concurrent reader never sees a torn file.
   - The script never calls the wall clock for the values it stores EXCEPT the
     lease timestamp (staleness needs "now"). Tests pin it with --now / stamp
     values with --timestamp so behavior is reproducible.
@@ -38,11 +38,13 @@ JSON tokens (strings always double-quoted on one line); lists and empty dicts
 are emitted as inline JSON flow on a single line — itself valid YAML.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
 import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 
 try:
     import fcntl  # POSIX advisory locks (macOS, Linux — this repo's Unix targets)
@@ -255,8 +257,7 @@ def load_state(path):
     ('ok', dict). A file that parses but lacks schema_version is corrupt."""
     try:
         with open(path, encoding="utf-8") as f:
-            # A machine-local state file can live under world-shared /tmp, and
-            # it is a correctness dependency (lease, cursors, closed status) as
+            # State is a correctness dependency (lease, cursors, closed status) as
             # well as an injection sink (item bodies re-read into agent
             # context). Reject a file not owned by us so a co-tenant cannot
             # plant a forged lease/cursor or attacker-authored item text. Skip
@@ -287,13 +288,27 @@ def new_state():
     return {"schema_version": SCHEMA_VERSION, "sources": {}, "items": {}}
 
 
+def state_scratch_dir():
+    directory = Path.cwd().resolve()
+    geteuid = getattr(os, "geteuid", None)
+    for component in (".tmp", "rocketclaw", "ce-sweep", "state-engine"):
+        directory /= component
+        directory.mkdir(mode=0o700, exist_ok=True)
+        if directory.is_symlink() or not directory.is_dir():
+            raise OSError(f"unsafe state scratch directory: {directory}")
+        if geteuid is not None and directory.stat().st_uid != geteuid():
+            raise OSError(f"unsafe state scratch directory: {directory}")
+    directory.chmod(0o700)
+    return directory
+
+
 def write_state(path, state):
     """Atomic write of the state file. Returns True on success."""
     state["schema_version"] = SCHEMA_VERSION
     text = emit_document(state)
     d = os.path.dirname(os.path.abspath(path))
     os.makedirs(d, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-sweep-", suffix=".yml")
+    fd, tmp = tempfile.mkstemp(dir=state_scratch_dir(), prefix="state-", suffix=".yml")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
@@ -762,19 +777,11 @@ _MUTATING = {
 
 
 def _run_locked(handler, args):
-    lock_path = str(args.state) + ".lock"
-    try:
-        lock_fd = open(lock_path, "w", encoding="utf-8")
-    except OSError:
-        return handler(args)  # cannot create a lock file; degrade to unlocked
-    try:
+    key = hashlib.sha256(os.fsencode(Path(args.state).resolve())).hexdigest()
+    lock_path = state_scratch_dir() / f"{key}.lock"
+    with open(lock_path, "a", encoding="utf-8") as lock_fd:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
         return handler(args)
-    finally:
-        try:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        finally:
-            lock_fd.close()
 
 
 def main(argv):

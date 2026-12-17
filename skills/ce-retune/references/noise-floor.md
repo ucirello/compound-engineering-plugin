@@ -10,13 +10,21 @@ The A/A also tests the instrument. Identical builds that differ significantly ar
 
 ## Setup
 
-Required capability: a harness that can point a run at a specific source checkout of the corpus (Phase 0's build selector) and writes a per-run artifact you can parse. Both arms must go through the *same* runner, task, and model configuration.
+Required capability: OpenCode can load the selected corpus from a verified arm workspace and leave a per-run artifact you can parse. Both arms must go through the *same* runner, task, and model configuration.
 
-1. Materialize two checkouts of the corpus at the same commit. Record the commit for each arm.
-2. Hash both trees and assert equality before the first run (`find <dir> -type f | sort` then a checksum over the file list and contents). An accidental difference between arms gets read as noise and poisons the floor silently.
-3. Label the arms concretely by path, not by intent (`build-a`, `build-b`). Nothing downstream should be able to guess an arm from a filename that also encodes a hypothesis.
-4. **Prove the selector is honored, in one run, before planning any.** Point a single run at `build-a`, then open the finished artifact and confirm it names `build-a` in the durable field below. Two failures both look like a normal run: a harness that silently falls back to its installed copy of the corpus, and one that records the arm nowhere. Either makes all 12 runs unlabeled and unusable, and both are invisible until you try to score. If you want a positive control, put a harmless unique string in a **third**, throwaway checkout and confirm it reaches that run's trace. Never put it in either arm, which step 2 requires to stay byte-identical, and re-assert the hashes before the counted runs begin.
+1. Materialize two isolated JJ workspaces at the same verified commit using the provisioning, adoption and retirement rules in `references/cut-passes.md`. Record the full commit ID and absolute path for each arm. A/B uses the same procedure with the exact selected baseline and candidate revisions instead of the same revision.
+2. Hash both corpus trees by sorted relative paths and file contents and assert equality before the first A/A run. Exclude workspace metadata and local scratch; include every asset the runner loads. An accidental corpus difference gets read as noise and poisons the floor silently.
+3. Label the arms by their recorded paths, using neutral dated workspace names such as `20261008-retune-build-a` and `20261008-retune-build-b`. Nothing downstream should be able to guess the hypothesis from a workspace name.
+4. **Prove the selector is honored, in one run, before planning any.** Start a fresh OpenCode session with the arm as its working directory. Verify its effective project skills come from that arm, then open the finished session artifact and confirm it records the arm path and shows that the run loaded its corpus. An installed copy can shadow project skills, and a successful run can omit the arm provenance; either failure blocks scoring. If you want a positive control, put a harmless unique string in a **third**, throwaway workspace provisioned by the same rules and confirm it reaches that run's trace. Never put it in either arm, which must stay byte-identical for A/A. Re-assert their hashes before the counted runs begin.
 5. Plan 12 or more runs total, split evenly. Below about 10 the floor estimate is itself noise; the spread ratio in particular needs the tails.
+
+For each active evaluation run, launch OpenCode directly from the verified arm's absolute root:
+
+```sh
+(cd "$arm_workspace" && opencode run --format json "$probe_prompt") >"$run_events" 2>"$run_errors"
+```
+
+Allocate unique absolute output paths under the engagement's local `.tmp/` before launch. Use the same authorized model and variant for every slot; pass `--model provider/model#variant` only when authorized, otherwise verify that the inherited selection meets the registered configuration. Use a fresh session for each run. Keep native permissions in effect; if required capabilities are denied or unavailable, report the blocker rather than switching runner or escalating permissions. Retain the exit status and session ID, and use OpenCode's recorded session data alongside the JSON events if needed to capture full usage, trace, terminal outcome and loaded corpus provenance. Verify those fields on the selector run before scheduling the rest. Recheck the frozen corpus hash for every measured run, and exclude and record a run if its arm cannot be verified or its frozen corpus changed.
 
 ## Interleave, never batch
 
@@ -32,7 +40,7 @@ Every scored row must carry which build produced it, **read from the artifact th
 
 The engagement's first scorer read the field the harness exposes for the source-checkout override *while a run is in flight*. On completion the harness folds that value into the run's metadata and clears the live field, so every finished row had an empty build column and the arms were unverifiable from the scored data. The runs were fine. The measurement was worthless until re-scored.
 
-The rule that generalizes: **read the durable post-completion field first, fall back to the transient in-flight one.**
+The rule that generalizes: **read the durable post-completion field first, fall back to the transient in-flight one only if it was captured in a per-run artifact and still proves the arm.**
 
 ```
 build = run.metadata.<override-field> or run.<live-override-field> or None
@@ -46,7 +54,7 @@ Minimum row schema:
 |---|---|
 | `run_id` | join key back to the raw trace |
 | `build` | arm, from the durable field |
-| `commit` | proves the arms were the same source |
+| `commit` | identifies the exact frozen source for the arm and proves equality for A/A |
 | `pair_index`, `position_in_pair` | recovers the interleave for paired analysis |
 | `adherence` | followed the workflow (separate from outcome) |
 | `outcome` | did the job |
@@ -95,7 +103,7 @@ For one pre-specified attempt under the fixed `p = 0.58` null:
 | 5 | 0.066 | 1 in 15 |
 | 8 | 0.0128 | 1 in 78 |
 
-**Keep the search history when interpreting the result.** Across 20 independent attempts under that same null, the probability of at least one eight-run success is `1 - (1 - 0.58^8)^20`, about 0.2272, not 0.0128. This is an illustrative calculation, not a measured CE error rate; adaptive candidates need not be independent. A search-wide significance claim must account for candidate selection and the stopping rule. Changing a candidate resets its streak, not the search history.
+**Keep the search history when interpreting the result.** Across 20 independent attempts under that same null, the probability of at least one eight-run success is `1 - (1 - 0.58^8)^20`, about 0.2272, not 0.0128. This is an illustrative calculation, not a measured error rate; adaptive candidates need not be independent. A search-wide significance claim must account for candidate selection and the stopping rule. Changing a candidate resets its streak, not the search history.
 
 **Stop an attempt at the first behavioral failure.** A failed streak is a finding to diagnose before changing the candidate, not permission to repeat it until it passes. Keep every attempt and classify infrastructure retries under the registered broken-run rule. Never pool successes across builds. A cleared operational bar without a supported statistical analysis remains descriptive confirmation. A streak probability is not an effect-size estimate or a percentage improvement.
 

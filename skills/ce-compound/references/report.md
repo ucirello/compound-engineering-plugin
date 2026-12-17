@@ -49,6 +49,8 @@ Documentation complete
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
+For delegated Full, before `Documentation complete` include the source session ID, the specific discoverability edit that would have been offered (if any), and whether the written learning qualified for the pack destination offer. For an eligible learning, include its absolute path, whether it was new or updated, and the resolved writable destinations so the parent does not repeat research or assembly.
+
 **A lesson that came back** (`references/form.md`). When a stronger form replaced the learning, `Moved:` names the learning, what happened to it, and the path of the form that now holds the rule; `Also written:` names that form, a pack rule included; and `Overlap:` reads `high — moved up a form` even when no learning remains. When no stronger form was written and validated, `Overlap:` reads `high — existing doc updated` and `Moved:` reads `none — <why no stronger form was written>`. A rule for a pack this checkout does not own goes on `Recommended form:` as `pack rule (pack: <id>)`, followed by the whole rule file, frontmatter and body, as text its owner can paste. That text comes before the terminal signal.
 
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
@@ -63,6 +65,10 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+**Delegated Full completion.** Relay the child's terminal report, including the learning path and validation results. Then offer only the actions non-interactive Full skipped that would have been eligible interactively: the consent-based instruction-file discoverability edit and the assembly destination choice for an eligible prescriptive learning. If the user chooses a pack destination, use the child's completed lesson as the input and follow assembly's rule shape and destination write validation. Remove a newly created default-path copy only once the pack rule validates; preserve an existing learning the child updated. With no consent, keep the child's result. Do not repeat Full or independently revise the learning.
+
+If the source session ID is missing, report `Documentation skipped` and name the missing ID as the Full evidence blocker. If the child starts and source export or recovery fails, relay its `Documentation skipped` report and the actual evidence blocker. End the attempt in either case; do not switch to Lightweight. A normal `Documentation skipped` judgment is also final.
 
 ```
 ✓ Documentation complete

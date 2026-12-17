@@ -182,11 +182,18 @@ def prepared_content(record: dict) -> dict:
     }
 
 
+def scratch_directory() -> Path:
+    scratch = Path.cwd() / ".tmp"
+    require(not scratch.is_symlink(), "workspace .tmp must not be a symlink")
+    scratch.mkdir(mode=0o700, exist_ok=True)
+    return scratch
+
+
 def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     if checkpoint:
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-feedback-", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(dir=scratch_directory(), prefix=".pending-feedback-", delete=False) as temp:
                 temporary = Path(temp.name)
                 temp.write(raw)
                 temp.flush()
@@ -257,11 +264,17 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        scratch = scratch_directory()
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            path = Path(tempfile.mkdtemp(dir=scratch, prefix="ce-pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
-        with tempfile.TemporaryFile(dir=path.parent):
-            pass
+        with tempfile.TemporaryFile(dir=scratch) as probe:
+            require(os.fstat(probe.fileno()).st_dev == path.parent.stat().st_dev,
+                    "handoff destination must support atomic checkpoints from workspace .tmp")
+        require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
         print(json.dumps({"handoff": str(path)}))
         return
     path = Path(args.path).absolute()

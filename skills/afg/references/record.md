@@ -80,7 +80,7 @@ A quote the script found is in its source, and that is all the script proves. Ca
 
 ## A second reader
 
-A fresh subagent that did not write the draft judges what the script cannot. Its brief carries the draft's path, the lines the script reported under `found`, the owner's login and the saved settings' trusted accounts. For each term's first receipt, and for a settled term's second receipt, it reads around that line and reports:
+A fresh native OpenCode subagent that did not write the draft judges what the script cannot. Apply the reviewer permission, model and depth rules in `references/run.md`. Its brief carries the draft's path, the lines the script reported under `found`, the owner's login and the saved settings' trusted accounts. For each term's first receipt, and for a settled term's second receipt, it reads around that line and reports:
 
 - whether the speaker is who the receipt says;
 - whether they were stating their own rule, or relaying, quoting, asking or joking;
@@ -103,8 +103,8 @@ Record each answer on the term or gap it answers: add an `answered` field that h
 
 ## Where receipts live
 
-Receipts stay out of `compound.yaml`. The draft and the saved copies live where git ignores them. That is `.context/compound-engineering/afg/record/` in the repository's main checkout when git ignores that folder, and otherwise a private folder outside any checkout. Never edit an ignore file to make room for them.
+Receipts stay out of `compound.yaml`. Keep the draft and saved copies in the primary workspace's ignored `.tmp/rocketclaw/afg/record/`. Verify that JJ ignores the directory before writing private text; if you cannot prove that, stop the recording step. Never add an ignore rule just to place the receipts.
 
-A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when the draft, or the saved copy the quote came from, sits where git could commit it.
+A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when JJ could capture the draft or the saved copy.
 
 Once the owner has approved the contract, `contract.py receipts --file <draft> --public` writes the copy that is safe to share. It writes that copy as `welcome.receipts.json`, beside `compound.yaml`, and prints its name as `wrote`. In that copy a private receipt keeps its `where`, `who` and `when` and loses its `quote`. Every other field is copied as it was written. Write `says`, `acted`, `differs` and a gap's `ask` in the run's own words, so that the copy repeats none of a private quote's words. That copy is the only receipts file that is ever committed.

@@ -22,7 +22,7 @@ Lite is one independent reviewer, not a smaller version of the team. Dispatch a 
 
 Lite never runs the cross-model pass.
 
-If the host cannot dispatch a subagent, run the lite review inline. The author of the plan is then reviewing its own work, so Coverage must say the lite review was not independent.
+If authorized native dispatch cannot start, use the parent fallback in `references/dispatch.md` if available. Otherwise run lite inline only if inline review is permitted. Name the actual dispatch blocker and say in Coverage that the lite review was not independent. If an independent reviewer was explicitly required, that coverage is incomplete even if the inline findings are useful.
 
 ## Escalation
 

@@ -20,21 +20,20 @@ Scan the repo before substantive brainstorming. Match depth to scope:
 
 *Constraint Check (inline)* — Use the project's active instructions and conventions already in your context. Read `STRATEGY.md` at the repo root for product direction and boundaries — a legacy `PRODUCT.md` or `VISION.md` only when `STRATEGY.md` is absent or lacks a meaning you need; go by section meaning, since headings vary by writer — and `CONCEPTS.md` if it exists for canonical vocabulary. Use canonical names in dialogue, approaches, and the Product Contract; if a source adds nothing, move on.
 
-*Topic Scan (grounding scout)* — Create and retain the absolute scratch directory with this shell block, substituting the absolute path of this skill's directory and a short unique run slug:
+*Topic Scan (grounding scout)* — Create and retain a private absolute scratch directory using the confirmed workspace root from `SKILL.md`, or the absolute current project directory when there is no JJ workspace. Substitute that path and a short unique run slug:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-brainstorm/<run-id>";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+project_root="<absolute workspace or no-repo project root>"
+SCRATCH_DIR="$project_root/.tmp/rocketclaw/ce-brainstorm/<run-id>"
+umask 077
+for dir in "$project_root/.tmp" "$project_root/.tmp/rocketclaw" "${SCRATCH_DIR%/*}"; do
+  [ ! -L "$dir" ] && mkdir -p "$dir" && [ ! -L "$dir" ] && [ -O "$dir" ] || exit 1
+done
+mkdir "$SCRATCH_DIR" || exit 1
+echo "$SCRATCH_DIR"
 ```
 
-Then dispatch one extraction-tier sub-agent via the platform's subagent primitive where available (a Task/Agent-style dispatch on harnesses that expose one); otherwise run the work inline or serially. In harnesses that support background dispatch, proceed to Phase 1.2/1.3 **without waiting**: the scout runs during the user's think-time on the opening questions. Hand the prompt the `roots` from Pack discovery; when there are none (no `packs:` key, or packs unresolved this run), omit its pack sentence entirely. Scout prompt:
+Then dispatch one extraction-tier scout through OpenCode's native subagent tool under `references/model-tiers.md`. When native background dispatch starts, proceed to Phase 1.2/1.3 **without waiting**: the scout runs during the user's think-time on the opening questions. Hand the prompt the `roots` from Pack discovery; when there are none (no `uses:` entries, or packs unresolved this run), omit its pack sentence entirely. Scout prompt:
 
 A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
@@ -50,7 +49,7 @@ If the scan and scout turn up nothing relevant, say so and continue. Two rules g
 
 **Slack context** (opt-in, Standard and Deep only) — never auto-dispatch. Route by condition:
 
-- **Tools available + user asked**: Read `references/agents/slack-researcher.md` and dispatch a generic subagent seeded with that local prompt plus a brief summary of the brainstorm topic alongside Phase 1.1 work. Do not dispatch a standalone agent by type/name. Incorporate findings into constraint and context awareness.
+- **Tools available + user asked**: Read `references/agents/slack-researcher.md` and dispatch a generic OpenCode subagent under `references/model-tiers.md`, seeded with that local prompt plus a brief summary of the brainstorm topic alongside Phase 1.1 work. Do not dispatch a standalone agent by type/name. Incorporate findings into constraint and context awareness.
 - **Tools available + user didn't ask**: Note in output: "Slack tools detected. Ask me to search Slack for organizational context at any point, or include it in your next prompt."
 - **No tools + user asked**: Note in output: "Slack context was requested but no Slack tools are available. Install and authenticate the Slack plugin to enable organizational context search."
 

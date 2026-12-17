@@ -25,21 +25,19 @@ If no relevant entries are found, proceed to Phase 1 without memory context.
 
 ### Phase 1: Research
 
-You classify the learning and draft its body in this context, because both depend on the conversation, which only this context holds. A fresh subagent sees only what you paste into its prompt. The Related Docs Finder runs as a subagent alongside, because its corpus search reads many docs this context does not need to keep. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
+The capture orchestrator classifies the learning and drafts its body from the current conversation or, for delegated Full, the reduced source transcript in `references/session-history.md`. The Related Docs Finder runs as a native OpenCode subagent alongside drafting. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
 
 **Run ID and run dir (before dispatching the finder):** generate a unique run identifier and create the run directory. This scopes every Phase 1 artifact file to the same directory so the orchestrator can Read them back in Phase 2.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-RUN_ID=$(date +%Y%m%d-%H%M%S)-$(head -c4 /dev/urandom | od -An -tx1 | tr -d ' ');
-RUN_DIR="$SCRATCH_ROOT/ce-compound/$RUN_ID";
-(umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1;
-echo "$RUN_DIR";
+WORKSPACE_ROOT="<verified absolute JJ workspace root>"
+umask 077
+for dir in "$WORKSPACE_ROOT/.tmp" "$WORKSPACE_ROOT/.tmp/rocketclaw" "$WORKSPACE_ROOT/.tmp/rocketclaw/ce-compound"; do
+  [ ! -L "$dir" ] && mkdir -p "$dir" && [ ! -L "$dir" ] && [ -O "$dir" ] || exit 1
+done
+RUN_DIR=$(mktemp -d "$dir/run-XXXXXX") || exit 1
+RUN_ID=${RUN_DIR##*/}
+printf '%s\n' "$RUN_DIR"
 ```
 
 **Resolve current vocabulary and conventions before dispatching subagents.** Use the project's active instructions and conventions already in your context. If `CONCEPTS.md` exists, read its relevant terms before you classify.
@@ -51,7 +49,7 @@ Pass `{run_id}` and the resolved absolute `{run_dir}` into every Phase 1 subagen
 - **Related Docs Finder** → `{run_dir}/related.json` (links, refresh candidates, overlap assessment)
 - **Session History** synthesis subagent (when run) → `{run_dir}/session-history.md` (prose findings)
 
-**Return the full output inline whenever the artifact write did not succeed.** This covers both cases where the orchestrator's Phase 2 inline fallback would otherwise have nothing to read: (a) `{run_id}` is empty or did not resolve (non-Claude-Code platforms where the pre-resolution failed), so there is no path to write to; and (b) `{run_id}` resolved but the write itself failed (tool permission denied, absolute-path writes unavailable, disk error, or the post-write existence check came back empty). In either case the subagent must return its complete structured output inline instead of a path, because the path would point at a file that does not exist. Return only the bare path when, and only when, the write is confirmed on disk. The artifact pattern is a reliability improvement, not a hard requirement; the orchestrator handles a missing artifact in Phase 2 by using the inline return.
+**Return the full output inline whenever the artifact write did not succeed.** This applies if the run directory did not resolve or if the write failed (permission, disk error, or unsuccessful readback). Return only the bare path when the write is confirmed. The orchestrator handles a missing artifact in Phase 2 by using the inline return.
 
 **Resolve declared Compound Packs before dispatch** by running this skill's resolver as one command:
 
@@ -89,7 +87,7 @@ Classify a rejected dispatch by whether an agent launched: correct a pre-launch 
 
 #### 2. **Draft the body** (this context)
    - Adapts output structure to the track chosen in step 1
-   - **Drafts the full doc-body prose** (all track-appropriate sections below) from the conversation and the verified fix. The failed attempts and the reasoning behind the fix are what a later reader cannot recover from the code, so they come from what happened in this session, not from a recap of the final diff.
+   - **Drafts the full doc-body prose** (all track-appropriate sections below) from the source conversation and the verified fix. Use the actual failed attempts and reasoning in that conversation; the final diff alone cannot recover them.
    - Uses auto memory excerpts from Phase 0.5 as supplementary evidence. Conversation history and the verified fix take priority; if memory notes contradict the conversation, note the contradiction as cautionary context
    - **Grounds code-behavior claims in source, not conversation memory.** Before asserting how code behaves (enum values, status semantics, limits, defaults), Read the defining line at the current tree and cite it alongside the claim by file and the function, class, or config key that defines it. Add a line number only when no name identifies the spot, because line numbers go stale whenever code above them moves. A claim that cannot be verified against the tree is softened or attributed ("per this session's conclusion…"), never stated as fact
    - **Writes merge-state claims for time.** Cite PR numbers rather than bare commit SHAs. SHAs are rewritten by rebase/squash merges and may not exist on other checkouts. A "fixed in X" claim requires the fix to be reachable from the current tree; otherwise phrase it as pending ("fix opened in #1608, unmerged as of this writing")
@@ -139,6 +137,6 @@ Classify a rejected dispatch by whether an agent launched: correct a pre-launch 
 
    **GitHub issue search:**
 
-   Prefer the `gh` CLI for searching related issues: `gh issue list --search "<keywords>" --state all --limit 5`. If `gh` is not installed, fall back to the GitHub MCP tools (e.g., `unblocked` data_retrieval) if available. If neither is available, skip GitHub issue search and note it was skipped in the output.
+   Prefer the `gh` CLI for searching related issues. From the absolute JJ workspace root, use `git_dir=$(jj git root) && test -n "$git_dir" && GIT_DIR="$git_dir" gh issue list --search "<keywords>" --state all --limit 5`. If unavailable, fall back to a GitHub API tool with the explicitly identified repository. If neither is available, report the skipped search.
 
 </parallel_tasks>

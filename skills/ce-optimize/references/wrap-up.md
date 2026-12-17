@@ -26,16 +26,15 @@ The summary must contain:
 
 ### 4.3 Preserve and Offer Next Steps
 
-The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
-The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
+Preserve the optimization bookmark (`optimize/<spec-name>`) with all kept changes. The experiment log and strategy digest remain under the ignored `<state-root>` for resume and audit.
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule, inside the optimization workspace), or another tracked path named by the user. Create a report-only JJ change above the verified best and advance the optimization bookmark after verifying the exact report revision. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Apply `commit-messages.md` using the verified best as the history anchor. Report the path with the summary.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
-1. **Run `ce-code-review`** on the cumulative diff (baseline to final), on the optimization branch. Do not commit or push from this step.
+1. **Run `ce-code-review`** from the absolute optimization workspace root with the verified original baseline and final optimized revision as exact endpoints (`jj diff --from "$baseline" --to "$final"`); keep the history sample separate from the review range. Do not commit or push from this step.
 2. **Run `ce-compound`** to document the winning strategy as an institutional learning.
-3. **Create PR** from the optimization branch to the default branch.
+3. **Create PR** from the optimization bookmark to the default branch with `ce-commit-push-pr`, after the user chooses this option; verify the exact head and repository. Follow its approval and monitoring handoff rules. Any repo-scoped `gh` command runs from the verified absolute workspace root, using `GIT_DIR=$(jj git root) && GIT_DIR="$GIT_DIR" gh …` there.
 4. **Continue**: re-enter Phase 3, state re-read first.
 5. **Done**: leave the branch for manual review.
 
@@ -48,7 +47,7 @@ Option 4 (continue) re-enters Phase 3 with the current state, state re-read from
 
 Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Retire authorized, disposable experiment workspaces only through the JJ-owned lifecycle and safeguards in `workspaces.md`.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
 Do NOT delete experiment worktrees that are still being referenced.

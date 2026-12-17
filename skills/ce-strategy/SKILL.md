@@ -20,7 +20,7 @@ argument-hint: "[optional: section to revisit, e.g. 'metrics' or 'approach']"
 
 ## Asking and routing
 
-Ask one question at a time through the host's blocking question tool already in the current tool list. Match by capability; never probe a user-facing tool to discover it. Fall back to numbered options on the visible chat surface only when no such tool is listed or a real question call errors. Never silently skip the question.
+Ask one question at a time through OpenCode's native blocking question tool already in the current tool list. Match by capability; never probe a user-facing tool to discover it. Fall back to numbered options on the visible chat surface only when no such tool is listed or a real question call errors. Never silently skip the question.
 
 Any argument this skill was invoked with — present in the current prompt or conversation, from the user or a calling skill — is a focus hint: a section to revisit (`metrics`, `positioning`, `tracks`; older names such as `approach` or `who it's for` map to the current section) or a scope hint. With none, proceed open-ended and let the file state decide the path.
 
@@ -34,7 +34,7 @@ Phase 0 produces a repo model and a decision about which phase runs next, whatev
 
 ## Phase 1: First-run interview
 
-Read `references/interview.md` before the first question - a non-optional load. The opening questions, pushback rules, anti-pattern examples, quality bar, blocking-question tool per host, and the two-round cap live there; improvising from memory produces a passive transcription instead of a strategy doc.
+Read `references/interview.md` before the first question - a non-optional load. The opening questions, pushback rules, anti-pattern examples, quality bar, blocking-question rules, and the two-round cap live there; improvising from memory produces a passive transcription instead of a strategy doc.
 
 Run the interview in this order (the document itself follows the template's order; Boundaries is asked after the stress test, where its content comes from):
 

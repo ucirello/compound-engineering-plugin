@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+Determine the route outcome from the OpenCode-native implementation return. A `require` binding blocks if the actual route fails the requested assignment, including a missing or different actual model for an explicit pin. Report requested and actual route/model and `fallback_reason`; work done under an unmet requirement does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing these same fields. Fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, verify the return's `changed_files` against the recorded JJ commits, including new files. If any run-owned edits remain in `@`, persist those edits before continuing. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Follow `references/shipping.md`'s commit-message and ownership procedure using the verified history head before persisting the returned work. Keep unrelated edits out; block only if scope or ownership cannot safely be verified.
 
 ## Verification evidence
 

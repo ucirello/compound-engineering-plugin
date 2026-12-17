@@ -1,12 +1,14 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Use [JJ workspaces](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace). Resolve the current absolute workspace root and run all JJ commands from the root of the workspace they inspect or modify. Inspect `jj workspace list` first. If the user named a PR or branch, resolve the exact head and its bookmark, and inspect each candidate workspace's working-copy change and its parent; an empty `@` directly atop the target can already be aligned. Run repository-scoped PR lookup as one guarded sequence: `(cd "$workspace_root" && GIT_DIR=$(jj git root) && test -n "$GIT_DIR" && GIT_DIR="$GIT_DIR" gh pr view "<PR>")`. Verify the head repository, ref, and commit rather than assuming the PR uses the current remote.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+If an existing workspace owns the target, verify its name and absolute path, verify colocation with `jj git colocation status` from that root, and adopt it using OpenCode's native session move when available. Reuse its existing name, even if it predates current naming rules. If adoption or verification is unavailable, or ownership is ambiguous, report the blocker and stop. Only align the current workspace to a verified feature head using native JJ (for example, by starting a new working-copy change on that head) if no other workspace owns the target and the switch preserves all user work, including ignored files. With no argument, stay in the current workspace.
+
+Before editing, verify that the selected workspace belongs to a known feature bookmark and does not target the repository's default branch. Stop when a safe feature workspace cannot be reached. Do not create or retire a workspace in this workflow.
 
 ## Resolve the start command
 
@@ -48,7 +50,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created as described in “Private run directory” below.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 
@@ -64,4 +66,25 @@ Tell the user:
 ```text
 Dev server running on <verified-actual-url>
 Browse the feature and tell me what could be better.
+```
+
+## Private run directory
+
+Run this from the adopted workspace's absolute root, and verify that root-level `.tmp/` is ignored by the repository's `.gitignore`. Use this directory for all run-owned logs, temporary files and diagnostics, including errors; if creation fails, report the blocker.
+
+```bash
+workspace_root=$(jj workspace root) && [ -n "$workspace_root" ] || exit 1
+scratch_root="$workspace_root/.tmp"
+umask 077
+for directory in "$scratch_root" "$scratch_root/rocketclaw" "$scratch_root/rocketclaw/ce-polish"; do
+  if [ -L "$directory" ] || ! mkdir -p "$directory" ||
+     [ -L "$directory" ] || [ ! -O "$directory" ] || [ ! -w "$directory" ]; then
+    echo "Unsafe scratch directory: $directory" >&2
+    exit 1
+  fi
+done
+scratch_root="$scratch_root/rocketclaw/ce-polish"
+chmod 700 "$scratch_root" || exit 1
+RUN_DIR=$(mktemp -d "$scratch_root/run-XXXXXX") || exit 1
+printf '%s\n' "$RUN_DIR"
 ```

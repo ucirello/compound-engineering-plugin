@@ -7,6 +7,7 @@ import argparse
 import html
 import os
 import re
+import jjrepo
 
 WHY = {"contract-human": "The contract says a person looks at this kind of work.", "hard-limit": "It touches something only a person may land.",
        "major-update": "It is a major update.", "not-listed": "The contract does not list this work.",
@@ -38,12 +39,10 @@ def build(core, repo, policy, rows, number, sha, shots):
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
-    files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
-        files.append(name)
+    mb = jjrepo.merge_base(base, head)
+    files = sorted(jjrepo.changed_paths(mb, head))
+    changed = [sign for sign, _ in core.changed_lines(mb, head)]
+    add, cut = changed.count("+"), changed.count("-")
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
@@ -55,12 +54,19 @@ def build(core, repo, policy, rows, number, sha, shots):
     due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
     terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
+    if not undoable:
+        undo = "This changes data or publishes something, so reverting the code does not undo it."
+    elif policy["autonomous_merge_method"] == "merge":
+        undo = ("In a verified JJ workspace, create an empty change directly on the landing commit, then restore its verified "
+                "first parent's tree into the new change. If the destination has advanced, rebase the inverse onto its "
+                "verified tip and check for overlaps. Describe the inverse using the repository's commit-message rules.")
+    else:
+        undo = '(cd "$workspace_root" && jj revert -r "<verified landing commit>" -o "<verified destination>")'
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
-            else "This changes data or publishes something, so reverting the code does not undo it."}, []
+            "undo": undo}, []
 
 
 def render(p):

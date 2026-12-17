@@ -61,7 +61,7 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 
 1. Sort applicable findings by severity (P0 first).
 2. **Group by `file`.** All eligible findings on the same file → **one subagent** (it loads the file once and works through its `#` list in severity order).
-3. **Parallel waves:** batches with **disjoint file sets** may run in parallel (same worktree / shared-directory rules as `ce-work`'s execution strategy in `references/execution-strategy.md`).
+3. **Parallel waves:** batches with **disjoint file sets** may use OpenCode subagents under the isolated JJ or shared-directory contract in `references/execution-strategy.md`. Apply the same authority, depth and distinct-model checks; an actual denial is not a capacity failure.
 4. **Same file, many findings:** keep one subagent per file. If the prompt would exceed a comfortable size (~8 findings), split into **serial** subagent passes on that file (first batch highest severity, then next batch after merge or after the prior agent returns).
 5. **Cross-file coupling:** do not merge unrelated files into one subagent just to reduce agent count; file grouping is the default. Only co-batch multiple files when findings explicitly reference the same small related change (rare); when in doubt, separate by file.
 
@@ -71,7 +71,7 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Do not re-run `ce-code-review`
 - Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** the orchestrator checks the actual JJ delta against the assigned findings, runs at least targeted tests when any applied finding has `requires_verification: true` (broader suite for multi-file work), and owns all canonical commits. Isolated workers follow the same scope and verification gate. Use `references/implementation-loop.md` for the full owned-path commit procedure and quoted source guidance. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Read the full Go guide and sample descriptions from the verified shipping lineage with `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`; compare prefix, casing, tense, separation, wrapping and issue references, with repository-local syntax taking priority. If history is unavailable, use explicit instructions and compatible Go guidance. Repeat until all batches complete.
 
 ### Summary (required)
 

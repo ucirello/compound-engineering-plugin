@@ -21,8 +21,12 @@ if [ -n "$3" ]; then
     OWNER=$(echo "$3" | cut -d/ -f1)
     REPO=$(echo "$3" | cut -d/ -f2)
 else
-    OWNER=$(gh repo view --json owner -q .owner.login 2>/dev/null || true)
-    REPO=$(gh repo view --json name -q .name 2>/dev/null || true)
+    if ! GIT_DIR=$(jj git root) || [ -z "$GIT_DIR" ]; then
+        echo "Error: run from the target JJ workspace root or pass OWNER/REPO." >&2
+        exit 1
+    fi
+    OWNER=$(GIT_DIR="$GIT_DIR" gh repo view --json owner -q .owner.login 2>/dev/null || true)
+    REPO=$(GIT_DIR="$GIT_DIR" gh repo view --json name -q .name 2>/dev/null || true)
 fi
 
 if [ -z "$OWNER" ] || [ -z "$REPO" ]; then

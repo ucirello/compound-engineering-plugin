@@ -61,7 +61,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. When a later workflow or report needs file paths, save screenshots (including failure evidence) under the run's absolute artifact directory inside `$workspace_root/.tmp/rocketclaw/ce-test-browser/`. Reuse the pipeline run directory printed in the log path, or in manual mode create one there with `mktemp -d "$artifact_parent/run.XXXXXXXX"` after setting `artifact_parent="$workspace_root/.tmp/rocketclaw/ce-test-browser"` and creating that parent. Otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 

@@ -1,64 +1,31 @@
-# Execution Engines
+# OpenCode Implementation Routing
 
-`ce-work` has two implementation engines: native execution (inline or subagents, scheduled by `references/execution-strategy.md`) and cross-model execution. The engine decides who authors the code. It never changes who runs the finishing steps (final simplify, review, PR, and CI; see "Resume the correct tail" below). Native execution is the default: it stays selected unless applicable live intent, a caller binding, or an enabled standing preference selects cross-model execution.
+Resolve who authors the code before the first implementation write, even for trivial or bare-prompt work. An implementer gets no finishing authority: standalone runs resume `references/shipping-workflow.md`; return-to-caller runs follow `references/return-to-caller.md`. Knowledge work keeps its carve-out.
 
-Engine selection applies only to code execution. Knowledge-work keeps its carve-out. Legacy plans and bare code prompts may select cross-model execution; otherwise they use the inline/subagent flow in `references/execution-strategy.md`.
+## Resolve the binding
 
-Invocation origin supplies no routing authority and may not be detectable. Resolve the same inputs whether `ce-work` was explicitly invoked or selected by the host: current-task intent, still-active session intent, typed caller binding, active project instructions, enabled checkout configuration, then native execution.
-
-## Decide whether an external route applies
-
-Resolve one implementation binding from applicable authority and scope; do not reduce routing to keyword matching or a closed state machine. Obey the host's instruction hierarchy first. Within the same authority, prefer narrower and more current intent, using these sources:
-
-1. an explicit assignment or constraint in the current task;
-2. a still-active session preference or constraint;
-3. a typed caller binding at its recorded provenance (for example, an LFG current-task assignment keeps current-task authority when it reaches `ce-work`);
-4. the project's active instructions and conventions already in context;
-5. enabled per-checkout configuration; then
-6. native execution.
-
-Lower sources may fill an unspecified detail but cannot contradict or broaden a higher source. Incidental mentions in feature prose, quoted material, examples, comparisons, filenames, or discussion do not activate routing. If two applicable instructions of equal authority genuinely conflict on which external worker receives the work, or on whether work leaves the host at all, tell the user about the conflict instead of guessing.
-
-For example, current-task strict Composer resolves to Composer with `require` even when a caller Codex binding and config Cursor preference are both present. Without that task instruction, a caller Codex binding sourced from the current LFG task keeps that provenance. Without applicable live or caller intent, the ordered config candidates apply only when standing mode is enabled.
-
-### Typed caller binding
-
-Input triage passes only a fully validated and normalized typed caller binding. Treat it as one already-selected candidate; preserve its caller-visible provenance in the durable run record and never send its fields into planning or review input. Downstream consumers and workers may narrow its authority or restrictions but never broaden them.
-
-A validated recovery run id selects durable state. It never authorizes a fresh dispatch or a different route.
-
-### Standing configuration
+Within the host instruction hierarchy, consult current task intent, still-active session intent, a typed caller binding at its recorded provenance, active project instructions, enabled workspace configuration, then ordinary OpenCode defaults. Lower authorities fill unspecified details only. Incidental references to a model or harness do not activate a route. Surface equally authoritative conflicting assignments.
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary RocketClaw YAML keys from the two workspace files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
-- **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
-- **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
+- Read `<workspace-root>/.rocketclaw/config.local.yaml`, then `config.yaml`. Missing files are skipped, including when ignored by JJ.
+- Use the first active value per key. For scalars, empty is unset and invalid values continue to the next layer, then the skill default. A present list or map, including an empty one, replaces that whole key.
+- `docs_root` is shared-config-only.
 <!-- ce-config-layers:end -->
 
+Resolve `work_engine_mode` (`off | prefer | require`), ordered `work_engine_preferences` (objects with `harness` and optional `model`) and `work_engine_effort` (a map keyed by harness) independently. `off` disables only the standing route preference. A typed binding supplies exactly one candidate with `mode`, `target`, `model`, and `source`. Keep exact model pins and source provenance; apply configured effort to the selected target even when the binding is supplied by the caller. Interpret an explicit “only” or equivalent as requirement-strength. Neither strength authorizes broadening authority.
 
+Preserve legacy request identities in receipts: `composer` denotes a Composer-family base served via Cursor, `grok`'s native route is distinct from a Grok model served through Cursor, and a harness with no model pin means that harness's configured default. Those are requested identities, not OpenCode model aliases. For example, a standing `cursor`/`composer` preference remains visible as unavailable if the exact intermediary is missing; use the next configured candidate only when authorized. An `opencode` preference with a model pin uses that exact discovered model. A malformed effort map supplies no effort; report it once. A well-formed requested effort that cannot be applied makes that route unavailable rather than silently running at another effort level.
 
-Standing configuration selects cross-model execution only when `work_engine_mode` resolves to `prefer` or `require` (`off | prefer | require`) from the two repo files, `config.local.yaml` then `config.yaml`. `off` disables only the standing preference. It does not cancel applicable live intent or a typed caller binding.
+## Qualify the route before dispatch
 
-When no source applies, run native execution and do not load the cross-model reference. When one does, read `references/cross-model-execution.md` and resolve the route there before any content or authority leaves the host. It owns route strength, the target vocabulary, the `work_engine_preferences` and `work_engine_effort` schema, candidate traversal, and preflight. If no candidate qualifies there, continue natively as that reference directs.
+Use OpenCode's model discovery (`opencode.models` or the available native model catalog) and native subagents. Model and effort selectors are data. An explicit provider/model and effort are eligible only if OpenCode can deliver them as requested; a model-only request can use a verified exact native identity, but a named intermediary is not fulfilled by a similarly named provider or model. Preserve the configured ordering and record why each skipped candidate was unavailable. Never launch another harness, shell out to select a recipient, or use shell to bypass a host restriction. Shell is for the scoped checks and JJ mechanics run by the parent or worker.
 
-For a bare prompt, cross-model execution is eligible only after Phase 0 has established a concrete goal, bounded scope, and authoritative verification. The cross-model reference turns that discovery into a private prompt brief and conservative P-unit packet. An unclear bare prompt returns to clarification or planning before any work is sent to an external worker; it does not fall through to a smarter external worker and ask that worker to invent the scope.
+Determine actual host permission from the available tool and its responses. A skill-authorized delegation suffices under a user-or-skill rule; an unconditional denial still holds. A model override can separately require explicit user selection: omit it when inherited execution is sufficient, and disclose any unfulfilled pin, effort or different-model request. Never treat model rejection, a missing tool or denial as a depth/capacity error; no retry or alternate tool to bypass a denial. Queue when actual depth or capacity is exhausted. Eligible inline or parent execution must preserve the stated coverage and independence; record incomplete work if it cannot.
 
-## Run the chosen engine
+Before dispatch, record the author, requested/actual route and model, effort, permitted material and unit/workspace boundary, applicable host restrictions and limits. Workspace isolation contains accidental concurrent edits; it does not enforce a security sandbox. Stop if required confinement cannot be provided. A request that resolves to the current model and native route needs no special worker solely for routing. If the authorized candidates are exhausted before dispatch, either mode reports the unavailable route and actual native fallback once; use the session model only when that still honors the task's limits. Neither mode swaps an in-flight recipient. After dispatch use `references/cross-model-execution.md` for attempt reconciliation and any authorized recovery.
 
-- **Native:** follow `references/execution-strategy.md` for scheduling and dispatch, and the Phase 2 loop in `references/implementation-loop.md`. `ce-work` creates the tasks, orders the units, dispatches, verifies, and commits.
-- **Cross-model:** follow the serial external-unit transaction in `references/cross-model-execution.md` through the bundled controller, detached runner, and fixed adapter. Never let the detached worker select a fallback recipient.
+For bare prompts, establish a concrete goal, bounded scope and authoritative verification in Phase 0 before any dispatch. Use a private brief with the request, goal, expected scope, acceptance and verification, constraints/exclusions and conservative P-units. Omit unrelated context and credentials. When goal, scope or verification is unclear, clarify or plan rather than delegate scope discovery as implementation.
 
-## Resume the correct tail
-
-After either engine finishes implementation, inspect the diff and continue with the finishing steps that belong to whoever owns them. On its own, an engine does no more than implementation and local verification.
-
-| Mode | After implementation, `ce-work` ... |
-|---|---|
-| **Standalone** (user invoked `ce-work` directly, or `ce-plan` handed off interactively) | Resumes its Phase 3-4 finishing steps: quality checks, simplification, review, commit, and handoff in `references/shipping-workflow.md`. |
-| **Return-to-caller** (`mode:return-to-caller`, e.g. under `lfg`) | Performs implementation and local verification only, then returns the structured summary in `references/return-to-caller.md` (`standalone_shipping_skipped: true`). Does not run simplify/review/PR/CI; the caller runs those. |
-
-## Progress visibility (independent of tail ownership)
-
-Whoever runs the finishing steps opens the PR. During a long run, commit each completed unit so progress stays observable in git. In return-to-caller mode `ce-work` must not open any PR, but it may commit and report progress in its structured summary. Never write progress or status into the plan body; git, commits, and the returned summary carry it.
+Read `references/execution-strategy.md` before scheduling workers. Anchor progress in verified JJ changes and the task tracker throughout long runs.

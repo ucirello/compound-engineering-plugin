@@ -4,20 +4,24 @@
 
 ## Before dispatching
 
-Gather two kinds of evidence for the scope, and keep the output in OS temp:
+Gather two kinds of evidence for the scope, and keep the output in a run directory under the workspace's `.tmp/` (project-local `.tmp/` if there is no JJ workspace):
 
 - **What changes together:** pairs of files that often change in the same commits, especially pairs in different directories.
 - **What imports what:** the import graph for the scope, with how often each file changes in that same history.
 
-The bundled script gathers both for JavaScript, TypeScript, and Python. Run it directly from the repository, passing the scope paths; do not read it first:
+The bundled script gathers both for JavaScript, TypeScript, and Python. Run it from the absolute JJ workspace root, passing the scope paths; do not read it first:
 
 ```
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/structure-evidence.py" <scope paths>
+skill_dir="<absolute path of the directory containing this skill>"
+workspace_root="<absolute root of the JJ workspace>"
+run_dir="<absolute run directory under the workspace's .tmp/>"
+mkdir -p "$run_dir" || exit 1
+PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1 && { echo "$c"; break; }; done)"
+[ -n "$PY" ] || { echo "no working Python 3.10+ interpreter on PATH" >&2; exit 1; }
+(cd "$workspace_root" && "$PY" "$skill_dir/scripts/structure-evidence.py" <scope paths>) >"$run_dir/structure-evidence.json"
 ```
 
-It prints JSON. `imports_not_parsed` counts files in other languages; build their import evidence yourself. If the script fails, gather the evidence with short commands of your own.
+It prints JSON. `imports_not_parsed` counts files in other languages; build their import evidence yourself. If the script fails, gather the same evidence using [native JJ commands](https://docs.jj-vcs.dev/latest/cli-reference/) from the absolute workspace root and local reads: select non-merge changes in the ancestry of `@-` that touch the scope, then inspect the selected changes' full file diffs for bulk changes and co-change counts. Read source imports against `jj file list -r @`, and count churn for out-of-scope targets in the same history window. In a project without JJ, use local import evidence and disclose unavailable history. Report any evidence you cannot recover.
 
 When the scope is too large for one reviewer to read in full, also make an outline of it: each file's exports and function signatures, without bodies. Every reviewer gets the outline in place of the full file set, and opens the files it needs.
 
@@ -31,10 +35,10 @@ A grouping is kept only when all three of these hold after its change: pieces th
 
 A grouped change still follows Step 3. It must preserve outputs, errors, side effects, and ordering, and it must stay inside the scope. That holds for every exported function and other public interface on its own, not only for the code paths the tests exercise: code you cannot see may call it directly. So a redesign may move logic behind an export, but the export keeps its signature and does what it did before. When it cannot, do not apply it; list it as not applicable. A change that would correct a bug is reported as a possible defect, not applied as a simplification.
 
-Keep the groupings and their reasons in a file in OS temp while you work, so they survive if the context is compacted.
+Keep the groupings and their reasons in a file in the same workspace-local `.tmp/` run directory while you work, so they survive if the context is compacted.
 
 ## In the report
 
 In the **Refactor** group, each grouped change gets its own number, with the findings it removes indented beneath it and not numbered. Findings no change removes follow, numbered as usual. Applying a grouped change applies it whole. Changes that are not applicable go last in the group, one line each: the change and why it cannot be applied.
 
-When a grouped change was applied, run the structure reviewer once more on the files it changed. Report what it finds instead of starting another round.
+When a grouped change was applied, run the structure reviewer once more on the files it changed, following `references/reviewer-dispatch.md`. Report what it finds (or any missing verification) instead of starting another round.

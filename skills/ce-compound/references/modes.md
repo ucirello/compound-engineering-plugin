@@ -8,7 +8,11 @@
 
 Tokens starting with `mode:` or `depth:` are flags, not context: strip them before treating the remainder as the brief context hint.
 
-An interactive run picks its own depth rather than asking the user. Default to **Full**. Choose **Lightweight** only when the session is near its context limit.
+An interactive capture picks its own depth. Default to **Full** in the current session. Near its context limit, delegate once to a fresh native OpenCode subagent and wait for its result. Instruct it to load `ce-compound` and run `mode:non-interactive depth:full`. Pass the source session ID (read shell `$OPENCODE_SESSION_ID`), title if known, absolute JJ workspace root, any existing learning doc path, and a one-sentence topic. Do not pass a pre-digested lesson. The child recovers primary evidence using `references/session-history.md` and returns its terminal report and paths.
+
+Use interactive **Lightweight** only if the native subagent tool is actually missing, delegation is denied, or nesting depth or capacity is exhausted before the child starts. Report the actual cause. A skill-requested launch suffices when native delegation allows skill permission; honor unconditional denials. Use the inherited model unless a different model is required and authorized.
+
+A missing source session ID blocks Full capture before launch. If the child starts but cannot export or recover the source evidence, relay its Full blocker through `references/report.md`. Neither case switches to Lightweight.
 
 A non-interactive run takes its depth only from an explicit token, and at most one depth token is accepted. `depth:lightweight` routes directly to Lightweight Mode. `depth:full` or no depth token enters Full Mode, including its automatic session-history probe. A non-interactive call carrying no depth token therefore behaves as it always has. Non-interactive lightweight asks no blocking questions and launches no subagents. If the invocation carries an unknown `depth:` token, multiple `depth:` tokens, or a `depth:` token without non-interactive intent, do not guess: emit the non-interactive failure report with the reason and end with `Documentation skipped`.
 

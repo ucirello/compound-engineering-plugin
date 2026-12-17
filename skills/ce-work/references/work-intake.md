@@ -49,7 +49,7 @@ Honor each matched rule while implementing. Add it to each task that changes the
 
 ## Create the task list
 
-- Use the platform's task-tracking capability when available (`TaskCreate`/`TaskUpdate`/`TaskList` in Claude Code, `update_plan` in Codex, or the equivalent on other harnesses) to break the plan into actionable tasks. If none is available, continue normally without simulating a task list in chat
+- Use OpenCode's task-tracking capability when available to break the plan into actionable tasks. If none is available, continue normally without simulating a task list in chat
 - Derive tasks from the plan's implementation units, dependencies, files, test targets, and verification criteria
 - When the plan defines U-IDs for Implementation Units, name each task from a brief, outcome-led form of the unit's Goal and append the stable U-ID (e.g., "Add parser coverage (U3)"). Never use a bare U-ID or lead with the identifier; the user should understand the work before the traceability label. Aim for five words or fewer before the ID
 - When the full unit list is visible, do not repeat ordinal counts such as "unit 1 of 5" in every task. Add an ordinal only when the harness exposes the current task without the surrounding list and the count materially improves orientation

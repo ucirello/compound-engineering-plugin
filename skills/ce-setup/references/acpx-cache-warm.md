@@ -1,14 +1,11 @@
-# Warm the npm cache for cross-model peers
+# Check native model route readiness
 
-Cross-model peers resolve acpx within tested version bounds, preserving npm's release-age and date-cutoff policies. Warming downloads an eligible transport and the adapters associated with the newest validated release. An older policy-selected transport may fetch different adapter packages on its first run.
+Offer this once when setup finds a configured distinct model route or the user asks about one. Explain what they get: a check of whether their exact review, planning, or implementation model is advertised by the active OpenCode session. With approval, inspect the native model catalog and any variant information it exposes. Catalog discovery may contact the configured provider. It does not run a model, submit repository content, change configuration, or install anything.
 
-Ask once. Say first what it gets the user: skills that consult another model, such as Codex or Claude, usually start without a download on first use. Then say in plain words what it does: it downloads now, into the user's npm cache, the npm packages those skills use to reach the other model, instead of on first use. Say too that npm runs any install scripts those packages declare, as it would on that first use. Name a package such as acpx only alongside that description. Run it only after the user approves; if they decline, fetch nothing.
+Ask with the blocking question tool. If the user declines, or the run is non-interactive, do not query the catalog as an extra diagnostic; report that readiness was not checked. If the user expressly requested the readiness check, that request is authorization to inspect the catalog. Do not ask for a second approval for the same check.
 
-On approval, run the health script with `--warm-acpx` in place of `--version VERSION`, using the same `SKILL_DIR` as Step 2:
+On approval:
 
-```bash
-SKILL_DIR="<absolute path of the directory containing the ce-setup SKILL.md>";
-bash "$SKILL_DIR/scripts/check-health" --warm-acpx
-```
-
-It installs each package into npx's cache, without starting the package itself, and prints one line per package. Show those lines. A failed warm does not disable peers; their normal launch still attempts resolution under the same npm policy. In the summary, say whether every package was cached, or that the user declined, or which package failed to fetch.
+1. Resolve only the configured or requested routes from live instructions and the appropriate `.rocketclaw/config.local.yaml` and `config.yaml` layers. Check exact native identities and requested variants; a similar name does not satisfy a configured pin.
+2. Use OpenCode's native model discovery tool or catalog. If only part of the catalog is available, report that limitation. Keep catalog discovery separate from the observed delegation depth sources and from actual host permission to spawn or set a model.
+3. For each requested route, report whether the exact model and requested variant were advertised, unavailable, or unverified. Name a specific discovery failure if one occurred. Advertised models are not proof that a first task can authenticate, that overrides are allowed, or that there is depth/capacity left. A missing or denied model tool does not authorize a shell workaround or another harness. Do not try a substitute or call a model to warm it.

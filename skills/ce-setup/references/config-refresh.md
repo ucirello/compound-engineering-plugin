@@ -10,7 +10,7 @@ The person running setup usually cannot judge what an upstream template change m
 
 ## The script
 
-`scripts/config-refresh.py` does every step that has one right answer: classifying settings, drafting the rebuilt file, ranking typo candidates, and checking the result against the original on disk. Run each command as its own shell call:
+`scripts/config-refresh.py` does every step that has one right answer: classifying settings, drafting the rebuilt file, ranking typo candidates, and checking the result against the original on disk. Run each command from the absolute JJ workspace root as its own shell call. Keep any separately written changes JSON with the drafts under `.tmp/rocketclaw/config-refresh/`:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the ce-setup SKILL.md>";

@@ -6,10 +6,10 @@ Read this file at the start of Phase 2 — after Phase 1 grounding and Phase 1.5
 
 **Greenfield runs.** No fleet is dispatched. The orchestrator generates in this thread as the Generation section of `references/greenfield-ideation.md` describes, which also defines the two generators it adds under `go deep`. From this section a greenfield run keeps only the volume rules.
 
-Dispatch parallel ideation sub-agents per the model-tier fleet in `references/grounding.md`. Omit the `mode` parameter so the user's configured permission settings apply. The default fleet is **5 agents covering all six frames**:
+Dispatch parallel native OpenCode subagents per the model-tier fleet and permission rules in `references/grounding.md`. The default fleet is **5 agents covering all six frames**:
 
 - **3 generation-tier agents**, one per evidence-driven frame (Pain and friction; Inversion, removal, or automation; Leverage and compounding). These frames live on evidence the agents read for themselves, so the mid-tier model performs well here.
-- **2 ceiling-tier agents** for the ceiling frames, where the strong model's reasoning is the product and must not be tiered down: one takes Cross-domain analogy; the other takes Assumption-breaking and reframing **plus** Constraint-flipping (cousins — both invert givens; one agent holds both as starting biases).
+- **2 ceiling-tier agents** for the ceiling frames. Preserve this tier as routing intent and report when it cannot be met: one agent takes Cross-domain analogy; the other takes Assumption-breaking and reframing **plus** Constraint-flipping (cousins — both invert givens; one agent holds both as starting biases).
 
 **How the run scales.** Phase 0.2 decides whether the run is in surprise-me mode or has issue-tracker intent. Phase 0.5 decides which depth overrides are active, and `go deep` cancels tactical. The fleet follows from those resolved variants under these conditions:
 

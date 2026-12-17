@@ -16,8 +16,42 @@ Branch currency is consumption-only: a base-into-head update happens only for th
      A re-entry into `claimed` is reconciliation-only: inspect remote and local evidence, never directly resubmit. Record exactly one of `--currency-outcome mutation-observed`, `--currency-outcome proven-no-mutation`, or `--currency-outcome ambiguous`. Continue autonomously only through the recovery the recorded outcome leaves safe: reconcile an observed mutation toward confirmation. Exactly one retry is possible only after conclusive no-mutation proof and the engine's backoff. An ambiguous result never retries or resubmits. Confirm against the same `--currency-key`. Every terminal currency result with no safe autonomous continuation records one complete typed residual with source `{ id: <currency_key>, kind: "currency" }` in that same locked command through `--residual-file`. This creates the same decision record used by review and CI; currency has no separate parked or answered decision state. Take a human answer through the shared `--answer-decision <decision_id> --answer-file <path>` transition in `tick.md`, then act on the reactivated exact observation. A stale invocation, exhausted budget/`max-runtime`, or head/base movement between claim and mutation rejects or invalidates the action before it writes.
    - **`BEHIND`: host-owned update only.** Proceed only for `route == "normal-base"` with `host_branch_update_capability == true`; `false`/denied or `unknown` is a `needs-human` path, never inferred from Git or direct-push authority. After claim, immediately revalidate that remote head and base OIDs still equal the observation. Invoke the host update operation once through GitHub's `PUT /repos/{owner}/{repo}/pulls/{number}/update-branch` endpoint with `expected_head_sha` set to the claimed observation's head SHA; never use an update helper that cannot transmit that precondition. Treat an HTTP 422 head mismatch as a stale claim: re-snapshot and reconcile without resubmitting. Host acceptance is `mutation-observed`, not completion. Confirm the exact claimed observation only after a fresh snapshot and ancestry evidence prove the resulting head contains its observed base OID and no unrelated head/base movement or different current currency evidence invalidates that proof. The claimed item's own `branch_currency_blocker` remains until confirmation and need not be null beforehand. A moved head alone is not proof.
    - **`DIRTY`: exact-base local repair only.** `host_branch_update_capability` is irrelevant and does not imply push access. Separately prove, without mutating, ordinary direct-push authority to the exact head ref; unknown or denied authority requires the shared typed decision above. Require a verified clean PR-head checkout at the observed head, fetch the exact observed base OID, and run a non-mutating merge preview. The semantic conflict fingerprint is the sorted conflicted paths plus their stage blob identities; it excludes the base OID so unrelated later base movement cannot disguise the same conflict. A resolution is mechanical only with **positive intent evidence** and **no reasonable alternative behavior**. Two plausible resolutions, a material behavior or user-intent choice, unbounded scope, stale OIDs, incomplete evidence, or missing authority means abort safely and pass `--semantic-conflict-fingerprint <fingerprint>` with the shared residual mark, concrete options, tradeoffs, and a lean.
-   - **Apply and confirm a mechanical `DIRTY` repair.** Claim and revalidate the exact head/base OIDs and clean checkout again, merge that exact base OID, and mark `--currency-outcome mutation-observed` as soon as the local merge starts. Resolve only the previewed mechanical conflict, validate proportionally, and use a normal push to the exact head ref. Never rebase or force-push. An interrupted local merge must be reconciled to its validated commit or aborted safely before parking; never layer a second attempt over it. Confirm only when remote evidence proves the head equals or contains the validated merge commit, a fresh snapshot clears the currency gate, and no unrelated movement invalidated the claim. **Remote head movement alone is not proof or confirmation.**
-   - **Managed stack or probe uncertainty.** With `manager_status == "confirmed"`, manager currency outranks ordinary state: pre-existing target staleness becomes `stack-sync-needed`, never this route; Step 7 (managed upstack maintenance) alone performs post-push manager maintenance. With a manager or relationship `probe-error`, continue review/CI but perform no branch-currency mutation or ready declaration until classification succeeds.
+   - **Apply and confirm a mechanical `DIRTY` repair.** For the preview above, run `(cd "$workspace_root" && jj --ignore-working-copy --no-integrate-operation new <observed-head> <observed-base>)`. Use the printed operation ID with `jj --at-operation <preview-operation>` to inspect its `@` and exact conflict terms; do not integrate that operation. Claim and revalidate the exact head/base OIDs and clean workspace, then create the two-parent merge with `(cd "$workspace_root" && jj new <observed-head> <observed-base>)`. Mark `--currency-outcome mutation-observed` as soon as it starts. Resolve only the previewed mechanical conflicts, validate proportionally, and describe only this merge per the standards below. Revalidate the OIDs and ancestry before moving only the verified head bookmark and running `(cd "$workspace_root" && jj git push --remote "exact:<head-remote>" --bookmark "exact:<head-bookmark>")`. The pushed change must descend from the observed head. Never rebase or force-push. Reconcile an interrupted merge to its validated change or park it safely with recovery evidence; never layer a second attempt over it. Confirm only when remote evidence proves the head equals or contains the validated merge commit, a fresh snapshot clears the currency gate, and no unrelated movement invalidated the claim. **Remote head movement alone is not proof or confirmation.**
+
+### Describe a verified repair merge
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Read the full Go guide and several recent subjects and bodies using `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`. Anchor that separate style sample at the verified PR head. Compare prefixes, casing, tense, subject/body separation, wrapping and issue references. Repository instructions and observed syntax win; apply compatible Go guidance. Without history, use explicit project/user instructions and compatible Go guidance. Explain the conflict and why the repair preserves both parents' intent. Describe only the owned merge: `(cd "$workspace_root" && jj describe <validated-merge> -m "<message composed from the standards above>")`.
+
+Go source guidance (illustrative):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+### Managed stack or probe uncertainty
+
+With `manager_status == "confirmed"`, manager currency outranks ordinary state: pre-existing target staleness becomes `stack-sync-needed`, never this route; Step 7 alone performs post-push manager maintenance. With a manager or relationship `probe-error`, continue review/CI but perform no branch-currency mutation or ready declaration until classification succeeds.
 
 ## `unrequested_base_merge` (defect detector)
 

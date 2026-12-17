@@ -2,7 +2,7 @@
 
 Required read before dispatching any query.
 
-Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran, re-apply the ordinary-key cascade (local then tracked) so edits accepted during its review step are picked up.
+Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran in a verified workspace, re-apply the ordinary-key cascade (local then tracked) so edits accepted during its review step are picked up. If no workspace root was verified, use the reviewed interview values in session.
 
 ## Dispatch
 
@@ -37,9 +37,9 @@ Keep the total to 30-40 lines. If a section is thin, leave it thin; do not pad.
 
 ## Write and surface
 
-Save to `<root>/pulse-reports/YYYY-MM-DD_HH-MM.md` using the local time of the run. Create `<root>/pulse-reports/` if it does not exist.
+Save to `<root>/pulse-reports/YYYY-MM-DD_HH-MM.md` using the local time of the run. Create `<root>/pulse-reports/` if it does not exist. If no workspace root was verified, surface the headlines and top followup in chat and explain that no report file was saved.
 
-Surface the Headlines and top Followup in chat. Provide the full file path so the user can open the saved report.
+Surface the Headlines and top Followup in chat. If a report was saved, provide the full file path so the user can open it.
 
 ## Why this shape
 

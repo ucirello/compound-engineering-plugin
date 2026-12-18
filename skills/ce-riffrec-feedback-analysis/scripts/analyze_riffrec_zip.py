@@ -4,7 +4,7 @@ Analyze a product feedback source.
 
 Supported sources: Riffrec zip or unpacked capture directory, standalone
 video, standalone audio, and meeting notes text/markdown. The script extracts
-transcript, high-signal video frames when available, and CE-friendly markdown
+transcript, high-signal video frames when available, and structured markdown
 artifacts.
 """
 
@@ -154,7 +154,7 @@ def validate_raw_destination(raw_dir: Path) -> None:
 
 def promote_raw_snapshot(staging_dir: Path, raw_dir: Path) -> None:
     validate_raw_destination(raw_dir)
-    previous_dir = raw_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.with_name(staging_dir.name.replace(".staging-", ".previous-", 1))
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary raw snapshot path already exists: {previous_dir}")
 
@@ -186,7 +186,7 @@ def validate_frames_destination(frames_dir: Path) -> None:
 
 def promote_frames_snapshot(staging_dir: Path, frames_dir: Path) -> None:
     validate_frames_destination(frames_dir)
-    previous_dir = frames_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.with_name(staging_dir.name.replace(".staging-", ".previous-", 1))
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary frames snapshot path already exists: {previous_dir}")
 
@@ -362,11 +362,9 @@ def populate_source_snapshot(source_path: Path, snapshot_dir: Path, source_kind:
     }
 
 
-def prepare_source(source_path: Path, raw_dir: Path, source_kind: str | None = None) -> dict[str, Any]:
-    source_kind = source_kind or classify_source(source_path)
-    raw_dir.parent.mkdir(parents=True, exist_ok=True)
+def prepare_source(source_path: Path, raw_dir: Path, source_kind: str, scratch_dir: Path) -> dict[str, Any]:
     staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{raw_dir.name}.staging-", dir=raw_dir.parent)
+        tempfile.mkdtemp(prefix=f".{raw_dir.name}.staging-", dir=scratch_dir)
     )
     try:
         source = populate_source_snapshot(source_path, staging_dir, source_kind)
@@ -652,11 +650,12 @@ def select_moments(
     return deduped
 
 
-def extract_frames(recording_path: Path | None, frames_dir: Path, moments: list[dict[str, Any]]) -> None:
-    frames_dir.parent.mkdir(parents=True, exist_ok=True)
+def extract_frames(
+    recording_path: Path | None, frames_dir: Path, moments: list[dict[str, Any]], scratch_dir: Path
+) -> None:
     validate_frames_destination(frames_dir)
     staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{frames_dir.name}.staging-", dir=frames_dir.parent)
+        tempfile.mkdtemp(prefix=f".{frames_dir.name}.staging-", dir=scratch_dir)
     )
     try:
         if not recording_path or not recording_path.exists():
@@ -833,7 +832,7 @@ def write_analysis_md(
     lines.append("- Open each selected screenshot and name the exact visible control or state.")
     lines.append("- Tie transcript language to the closest click or visible UI state.")
     lines.append("- Promote only confirmed product problems into requirements.")
-    lines.append("- Use repo-relative screenshot paths when moving evidence into a CE requirements document.")
+    lines.append("- Use repo-relative screenshot paths when moving evidence into a requirements document.")
     output_path.write_text("\n".join(lines) + "\n")
 
 
@@ -1207,7 +1206,23 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
+    repo_root = Path.cwd()
+    scratch_dir = repo_root / ".tmp" / "rocketclaw"
+    if scratch_dir.resolve() != scratch_dir:
+        print(f"Invalid scratch directory: {scratch_dir} must not traverse a symlink.", file=sys.stderr)
+        return 2
+    if source_path.is_dir() and scratch_dir.is_relative_to(source_path):
+        print(f"Invalid scratch directory: {scratch_dir} is inside the unpacked capture.", file=sys.stderr)
+        return 2
     output_dir.mkdir(parents=True, exist_ok=True)
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    if output_dir.stat().st_dev != scratch_dir.stat().st_dev:
+        print(
+            f"Invalid output directory: {output_dir} must be on the same filesystem as {scratch_dir} "
+            "for atomic snapshot replacement.",
+            file=sys.stderr,
+        )
+        return 2
     raw_dir = output_dir / "raw"
     frames_dir = output_dir / "frames"
     try:
@@ -1216,7 +1231,7 @@ def main() -> int:
         print(f"Invalid output: {exc}", file=sys.stderr)
         return 2
     try:
-        source = prepare_source(source_path, raw_dir, source_kind)
+        source = prepare_source(source_path, raw_dir, source_kind, scratch_dir)
     except SourceInputError as exc:
         print(f"Invalid source: {exc}", file=sys.stderr)
         return 2
@@ -1247,14 +1262,13 @@ def main() -> int:
             for index, timestamp in enumerate(fallback_times[: args.max_moments], start=1)
         ]
     try:
-        extract_frames(source["recording_path"], frames_dir, moments)
+        extract_frames(source["recording_path"], frames_dir, moments, scratch_dir)
     except SourceInputError as exc:
         print(f"Invalid output: {exc}", file=sys.stderr)
         return 2
     findings = summarize_candidate_findings(moments, transcript.get("text", ""))
 
     topic = slugify(args.topic or source_path.stem)
-    repo_root = Path.cwd()
     analysis_md = output_dir / "analysis.md"
     problem_analysis_md = output_dir / "problem-analysis.md"
     review_prompt_md = output_dir / "review-prompt.md"
@@ -1297,7 +1311,7 @@ def main() -> int:
     print("Analysis complete. Ready to brainstorm the findings.")
     print(f"Source materials: {display_path(source_materials_md, repo_root)}")
     print(f"Problem statements: {display_path(problem_analysis_md, repo_root)}")
-    print(f"Brainstorm handoff: $compound-engineering:ce-brainstorm {display_path(kickoff_md, repo_root)}")
+    print(f"Brainstorm handoff: /ce-brainstorm {display_path(kickoff_md, repo_root)}")
     print("Brainstorm should first confirm whether the captured requirements are complete and correctly grouped, then write the durable unified plan under the plans artifact directory.")
     return 0
 

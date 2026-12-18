@@ -26,7 +26,7 @@ This skill cannot run without a way to observe behavior. Check for all three, an
 
 If any is missing, **stop and say so**, naming what to build. Do not fall back to a static audit and present it as retuning: an audit can say what looks cuttable and never whether cutting helped. An audit-only pass is a legitimate thing to want; it is a different request.
 
-State the target model and the harness you found before continuing.
+State the target model and the harness you found before continuing. Resolve the target workspace's absolute root with `jj workspace root`; run JJ from the absolute root of the workspace it targets. Keep temporary inputs, logs, scorer output, and failed-run evidence under that workspace's ignored `.tmp/`. Choose durable destinations for the registration, final results, and write-up before starting.
 
 ## The phases
 

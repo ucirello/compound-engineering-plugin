@@ -8,9 +8,11 @@ A **residual** below means an unresolved item you report back to the user or the
 
 ## Probe
 
+Use the absolute workspace root and the scoped `gh` command form from [Context](context.md) for all commands. Check colocation with `jj git colocation status` before any stack-manager operation that checks out branches, and preserve JJ's working state. If the installed manager cannot operate safely in this workspace or policy disallows its required behavior, report a compatibility residual using the required/soft split below. Never fall back to the Git executable.
+
 ```bash
 command -v gh
-gh stack view --json
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh stack view --json)
 ```
 
 If `gh` or `gh stack` is missing, or the stack command reports that stacks are unavailable for this repo (rather than merely reporting that the current branch is not part of a stack), stop with a clear residual. Stack intent is **required** when the user explicitly demanded a multi-PR stack or a standing preference forces stacks → hard-stop. Otherwise intent is **soft** → report the residual and fall back to the ordinary single-PR create.
@@ -19,60 +21,36 @@ If `gh` or `gh stack` is missing, or the stack command reports that stacks are u
 
 **When the user named a parent PR or branch to stack on, classify it and root the layers there.** Classify by **PR number** wherever one exists — that is what pulls a stack down from GitHub; a bare branch name resolves local stacks only. `references/gh-stack-cli.md` lists the exit codes and what each command does.
 
-Classification moves `HEAD`, so record your work branch and its tip **before** classifying and return to them before construction. Construction reads the checked-out branch as the original; if you classify in place, it takes the parent as the original and drops your commits from the layers.
+Classification can move the underlying checkout, so record the original JJ working change, feature bookmark and exact tip before classifying. Never allow the manager to switch a workspace that has unrelated edits, conflicts, or ignored/untracked paths that could collide. If isolation is necessary, load `ce-worktree` to reuse compatible isolation or create an explicitly colocated JJ workspace at the verified revision. Let that skill choose the stable `YYYYMMDD-<meaningful-kebab-case-slug>` name and matching local destination basename, verify colocation from the new absolute root and leave the original bookmarks unchanged. Resume construction from the captured original revisions, not the checkout changed by classification.
 
 - **In a stack** (exit 0 — parent now checked out) — plan the layers from your restored work branch, then check the parent out again and run `gh stack add` from there, so the layer sits above the parent the user named. Exit **5** means that parent is not the top: residual. Never clear it with `gh stack top`, which succeeds only by parenting the new layer onto a different layer.
-- **Standalone** (exit 2 — nothing checked out) — resolve `<parent-branch>` first: run `gh pr view "<n>" --json headRefName,headRefOid,author`, then make sure a local branch sits **at `headRefOid`**. Create it when absent. When that name already exists, verify it is at that commit and stop with a residual otherwise: the name may belong to an unrelated or stale branch, and resetting it can drop unpushed commits. From a branch with no PR, fetch and verify that ref directly; there is no PR author to check there, so the branch can only serve as a trunk. Then run `gh stack init --base "<parent-branch>" …` to keep the parent as an untouched trunk, or list the parent's branch first to adopt it as the bottom layer — the latter only when `author` is the current user.
+- **Standalone** (exit 2 — nothing checked out) — resolve `<parent-branch>` with `gh pr view "<n>" --json headRefName,headRefOid,headRepository,headRepositoryOwner,author`. Verify the exact head via `jj git fetch` of that bookmark from the matching head remote. Use `jj bookmark create <parent-branch> -r <headRefOid>` when absent. If a conflicting local name exists or the exact head cannot be obtained, stop with a residual. For a branch with no PR, fetch and verify the exact ref; it can serve only as a trunk. Run `gh stack init --base "<parent-branch>" …` to leave the parent as an untouched trunk, or list it as the first layer to adopt it only when its PR author is the current user.
 - **Unproven** — a residual, not a guess: a wrong "standalone" is what creates the second stack, as are exit 6 and exit 9.
 
-Use the `init` form chosen here in place of the generic one shown in construction, whose `--base` would leave an adopted parent unmanaged. In construction, `<base>` is the parent's tip. `references/branch-creation.md` branches from the repo default and must not be followed when a parent was named. Require a branch name taken from a PR to match `[A-Za-z0-9._/-]+` before it reaches a command — git permits `$(...)` in branch names and double quotes do not stop expansion — and stop with a residual on a name that fails.
+Use the `init` form chosen here in place of the generic one shown in construction, whose `--base` would leave an adopted parent unmanaged. In construction, `<base>` is the parent's tip. `references/branch-creation.md` branches from the repo default and must not be followed when a parent was named. Validate PR branch names against `[A-Za-z0-9._/-]+` and pass them as literal arguments; stop with a residual if validation fails.
 
 When `gh stack view --json` confirms the current branch belongs to a managed stack, preserve that topology. If no topology exists, use retrospective construction below. When the user did not ask for a stack in this request — a standing preference alone is not asking — and the complete work is one logical change or only artificial slices are possible, refuse the stack and use the single-PR path. An explicit request is not refusable on those grounds. (Probe's soft/required split governs what to do when the CLI is missing, not whether a stack may be refused.)
 
-Any explicit new upstack branch the user already directed must base from the **authoritative parent tip** after fetch: prefer `<tracking-remote>/<parent>` when that remote tip is current for the confirmed stack layer; if the parent’s latest work is only local (not yet on the tracking remote — common before the first `gh stack submit`), base from the local parent branch instead. Create with `git checkout --no-overwrite-ignore -b "<branch-name>" "<parent-tip>"`. If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths; in `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths. For an **upstack** layer, do **not** follow `references/branch-creation.md` — that reference’s `origin/<base>` flow would detach the layer from its parent. Do not hard-code `origin/<parent>` when the tracking remote differs or the remote tip lags the local parent.
+An explicit new upstack layer must start at the **authoritative parent tip**: prefer the fetched `<parent>@<tracking-remote>` if current; when the confirmed parent is ahead with unpublished work, use its verified local tip. For a managed parent, register the layer through `gh stack add` from that parent (including its exit-5 rule above). Otherwise create a JJ bookmark at the exact planned layer tip and adopt it during initialization. Do not use the default-branch flow for an upstack layer. If a switch would overwrite unrelated or ignored files, stop with a residual; never stash or remove them.
 
 ## Retrospective construction
 
-Before ordinary Step 3 (commit and push), inspect the **complete change set** against the resolved base: existing commits plus tracked, staged, and untracked working changes. Derive the **smallest useful set of linear, independently reviewable layers** in dependency order, foundation first. Each layer must be coherent against its parent and must not depend on an upstack layer. Use whole-file groups or existing commit boundaries; never use `git add -p` to force a split.
+Before ordinary Step 3 (commit and push), inspect the **complete change set** against the resolved base: existing commits plus tracked and owned new working files. Derive the **smallest useful set of linear, independently reviewable layers** in dependency order, foundation first. Each layer must be coherent against its parent and must not depend on an upstack layer. Use whole-file groups or existing commit boundaries.
 
 When one safe topology is clear, proceed without asking: explicit stack intent authorizes the necessary local branches and commits. When multiple reasonable topologies would materially change review boundaries, ask the user with a concise bottom-to-top proposal. In `mode:pipeline`, stop with that proposal as a residual instead of guessing. If the split requires hunk-level partitioning or rewriting published history, ask the user before proceeding in interactive mode. In `mode:pipeline`, do not split or rewrite; stop with a residual that describes the required partition or rewrite and the explicit confirmation needed to proceed. Never rewrite published history without explicit confirmation.
 
-Choose the bottom-layer path from the branch checked out when retrospective construction began. If construction starts on the resolved default branch and no parent was named, follow `references/branch-creation.md` to fetch and resolve its safe base, including the unpushed-local-commit decision. If construction starts on an existing feature branch, do not follow `references/branch-creation.md`: fetch the resolved base `<base>` from Topology — the repo default branch unless a parent was named — from its base remote, verify the fetched remote-tracking tip, and use that exact tip as the bottom parent. When Topology already resolved the parent to a verified local branch, use that instead: a fork head materialized from `refs/pull/<n>/head` has no remote-tracking branch to fetch or verify. Record the original branch and tip, preserve the original tip with a recovery ref or branch before any operation that could move it, and do not treat the feature commits between the bottom parent and original tip as unpushed commits on the local default or carry the whole feature tip into the bottom layer. Every upstack layer starts from its immediate parent through `gh stack add`.
+Choose the bottom parent from the original bookmark and captured tip. If construction starts on the default bookmark and no parent was named, follow the base resolution in `references/branch-creation.md`, including the unpushed-local-commit decision. On an existing feature bookmark, fetch and verify the repo's default bookmark unless Topology has already verified an explicit parent. Preserve the original tip with a recovery bookmark before operations that could move it. Feature commits between the bottom parent and original tip belong in the layer plan, not in the local-default carry decision or all in the bottom layer. Each upstack layer has its immediate predecessor as parent.
 
-For uncommitted whole-file groups on an existing feature branch, save all tracked and untracked working changes before switching branches, then restore them only on the planned layer whose parent contains their prerequisites. Keep the saved work until the constructed top is verified complete. Initialize or adopt the bottom layer at the resolved `<base>` tip or its planned commit tip, commit only its files, then add and commit each next layer in order. Files named by an `exclude:<paths>` token on the invocation belong to no layer. Never save, move, or restore them — they stay in the working tree exactly as found. Name the paths on every layer commit so a pre-staged excluded file cannot get in, and treat the "complete original change set" as the change set minus those files. If a branch switch during construction would overwrite an excluded file, stop with a residual rather than proceeding. Compose `<bottom-message>` and `<next-message>` with the same subject rule as Step 3: when a plan Implementation Unit ID is already in hand for that layer's commit, append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand.
+Construct uncommitted whole-file groups without moving the original working copy: capture its exact snapshot and keep a local recovery reference until completeness is verified. For each layer, follow the full message instructions and source excerpts in [Committing and pushing](commit-and-push.md), anchoring the style sample at verified parent history. Describe the layer's own outcome and identify its plan Implementation Unit when exactly one is already in hand, using the repository's syntax. From the absolute workspace root:
 
-Each layer's full message goes on stdin, as in Step 3:
-
-```bash
-gh stack init --base "<base>" "<bottom-branch>"
-git add <bottom-files>
-git commit -F - -- <bottom-files> <<'CE_COMMIT_MESSAGE_END'
-<bottom-message>
-CE_COMMIT_MESSAGE_END
-gh stack add "<next-branch>"
-git add <next-files>
-git commit -F - -- <next-files> <<'CE_COMMIT_MESSAGE_END'
-<next-message>
-CE_COMMIT_MESSAGE_END
+```sh
+(cd "$workspace_root" && jj new --no-edit -m "<message composed from the standards above>" "<verified-parent-tip>")
+(cd "$workspace_root" && jj restore --from "<original-snapshot>" --into "<new-layer-change-id>" -- <owned-layer-paths>)
 ```
 
-Under PowerShell:
+Capture the new layer's stable change ID from the creation result and verify its updated commit, parent, files and lack of conflicts before naming it. Repeat in dependency order. Use only paths whose entire desired state belongs in that layer, including intended deletions. `exclude:<paths>` files belong to no layer and remain untouched; compare the final tree to the original with those paths excluded. Register exact layer commits by their bookmarks; allow manager checkout only where doing so preserves original and unrelated state.
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-gh stack init --base "<base>" "<bottom-branch>"
-git add <bottom-files>
-@'
-<bottom-message>
-'@ | git commit -F - -- <bottom-files>
-gh stack add "<next-branch>"
-git add <next-files>
-@'
-<next-message>
-'@ | git commit -F - -- <next-files>
-```
-
-For committed work whose existing commit boundaries already match the plan, create or reuse one branch at each planned commit tip and adopt them bottom-to-top with `gh stack init --base "<base>" "<bottom-branch>" "<next-branch>" ...`. Reuse the original feature branch only when its unchanged tip is one of those planned tips. If unpublished commits need rearrangement, keep a recovery branch at the original tip before rewriting. After construction, run `gh stack view --json`; verify the reported order matches the plan and the top layer contains the complete original change set before submit.
+For committed work whose boundaries already match the plan, create or reuse one bookmark at each planned commit tip and adopt them bottom-to-top with `gh stack init --base "<base>" "<bottom-branch>" "<next-branch>" ...`. Reuse the original feature bookmark only when its unchanged tip is one of those tips. For an existing managed stack, add from the verified parent as above and advance only the run-owned layer bookmark to its exact commit, checking that the manager sees the same commit. If unpublished commits need rearrangement, keep a recovery bookmark at the original tip before rewriting. After construction, run `gh stack view --json` and verify parent relationships against exact JJ commits and the plan, including the complete original change set at the top.
 
 ## Submit (ready / non-draft)
 
@@ -85,7 +63,7 @@ Before submit, inspect the stack's open PRs (`gh stack view --json` / `gh pr vie
 When no existing drafts are present (or the user explicitly authorized opening every layer):
 
 ```bash
-gh stack submit --auto --open
+(cd "$workspace_root" && GIT_DIR=$(jj git root) gh stack submit --auto --open)
 ```
 
 `--auto` alone creates drafts, and babysit skips drafts by default. When babysit is on, a draft-only outcome is a hard residual (or a step to mark the PRs ready) before the babysit handoff. Never treat drafts as a successfully shipped stack.

@@ -10,6 +10,8 @@ An old-PR intake Rework or Close verdict returns before the first snapshot, in t
 
 A terminal-but-red check, a racing, pending, or unproven current-base identity, unknown or non-clean merge state (other than `update_branch_at_merge`), a manager-stale or unknown target, an open/claimed/parked current currency item, or an empty `statusCheckRollup` right after PR creation is a residual, not a pass. Under `posture:stack-land`, when the success gates hold, execute Step 3's stack-land land step before treating the layer as pipeline success or advancing. A just-landed MERGED outcome continues the pipeline on the next open non-draft PR needing work rather than ending the invocation.
 
+Apply the description freshness checkpoint in `references/settle.md` before reporting success or executing an authorized land step. Factual maintenance does not ask for preview approval, add a watcher to a pipeline handoff, or expand the invocation's scope.
+
 ## Pipeline stop
 
 **In `mode:pipeline`, use the bounded pipeline stop** once no actionable backlog remains. Report success only when `needs_human_residuals` is empty, `all_checks_ok`, `mergeability_certain`, `merge_state_status == "CLEAN"` or `update_branch_at_merge`, `base_ref_blocker` and `stack_blocker` are null, `branch_currency_blocker` is null, and `unrequested_base_merge` is null. A success with `update_branch_at_merge` tells the caller the branch must be updated when it is merged. A non-empty canonical set with no autonomous work returns `{ status: "needs-human", checks_terminal, fixes_applied, residuals: needs_human_residuals }` immediately. Otherwise keep working independent streams until they clear or a budget ends the run with residuals. The terminal and blocked conditions still apply.

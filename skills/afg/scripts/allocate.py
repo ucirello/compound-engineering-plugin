@@ -8,7 +8,7 @@
   allocate.py pause | resume
   allocate.py clear --path P      remove an allowance that a crash left behind
 
-Reads ~/.compound-engineering/afg/budget.yaml and writes only allocator.json beside it
+Reads ~/.rocketclaw/afg/budget.yaml and writes only allocator.json beside it
 and the allowance of the repository it picks. It never merges, and a repository's own
 settings and contract still decide everything that happens there.
 Prints one JSON object. Exit 1: nothing to run now.
@@ -34,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from autonomous import Failure, counted_landings  # noqa: E402
 import contract  # noqa: E402
 import usage  # noqa: E402
+import workspace  # noqa: E402
 
 SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "autonomous.py")
 REST = timedelta(hours=6)
@@ -41,7 +42,7 @@ KEYS = {"budget", "tokens_per_month", "keep_for_me", "my_hours", "jobs_at_once",
 
 
 def home():
-    return os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
+    return os.path.join(os.environ.get("ROCKETCLAW_HOME") or os.path.expanduser("~/.rocketclaw"), "afg")
 
 
 def now():
@@ -153,21 +154,12 @@ def asked(path, *args):
     return json.loads(p.stdout)
 
 
-def git(path, *args):
-    p = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True, timeout=60)
-    if p.returncode != 0:
-        raise OSError(p.stderr.strip()[:200])
-    return p.stdout.strip()
-
-
 def folders(path):
-    return [x[len("worktree "):] for x in git(path, "worktree", "list", "--porcelain").splitlines() if x.startswith("worktree ")]
+    return [root for _, root, _ in workspace.entries(path) if root]
 
 
 def main_checkout(path):
-    if git(path, "rev-parse", "--is-bare-repository") == "true" or "\nbare" in git(path, "worktree", "list", "--porcelain").split("\n\n")[0]:
-        raise OSError("a bare repository keeps its allowance elsewhere")
-    return os.path.realpath(folders(path)[0])
+    return workspace.main_root(path)
 
 
 def worked_in(path):
@@ -183,7 +175,7 @@ def worked_in(path):
 
 def allowance(path, make=False):
     d = main_checkout(path)
-    for part in (".context", "compound-engineering", "afg"):
+    for part in (".tmp", "rocketclaw", "afg"):
         d = os.path.join(d, part)
         if os.path.islink(d):
             raise OSError(f"{d} is a link")
@@ -255,7 +247,7 @@ def waiting(b):
 
 
 def has_ledger(path):
-    return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
+    return os.path.exists(os.path.join(path, ".tmp", "rocketclaw", "afg", "ledger.jsonl"))
 
 
 def cmd_next(a):

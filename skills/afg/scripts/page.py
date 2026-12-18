@@ -38,9 +38,9 @@ def build(core, repo, policy, rows, number, sha, shots):
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
+    mb = core.history("merge-base", base, head).stdout.strip()
     files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
+    for line in filter(None, core.history("diff", "--numstat", "--no-renames", "-z", mb, head).stdout.split("\0")):
         a, d, name = line.split("\t", 2)
         add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
         files.append(name)
@@ -59,7 +59,7 @@ def build(core, repo, policy, rows, number, sha, shots):
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            "undo": "From the absolute workspace root, verify the landed commit and current landing tip. For a single-parent commit, use `jj revert -r <landed-commit> --onto <landing-tip>`. For a merge, verify the mainline parent, inspect `jj diff --from <landed-merge> --to <mainline-parent> --git`, and reproduce that reverse change on the current landing tip. Review the exact undo before landing it." if undoable
             else "This changes data or publishes something, so reverting the code does not undo it."}, []
 
 

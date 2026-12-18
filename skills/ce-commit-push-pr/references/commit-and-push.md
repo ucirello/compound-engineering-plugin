@@ -1,46 +1,50 @@
 # Committing and pushing
 
-If `references/stack-submit.md` already built and committed the stack layers before this step, skip the ordinary single-branch commit and push and continue to Step 4 (compose the PR title and body); `gh stack submit` in Step 5 (apply and report) pushes the stack.
+If stack mode already built and committed its layers, skip the ordinary commit and push; Step 5 submits them. If the work is on the default bookmark, follow [Branch creation](branch-creation.md) before continuing.
 
-If you are on the default branch, creating the feature branch has to handle three things: a stale local `<base>`, unpushed commits on local `<base>`, and uncommitted changes that collide with the fresh remote base. Read `references/branch-creation.md` and follow its decision flow before continuing.
+## Compose each change description
 
-Scan changed files for naturally distinct concerns. If they clearly group into separate logical changes, create separate commits (2-3 max). Group at file level only — no `git add -p`. When ambiguous, one commit is fine.
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
 
-Stage and commit each group. **Avoid `git add -A` and `git add .`** — they sweep in `.env`, build artifacts, and generated files. **Honor `exclude:<paths>` when the invocation carries it.** The caller names files that must stay uncommitted, typically the user's own in-progress edits it could not separate from its work. Never stage or commit them, and say in the report that they were left out. When a plan Implementation Unit ID is already in hand for this commit (conversation, caller, or the files belong to one unit), append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand.
+Before writing, read the full Go guide and the project instructions, then inspect several recent subjects **and bodies** from the verified history relevant to the task (such as the actual feature parent or resolved base; never assume a fixed remote or default name). For example, with `history_head` set to the captured commit ID:
 
-Add your commits on top of other people's commits on this branch; never rewrite theirs in a way that drops their author or trailers, such as squashing them into yours. When a commit you create carries someone else's work that will not otherwise land under their name (ported from their branch or PR, or applied from their patch), end its message with a `Co-authored-by: Name <email>` trailer for each person that work credits: its commit authors and anyone their `Co-authored-by` trailers name. Copy each identity exactly from those commits or the patch. Never guess an email: when none is recorded, name them in the message body instead.
-
-Stage and commit as two calls per commit group, the full message — subject line, blank line, optional body — on stdin:
-
-```bash
-git add file1 file2 file3
+```sh
+(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')
 ```
 
-```bash
-git commit -F - -- file1 file2 file3 <<'CE_COMMIT_MESSAGE_END'
-type(scope): subject line
+Compare prefixes or package names, case, verb tense, subject/body separation, wrapping and issue-reference placement. Repository-local syntax from project instructions and history always wins. Apply compatible Go guidance for clarity and structure within that syntax. If there is no history, use project/user instructions and the guide without inventing precedent. Keep the style sample separate from the exact publication/review range.
 
-Optional body.
-CE_COMMIT_MESSAGE_END
+Verbatim excerpts from https://go.dev/wiki/CommitMessage (source guidance, not a required repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
 ```
 
-The quoted delimiter keeps the message literal, `$` and backticks included.
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
 
-Under PowerShell:
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<message>
-'@ | git commit -F - -- file1 file2 file3
-```
+If exactly one plan Implementation Unit ID is already in hand and applies, include it according to the repository's conventions; do not hunt for a plan. Keep others' commits intact. If a new commit carries a human contributor's work that would otherwise lose credit, preserve their attribution under the repository's conventions. Copy recorded names and addresses exactly; if an address is unavailable, credit them by name in prose rather than guessing.
 
-The trailing path list on `git commit` matters. A bare `git commit` takes the whole index, so anything already staged before this run (a caller's `exclude:` paths, or work the user staged and did not name) would end up in the commit. Naming the paths commits exactly the group and leaves other index entries alone.
+## Commit and publish exact work
 
-Then apply the **Project publishing gate**. Immediately before pushing, re-confirm you are on the intended feature branch with `git branch --show-current`. The branch gathered in Context is a hint, and Step 1 (resolve branch and PR state) may have created or switched branches since. Push the live `HEAD` so it reflects the current checkout, never a stale branch name:
+Use whole-file groups for distinct logical concerns (at most 2–3 groups), one when ambiguous. Inspect the current diff, name every owned path, and leave unrelated work and all `exclude:<paths>` paths in the workspace. JJ snapshots work automatically; the snapshot alone does not authorize publishing all of it. If the working change is itself published or shared, do not rewrite it.
 
-```bash
-git push -u origin HEAD
-```
+For each owned group, use narrowly scoped `jj commit -m "<message composed from the standards above>" -- <owned-paths>` from the absolute workspace root. Inspect the resulting parent and verify the expected file set and complete description; the remaining changes stay in `@`. Verify the full outgoing range contains only the intended work, including pre-existing commits. Reuse the exact existing tip when there is nothing to commit; never publish an empty working-copy child.
 
-If the working tree is clean and all commits are already pushed, this step is a no-op.
+Apply the **Project publishing gate** to the resulting exact commit state. Re-verify the feature bookmark and push remote's repository and fetched tip immediately before pushing. Set the feature bookmark to the verified commit (`jj bookmark create <bookmark> -r <tip>` when new, or `jj bookmark set <bookmark> -r <tip>` for an already-owned advancing bookmark). Stop if the remote moved outside the verified ancestry or the bookmark or push authority is uncertain. Push only the exact bookmark with `jj git push --remote <head-remote> --bookmark 'exact:<bookmark>'`; do not force or push the default bookmark. Verify the published bookmark and commit. When already pushed, this is a no-op.

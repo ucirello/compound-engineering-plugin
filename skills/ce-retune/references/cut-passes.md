@@ -9,10 +9,10 @@ A pass applies **one problem class** across the corpus and stops. The work fails
 1. Pick one class from the Phase 3 findings (`references/corpus-audit.md`), or one regression class from `references/halt-taxonomy.md`. One class per pass, no bundling.
 2. Write the **file-assignment manifest**: unit -> the agent that edits it -> exact paths. Every copy of a shared asset goes to a single named agent (below).
 3. If the rewrite has cross-referencing strings, author the **contract file** first, serially (below).
-4. Dispatch one agent per unit through whatever sub-agent primitive the platform provides. Each prompt carries the class, the contract path if any, its own paths, and the forbidden paths.
+4. Dispatch one native OpenCode subagent per unit following `references/workflow-shapes.md`. Each prompt carries the class, the contract path if any, its own paths, and the forbidden paths.
 5. **Reconcile** every block touched (below). This is the step that gets skipped.
 6. Run the project's own test suite. A pinned string that disappeared is a finding to report with its test path, never a test to edit.
-7. Collect each agent's applied/skipped report. Then measure (Phase 5) and commit the pass alone.
+7. Collect each agent's applied/skipped report. Then measure (Phase 5) and commit the pass alone using the description procedure in Phase 6 below.
 
 Eight passes landed in the engagement that produced this skill. Every one reduced to the same class. Resist widening a pass to "also fix the obvious thing". A pass that changed two classes cannot be attributed by the next measurement.
 
@@ -32,18 +32,37 @@ Fan out by **unit** instead: one agent edits one skill directory and applies the
 
 State the forbidden set in the prompt as paths, not as a rule to infer. An agent told "do not touch shared files" will decide for itself what is shared.
 
-## Isolation: separate worktrees or disjoint paths in one tree
+## Isolation: separate JJ workspaces or disjoint paths in one tree
 
 Disjoint paths in one tree are enough when nothing an agent runs mutates state outside its own paths. That covers most cut passes: edits are text, the manifest is a partition, and a single tree keeps the diff readable and the commit trivial.
 
-Pay for a worktree (or equivalent per-agent checkout) when any of these is true:
+Use a separate JJ workspace when any of these is true:
 
 - Agents run builds, formatters, generators, or anything that writes outside its unit, such as lockfiles, caches, generated output, or a repo-root config.
-- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one tree race on scratch and on git index state.
-- Agents commit, stage, or use branch operations. One git index shared by parallel agents corrupts staging.
+- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one workspace can race on scratch and working files.
+- Agents record changes or move bookmarks. Separate working copies isolate edits; bookmarks are shared repository state, so the coordinator serializes bookmark operations.
 - A pass may need to be abandoned wholesale, and a clean discard is worth more than a shared diff.
 
 Otherwise the isolation cost is real: N checkouts to create, N results to merge, and merge conflicts reintroduced on exactly the files the manifest was designed to keep apart.
+
+### Create or reuse isolation
+
+Check existing isolation first with the harness session location and `(cd "$workspace_root" && jj workspace list)`. Reuse suitable existing isolation under its verified name without renaming it or treating it as run-owned. Never reuse the same writable workspace for both measurement arms. For each new workspace, resolve the exact required base to a full commit ID from the source's absolute root and record it. Use `ce-worktree`'s naming contract: capture the local creation date once, normalize a meaningful task/revision or caller-supplied slug without double-prefixing, and use `YYYYMMDD-<meaningful-kebab-case-slug>` as both the JJ workspace name and destination basename under the existing local `.tmp/` workspace parent. Check registrations and destinations, suffixing `-2`, `-3`, and so on when occupied; record the selected name and absolute path for retry/resume. Leave source and PR bookmarks unchanged.
+
+Use harness-supported colocated JJ isolation if the harness owns workspace creation. Request the selected name and base, verify both, and adopt the new absolute location using the harness session API when it needs to execute there. If the harness cannot supply or adopt the required workspace, report the compatibility blocker without bypassing its lifecycle. When shell creation is authorized, use:
+
+```sh
+(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$base" "$destination")
+(cd "$destination" && jj git colocation status)
+```
+
+Verify colocation from the new absolute root in either case, and verify `@-` resolves to the pinned base before editing or running an arm. See the [JJ workspace command reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+
+### Retire owned isolation
+
+Retire only disposable run-owned workspaces whose cleanup is authorized; follow harness-owned lifecycle rules. Stop workers, leave the target, and move active harness sessions to a surviving workspace. From that survivor verify the exact registered name, absolute path, and run ownership. Prove accepted changes are integrated or that an unused arm or rejected candidate is authorized for disposal. Preserve recovery revisions and any best/archive/recovery bookmarks, and copy required traces, registration, scores, and work receipts outside the target and read them back. Inspect tracked changes, conflicts, ignored content, and files still untracked; a removal snapshot does not preserve ignored or still-untracked files. Retain a workspace with ambiguous ownership, unresolved content, or a remaining consumer.
+
+For authorized removal run `(cd "$surviving_workspace_root" && jj workspace remove "$verified_name")`, then verify both deregistration with `jj workspace list` and disappearance of the exact directory. If either fails, retain remaining state and report incomplete cleanup without forcing directory deletion. Use `jj workspace forget` only for authorized unregistering that preserves files. Bookmark cleanup is a separate decision; preserve any source, recovery, best, archive, or still-needed bookmark.
 
 ## The shared-asset trap
 
@@ -52,7 +71,8 @@ Some corpora hold byte-identical copies of a file inside several units, delibera
 Discover them before dispatch. Shape (POSIX shell; hash every candidate file, key by basename, report pairs appearing in more than one path):
 
 ```
-find . -type f \( -name '*.md' -o -name '*.py' -o -name '*.sh' \) -exec shasum {} + \
+find . \( -name .tmp -o -name .jj -o -name .git \) -prune -o \
+  -type f \( -name '*.md' -o -name '*.py' -o -name '*.sh' \) -exec shasum {} + \
   | awk '{ n = $2; sub(/.*\//, "", n); print $1, n }' \
   | sort | uniq -c | awk '$1 > 1'
 ```
@@ -124,6 +144,43 @@ A failure that moves to a later phase is progress and names the next target. A f
 
 ## Ship (Phase 6)
 
-Commit each pass separately with its own message so the history says which change was made and why, and so release tooling can classify intent. Keep the measurement artifacts.
+Commit each pass separately. Inspect the JJ diff from the pass workspace's absolute root and confirm the change contains only that pass's owned paths; keep unrelated changes separate. Describe the problem class, what changed, and why, so the history preserves attribution to the measured pass and release tooling can classify intent. Keep the measurement artifacts.
+
+**Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.**
+
+Before composing, read the full Go guide and inspect several complete recent descriptions from the verified history relevant to the pass (normally the verified parent of the pass):
+
+```sh
+(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')
+```
+
+Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and placement of issue references. Repository instructions and the observed pattern win on syntax; apply compatible Go guidance to clarity and structure. With no history, use explicit project/user instructions and Go guidance without inventing a local precedent.
+
+Verbatim Go source guidance (illustrative, subordinate to the repository's pattern):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+From the absolute pass workspace root recorded as `workspace_root`, record the verified pass with `(cd "$workspace_root" && jj commit -m "$composed_message")`.
 
 Then write the finding down where the next person will hit it: the mechanism, the before and after, the measured numbers, and the hypotheses that died. **Record the ones that died.** They are what stops the next attempt from re-running a dead end, and they are the part every write-up omits.

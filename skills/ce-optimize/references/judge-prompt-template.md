@@ -106,7 +106,7 @@ Rules:
 
 ## Notes
 
-- Written for the `cheap` judge tier by default (`metric.judge.model`) -- prompts are concise and well-structured for smaller models; the harness resolves the tier to a concrete model
+- Written for the `cheap` judge tier by default (`metric.judge.model`) -- prompts are concise and well-structured for smaller models. Resolve the tier using the native model routing and permission rules in `loop.md`; inherit a suitable model unless the user explicitly authorizes an override. Record an unmet required route as incomplete.
 - Where the dispatch surface exposes sampling controls, use the most deterministic setting available; the same item must score the same on a repeat call, which is what makes the run's judge cache and the calibration check valid
 - The rubric is part of the immutable measurement harness -- the experiment agent cannot modify it
 - The `reason` field does not change the score. The orchestrator keeps the reasons for the worst-scoring items so later hypotheses and workers can see why items failed, not just how much

@@ -40,7 +40,7 @@ An existing learning that became materially inaccurate or incomplete qualifies b
 
 Enter non-interactive mode when **either** holds: the arguments you were invoked with contain the `mode:non-interactive` token or its deprecated alias `mode:headless`, **or** the invocation makes non-interactive intent unmistakable, such as a caller or standing instruction asking to run `ce-compound` "headless", "non-interactively", "unattended", or "without prompts/questions". Both tokens together is not a conflict. Bare "automatically" or "auto-run" is **not** on its own a non-interactive signal: it speaks to *invoking* the skill, not to suppressing its prompts. An ambiguous or absent signal defaults to interactive. Once detected, non-interactive mode applies for the entire run.
 
-`references/modes.md` decides depth, including what a `depth:` token does, as in `mode:non-interactive depth:lightweight` or `mode:non-interactive depth:full`. **Read it before step 1.**
+`references/modes.md` decides depth, including what a `depth:` token does, as in `mode:non-interactive depth:lightweight` or `mode:non-interactive depth:full`. **Read it before assessing the preconditions.** When interactive context pressure would otherwise select Lightweight, delegate one Full capture through native OpenCode as described there. A delegated Full capture reads the supplied source session through `references/session-history.md` before judging eligibility; the parent handles the interactive follow-up in `references/report.md`.
 
 **Non-interactive mode asks nothing.** It asks no blocking question of any kind, in any phase, because a caller reaching this path has no human to answer one. Every non-interactive exit, including one taken before any phase runs, ends on a terminal signal a caller parses: `Documentation complete`, or `Documentation skipped` with the reason when the run wrote nothing. Interactive mode asks only where a step's own reference says to.
 
@@ -49,10 +49,10 @@ Enter non-interactive mode when **either** holds: the arguments you were invoked
 Resolve `<root>` when you first compose a `<root>/solutions/` path, and pass a subagent the resolved path rather than the config.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = absolute `jj workspace root`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
@@ -66,6 +66,8 @@ The orchestrator writes what `references/form.md` chooses, in every mode and wit
 
 Run these in order. Each reference is a required read at the step that names it.
 
+Full mode explicitly requests its listed native subagents. When host policy permits user- or skill-requested subagents, this request suffices. Honor any higher-priority prohibition. Keep configured model/tier intent, using OpenCode's model discovery and explicit model selection only when authorized; otherwise use suitable inherited models. Diagnose missing tools, permission denials, model-selection errors, and nesting or capacity failures separately. Report inline fallback coverage as inline and any unmet independence or model requirements as incomplete.
+
 1. **Research** — read `references/research.md`.
 2. **Session history** — read `references/session-history.md`, and start it *after* dispatching the Related Docs Finder so it overlaps your drafting rather than serializing.
 3. **Form, assembly, and write** — wait for every Phase 1 input, read `references/form.md` and write what it chooses, then read `references/assembly.md`.
@@ -73,4 +75,4 @@ Run these in order. Each reference is a required read at the step that names it.
 5. **Optional enhancement** — read `references/enhancement.md`. Interactive only.
 6. **Report** — read `references/report.md` for the report shape your mode must emit and how the skill ends.
 
-**Lightweight Mode** replaces steps 1-6 with a single pass; read `references/lightweight.md`, which defines its own completion output for both modes.
+**Lightweight Mode** replaces steps 1-6 only for explicit non-interactive Lightweight or when the interactive Full delegation is unavailable as defined in `references/modes.md`. Read `references/lightweight.md` for that single pass and its report.

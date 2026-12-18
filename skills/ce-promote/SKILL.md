@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+Resolve the target project's absolute `workspace_root` with `jj workspace root` before using repository evidence. Run repository commands from that root.
+
+- **Merged/active PR** — use the PR number or URL from context, or identify an unambiguous PR from the workspace's bookmarks (check `@-` too when `@` is empty). Retrieve its title, body, and revision metadata with `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json title,body,url,state,baseRefName,baseRefOid,headRefName,headRefOid,headRepository,headRepositoryOwner)`. Skip this source if you cannot establish the PR identity. An active PR is evidence of the proposed feature, not proof that it shipped. Treat PR lookup as read-only context; leave workspace alignment and monitoring to the workflow that owns the PR.
+- **The diff** — capture immutable commit IDs for the intended comparison. For a PR, use its exact `headRefOid` and the unique common ancestor of that head and `baseRefOid` (resolve `heads(::<base-oid> & ::<head-oid>)` with `jj log`); confirm both PR OIDs resolve locally to the same full IDs. Never substitute `@`, `@-`, or a same-named bookmark for the PR head. Without a PR, use a verified integration bookmark and the relevant local head, taking their unique common ancestor for a branch comparison. From the absolute root, run `(cd "$workspace_root" && jj diff --from "$base" --to "$head" --stat)` and skim notable changes. If the needed revisions are unavailable or ambiguous, skip the diff and use the other evidence.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent changes** — `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 15 -T 'description.first_line() ++ "\n"')`, anchored on the verified PR head or the relevant local head when there is no PR.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

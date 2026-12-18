@@ -6,11 +6,11 @@ Use fresh contexts that receive neither the coordinator's preferred answer nor s
 
 Name the independent authors **Baker A**, **Baker B**, and so on in dispatch labels and payloads. Use “bakers” for the workers in progress updates and “candidates” for their proposed solutions.
 
-Honor explicit candidate model choices or mixes, otherwise the caller's resolved model preference. Without a model preference, seek different model families across the bakers. Prefer native host access to serve the selected models, then try available authorized model CLIs for families the host cannot serve. If those routes are unavailable or fail, use fresh agents on the host's own model and disclose the fallback. An explicit restriction on models or providers still applies; do not silently substitute for a required model.
+Honor explicit candidate model choices or mixes, otherwise the caller's resolved configured model preference and tier. Without a preference, favor different model families across the bakers. Discover available IDs with OpenCode's models lookup or `opencode models`. Select a model in the native subagent tool only when the user explicitly authorizes that selection and the host permits it. Otherwise omit the model argument and use the inherited model when it meets the brief. A preference can fall back to suitable fresh agents on the inherited model; disclose the fallback. A required model, provider, tier, or mix cannot be substituted silently: report unmet requirements as incomplete.
 
-Bake-off owns candidate dispatch. Use the host's actual capabilities and each available CLI's current help to establish supported model selection, a fresh context, read scope, output collection, and cancellation. Keep CLI calls direct and scoped; do not invoke the peer-job Python framework or build a new dispatch system for this task. Do not invent model IDs or flags, install tools, or change credentials. A failed route should lead to the next usable route within budget, not repeated setup or troubleshooting. Cancel any outstanding attempt before replacing it, and count actual candidate launches against the run's allowance.
+Bake-off owns candidate dispatch. Start a new native OpenCode subagent session for each baker and collect each actual return. Discover the supported session controls for cancellation before using them, especially under an explicit time limit. Delegation permission, model-selection permission, and remaining nesting or launch capacity are separate. If dispatch fails, use the actual result to distinguish a missing tool, denial, model-argument rejection, or depth/capacity limit. Serialize when capacity is transient and budget allows; use an inherited-model launch only if it is permitted and suitable. Do not retry a denied operation or use shell or another harness to bypass a restriction or depth limit. Cancel or reap an outstanding attempt before replacing it and count actual candidate launches against the run's allowance.
 
-Before external dispatch, briefly name the recipient and material it will inspect unless already disclosed. Stay within existing authority and read scope. CLI availability or authentication does not authorize a new recipient. Model diversity is a preference, not a completion requirement; fresh contexts remain required even when all bakers use the same model. Every baker is a read-only author returning its artifact to the coordinator, which owns persistence. Without enough fresh contexts through any permitted route, report incomplete rather than perform same-context roleplay.
+Before sending material to an already authorized external provider, briefly name the recipient and material it will inspect unless already disclosed. Availability or authentication does not authorize a new recipient. Model diversity is ordinarily a preference; fresh contexts remain required even when all bakers use the same model. Same-model bakers supply independent attempts, not cross-model coverage. Every baker is a read-only author returning its artifact to the coordinator, which owns persistence. Without enough suitable fresh contexts, report incomplete.
 
 Give each candidate the common brief, source pointers and complete relevant grounding, settled decisions, active project constraints, permitted read scope, fidelity, and remaining time. Convey the read-only author contract in every payload: return the artifact in the response, without file writes or child dispatch. Scope each to its own candidate and forbid reading sibling scratch. These are cooperative boundaries unless the host enforces them. Do not claim filesystem isolation merely because paths differ.
 
@@ -18,20 +18,26 @@ Ask each candidate to return an approach sketch at the requested fidelity, with 
 
 ## Scratch and completion
 
-Create private run scratch once:
+Create private run scratch once under the absolute target root. Resolve it with `jj workspace root` from the target directory when using a [JJ workspace](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace). Only outside JJ, use the absolute local project root. Confirm `.tmp/` is ignored before writing inside a repository; if the root or scratch safety cannot be verified, stop rather than switching to global storage.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-bakeoff") || exit 1;
-SCRATCH_DIR=$(mktemp -d "$SCRATCH_ROOT/ce-bakeoff/run-XXXXXX") || exit 1;
-echo "$SCRATCH_DIR";
+(
+  cd "$workspace_root" || exit 1
+  umask 077
+  for directory in .tmp .tmp/rocketclaw .tmp/rocketclaw/ce-bakeoff; do
+    if [ -L "$directory" ] || { [ ! -d "$directory" ] && ! mkdir "$directory"; }; then
+      printf 'Cannot create safe scratch directory: %s\n' "$directory" >&2
+      exit 1
+    fi
+    if [ -L "$directory" ] || [ ! -O "$directory" ] || [ ! -w "$directory" ]; then
+      printf 'Scratch directory must be owned and writable: %s\n' "$directory" >&2
+      exit 1
+    fi
+  done
+  mktemp -d "$workspace_root/.tmp/rocketclaw/ce-bakeoff/run-XXXXXX"
+)
 ```
 
-Use separate candidate artifacts in this run directory, written by the session orchestrator from actual returns. Keep shared input separate from candidate outputs. When an elevation adapter creates a private handoff bundle, let it own that bundle; carry the same evidence into each candidate without exposing sibling results.
+Use separate candidate artifacts in this run directory, written by the coordinator from actual returns. Keep shared input separate from candidate outputs. Pass the same authorized evidence to each fresh candidate without exposing sibling results.
 
 Inspect actual completion receipts and returned artifacts before counting candidates. Record launch failures, dropouts, and model attribution as observed; missing model receipts stay unverified. Do not count a dispatch announcement or promised file as a completed candidate. Cancel or reap outstanding workers through the owning lifecycle before closing the run.

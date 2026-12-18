@@ -2,7 +2,7 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
-Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
+Always non-interactive. Run from the absolute target workspace with `GIT_DIR=$(jj git root)` as in `references/setup.md`. Prefer JSON/view probes and explicit branch names. Substitute `<tracking-remote>` with the verified tracking remote. Before invoking a mutating manager operation, verify that it supports the current colocated workspace, the exact target and a safe clean-state transition; surface a manager residual when it cannot. Reconcile and verify local bookmarks and the workspace with JJ after any manager operation. Do not use separate Git commands or guess at stack state.
 
 ## After an owned push on the active layer (dependents exist)
 
@@ -11,7 +11,7 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name; it may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
 ## Check out a layer on a fresh checkout
 
@@ -19,7 +19,7 @@ Starting at the first dependent excludes the active target from the cascading re
 gh stack checkout <PR_NUMBER>
 ```
 
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the PR number to initialize manager state only when necessary and supported; a branch name only resolves stacks already known locally. Revalidate membership and use the exact JJ head alignment gate in `references/setup.md`. If membership is already established and the empty `@` is directly above the verified head, no checkout is needed.
 
 ## Discover order / next open layer
 

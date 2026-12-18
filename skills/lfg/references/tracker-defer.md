@@ -35,6 +35,8 @@ The agent determines the project's tracker from whatever documentation is obviou
 
 A tracker can be reached through an MCP tool (e.g., a Linear MCP server), a CLI (e.g., `gh`), or a direct API. All are acceptable. The detection output is a tuple with two availability flags. One is for the named tracker specifically and drives label confidence in Interactive mode. The other is for the full fallback chain and drives whether Defer is offered at all:
 
+For every repository-scoped `gh` invocation below, run from the absolute target workspace root with its Git directory, for example `(cd "$workspace_root" && git_dir=$(jj git root) && GIT_DIR="$git_dir" gh repo view --json hasIssuesEnabled)`. Verify the repository before filing or updating an issue; a failed context lookup does not authorize falling back to another repository.
+
 ```
 { tracker_name, confidence, named_sink_available, any_sink_available }
 ```

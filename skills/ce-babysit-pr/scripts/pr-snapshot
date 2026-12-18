@@ -47,6 +47,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from urllib.parse import quote, urlsplit
 
 IS_WINDOWS = sys.platform == "win32"
@@ -296,18 +297,26 @@ def _run(cmd):
     env["NO_COLOR"] = "1"
     env.pop("CLICOLOR_FORCE", None)
     env.pop("GH_FORCE_TTY", None)
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", env=env)
-
-
-def _run_git(cmd):
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GCM_INTERACTIVE"] = "never"
-    env["GIT_ASKPASS"] = ""
-    env["SSH_ASKPASS"] = ""
+    workspace_root = _workspace_root()
+    env["GIT_DIR"] = _jj_context(workspace_root, "git", "root")
     return subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8", env=env, timeout=30,
+        cmd, cwd=workspace_root, capture_output=True, text=True, encoding="utf-8", env=env,
     )
+
+
+@lru_cache(maxsize=None)
+def _jj_context(cwd, *args):
+    result = subprocess.run(
+        ["jj", "--ignore-working-copy", *args], cwd=cwd,
+        capture_output=True, text=True, encoding="utf-8",
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        raise SystemExit(f"jj {' '.join(args)} failed: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def _workspace_root():
+    return _jj_context(os.getcwd(), "workspace", "root")
 
 
 def _run_checked(cmd, label):
@@ -478,9 +487,8 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
 
     `baseRefOid` is retained only as historical PR metadata. Current identity comes from both the
     PR's `baseRef.target.oid` and an exact Git-ref read; a usable generated test merge must then
-    name that base and the observed PR head as its two parents. Some valid private-repository OAuth
-    sessions return 404 from the REST Git-ref endpoint, so that response falls back to the Git
-    transport while preserving exact-ref matching and non-interactive failure behavior.
+    name that base and the observed PR head as its two parents. On REST 404, try the matching-refs
+    REST endpoint and then an independent GraphQL lookup of the exact qualified branch.
     """
     historical_oid = (merge_identity or {}).get("baseRefOid")
     head_oid = (merge_identity or {}).get("headRefOid")
@@ -518,29 +526,26 @@ def fetch_base_ref(owner, name, ref, merge_identity, host=None):
     current_oid = (r.stdout or "").strip()
     if r.returncode != 0 and re.search(r"\bHTTP\s+404\b", r.stderr or "", re.IGNORECASE):
         exact_ref = f"refs/heads/{ref}"
-        remote_url = (f"https://{host or 'github.com'}/"
-                      f"{quote(owner, safe='')}/{quote(name, safe='')}.git")
-        try:
-            # Reuse the gh session (GH_TOKEN or keyring) as git's credential source so a
-            # headless host with no configured Git credential helper is not anonymous here.
-            git_result = _run_git([
-                "git", "-c", "core.askPass=",
-                "-c", "credential.helper=",
-                "-c", "credential.helper=!gh auth git-credential",
-                "ls-remote", "--exit-code", "--refs",
-                remote_url, exact_ref,
+        matches = _run([
+            "gh", "api", *_host_args(host),
+            f"repos/{owner}/{name}/git/matching-refs/heads/{encoded_ref}",
+            "--paginate", "--jq", f".[] | select(.ref == {json.dumps(exact_ref)}) | .object.sha",
+        ])
+        if matches.returncode == 0 and _valid_oid(matches.stdout.strip()):
+            current_oid = matches.stdout.strip()
+            r = matches
+        else:
+            direct = _run([
+                "gh", "api", "graphql", *_host_args(host),
+                "-f", "owner=" + owner, "-f", "repo=" + name, "-f", "ref=" + exact_ref,
+                "-f", "query=query($owner:String!,$repo:String!,$ref:String!){"
+                "repository(owner:$owner,name:$repo){ref(qualifiedName:$ref){"
+                "target{... on Commit{oid}}}}}",
+                "--jq", ".data.repository.ref.target.oid // empty",
             ])
-        except (subprocess.TimeoutExpired, OSError):
-            git_result = None
-        if git_result is not None and git_result.returncode == 0:
-            matches = []
-            for line in (git_result.stdout or "").splitlines():
-                fields = line.split()
-                if len(fields) == 2 and fields[1] == exact_ref and _valid_oid(fields[0]):
-                    matches.append(fields[0])
-            if len(matches) == 1:
-                current_oid = matches[0]
-                r = git_result
+            if direct.returncode == 0 and _valid_oid(direct.stdout.strip()):
+                current_oid = direct.stdout.strip()
+                r = direct
     if r.returncode != 0 or not _valid_oid(current_oid):
         return base
     base["oid"] = current_oid
@@ -1394,7 +1399,7 @@ def _empty_trajectory():
 
 def _load_trajectory(state):
     """Load the trajectory, tolerating a partial or non-dict value from an older on-disk
-    state.json (persisted in /tmp across script versions) — backfill missing keys so a new
+    state.json (persisted under the workspace's `.tmp/` across script versions) — backfill missing keys so a new
     field never KeyErrors an old state, and a null/garbage value never crashes."""
     tj = state.get("trajectory")
     if not isinstance(tj, dict):
@@ -3538,8 +3543,7 @@ WATCH_BOOTSTRAP_HINT = """\
 watch cannot start a babysit run: it only arms the change detector for an
 invocation that was already bootstrapped by a snapshot --start-invocation run
 (the ce-babysit-pr Step 2 bootstrap).
-To recover, invoke the ce-babysit-pr skill through your harness's callable
-skill mechanism with this PR: its instructions own the bootstrap, arming,
+To recover, invoke /ce-babysit-pr in OpenCode with this PR: its instructions own the bootstrap, arming,
 marks, and stop protocol. Do not drive pr-snapshot directly outside that skill.
 Never mint the bootstrap values yourself; they come from the skill's
 bootstrap snapshot."""
@@ -3651,6 +3655,12 @@ def main():
     w.set_defaults(func=cmd_watch)
 
     args = p.parse_args()
+    workspace_root = _workspace_root()
+    scratch_root = os.path.join(workspace_root, ".tmp")
+    state_dir = os.path.abspath(args.state_dir)
+    if (not os.path.isabs(args.state_dir) or os.path.islink(scratch_root)
+            or not os.path.realpath(state_dir).startswith(os.path.realpath(scratch_root) + os.sep)):
+        p.error("--state-dir must be an absolute path inside the workspace's .tmp directory")
     if (args.cmd in ("snapshot", "watch")
             and args.invocation_budget_seconds is not None
             and args.invocation_budget_seconds <= 0):

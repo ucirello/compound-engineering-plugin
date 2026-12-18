@@ -166,7 +166,7 @@ Once sections 1-5 are captured, the stress test has run, Boundaries (section 6) 
 
 ## Asking the questions
 
-Default to the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability — do not search for another host's tool name. Fall back to numbered options on the host's user-visible chat surface only when no such tool is in the list or a real question call errors. Never silently skip the question.
+Default to OpenCode's native blocking question tool. Match by capability in the current tool list; if a matching tool is listed but unloaded, use OpenCode's tool discovery to load it. Never call a user-facing question tool to discover whether it exists. Fall back to numbered options in the visible conversation only when the tool is unavailable or a real question call errors. Never silently skip the question.
 
 Ask one question at a time. Prefer free-form answers for the substantive sections and single-select only for routing (which section to revisit); each option label must be self-contained.
 

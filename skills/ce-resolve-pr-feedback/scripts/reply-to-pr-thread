@@ -15,6 +15,7 @@ fi
 
 PR_NUMBER=$1
 ROOT_COMMENT_ID=$2
+source "$(dirname "${BASH_SOURCE[0]}")/jj-context.bash"
 IFS= read -r -d '' BODY || true
 
 if [ -n "$3" ]; then

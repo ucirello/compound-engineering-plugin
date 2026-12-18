@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+`ce-code-review` leaves out untracked files, so verify before step 3 that the return's `changed_files` are included in committed JJ changes. If any are missing, persist only the missing run-owned changes using [the scoped commit instructions](change-descriptions.md), then continue.
 
 ## Verification evidence
 

@@ -1,16 +1,18 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Discover the absolute current root with `jj workspace root` and use it as `workspace_root`. Run subsequent JJ commands from the absolute target root, for example `(cd "$workspace_root" && jj workspace list -T 'name ++ "\t" ++ root ++ "\t" ++ target.commit_id() ++ "\n"')` to identify registered workspaces. See the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+If the user named a PR or branch, resolve its exact feature bookmark and revision. For repository-scoped PR lookup, use `(cd "$workspace_root" && git_dir=$(jj git root) && GIT_DIR="$git_dir" gh pr view "<PR>" --json headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository)` and verify the source repository and revision against the corresponding JJ bookmark. If that bookmark needs refreshing, use `jj git fetch` from `workspace_root` for the exact bookmark on the verified source remote before comparing the revision. No matching bookmark and revision, including on a fork whose source cannot be verified, is a blocker. Inspect existing workspace working-copy changes and their ancestry for ownership of that target; an empty sibling workspace change directly above the feature revision also counts. If another workspace already owns it, adopt that absolute workspace through OpenCode's session move capability and recheck the active root in the next tool call. Honor that workspace's owner and lifecycle. If adoption is unavailable or ownership is ambiguous, report the blocker and stop.
+
+If no other workspace owns a named target, switch in the current workspace only after verifying that doing so will preserve other work, including tracked changes, conflicts, and ignored or untracked paths; a clean empty working-copy change can be moved with `(cd "$workspace_root" && jj new "<verified-feature-revision>")`. With no argument, stay in the current workspace. Confirm that the working-copy change belongs to a verified non-default feature bookmark (it can be directly above the bookmarked commit rather than itself bookmarked). Stop if you cannot reach or verify a safe feature workspace; never create another workspace for this flow or move uncommitted user changes.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. For every self-contained shell call, use the verified absolute `workspace_root` as the working directory and set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,13 +50,25 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle and write its output inside a fresh private directory under local `.tmp/`.
+
+For server logs or live session state, verify `.tmp/` is ignored in the selected workspace. With `workspace_root` set to its absolute path, use this preamble and stop if local storage cannot be prepared:
+
+```bash
+scratch_root="$workspace_root/.tmp"
+[ ! -L "$scratch_root" ] &&
+  (umask 077; mkdir -p "$scratch_root") &&
+  [ ! -L "$scratch_root" ] && [ -O "$scratch_root" ] && [ -w "$scratch_root" ] ||
+  { echo "unsafe scratch root: $scratch_root" >&2; exit 1; }
+run_root=$(mktemp -d "$scratch_root/ce-polish-XXXXXX") && chmod 700 "$run_root" &&
+  printf '%s\n' "$run_root"
+```
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 
 Resolve the selected instance's actual URL before handoff. The resolved port seeds `http://localhost:<port>` as the default candidate, but server output or a user correction replaces that candidate when it identifies a different URL. Attribute successful reachability at the resolved actual URL to the selected instance by probing for up to 30 seconds; a response from another process is not success.
 
-- **Reachable:** use the browser-opening capability already exposed by the active harness with the verified actual URL. If it has none or the handoff fails, print that URL; browser handoff is a convenience, not a gate.
+- **Reachable:** use the browser-opening capability available in OpenCode with the verified actual URL. If it has none or the handoff fails, print that URL; browser handoff is a convenience, not a gate.
 - **Not reachable:** show diagnostics derived from the selected instance. Include the last 20 log lines only when this run launched it and owns those logs. Ask whether to correct the server URL or start configuration, or stop.
 
 Do not continue into the polish loop unless reachability is attributed to the selected instance.

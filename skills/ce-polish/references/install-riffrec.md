@@ -6,7 +6,7 @@ Load this from `references/live-start.md` when the detect script shows the app i
 
 `RIFFREC_MIN_VERSION` = `2.2.1`
 
-Live mode with the seeing interviewer (clicks announced, `look_at_screen`, no zip once the endpoint confirmed Done) ships in the npm package `riffrec` from `RIFFREC_MIN_VERSION` on, so the registry range `riffrec@^2.2.1` is the install path (step 1). Name the installed version in the setup commit message and in the report.
+Live mode with the seeing interviewer (clicks announced, `look_at_screen`, no zip once the endpoint confirmed Done) ships in the npm package `riffrec` from `RIFFREC_MIN_VERSION` on, so the registry range `riffrec@^2.2.1` is the install path (step 1). Pass the installed version to `ce-commit` as required message content and name it in the report.
 
 ## What to change
 
@@ -28,7 +28,7 @@ Follow riffrec's own README when it names a different mount point for the framew
 
 ## Commit
 
-Commit the dependency change, the lockfile, and the mount edit as one setup commit on the current branch through `ce-commit`, with a message that says it adds riffrec live mode for polish sessions. Keep its hash: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
+Invoke `ce-commit` in the selected JJ workspace to record the dependency change, lockfile, and mount edit as one setup commit. Pass the addition of riffrec live mode for polish sessions as context; `ce-commit` owns message composition. Keep its commit ID: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
 
 ## When it fails
 

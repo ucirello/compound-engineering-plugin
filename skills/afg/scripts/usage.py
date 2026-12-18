@@ -1,7 +1,6 @@
 """Tokens that sessions on this machine spent in some folders since a moment.
 
-Read from the transcripts Claude Code keeps. Any other host is not measured, and
-None says so: an unknown is never zero.
+Read supported JSONL transcripts. Unknown usage is never zero.
 """
 import glob
 import json
@@ -15,7 +14,10 @@ def parsed(t):
 
 def spent(folders, since, until=None):
     """Input, cache writes and output; what a cache gives back costs a tenth and is counted so. None when nothing is recorded."""
-    root = os.environ.get("AFG_USAGE_DIR") or os.path.expanduser("~/.claude/projects")
+    root = os.environ.get("AFG_USAGE_DIR")
+    if not root and os.environ.get("OPENCODE_SESSION_ID"):
+        return None
+    root = root or os.path.expanduser("~/.claude/projects")
     start, end = parsed(since), parsed(until) if until else None
     homes = [os.path.realpath(f) for f in folders if f]
     seen, total = {}, None

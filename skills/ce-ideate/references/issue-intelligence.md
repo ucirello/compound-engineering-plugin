@@ -4,6 +4,8 @@ Read this when Phase 1 step 4 applies, that is, when issue-tracker intent was de
 
 The lens works against whichever tracker is reachable — GitHub, Linear, or Jira. Probe by capability (a connector/MCP, a documented API, or a documented CLI), never by assuming a specific binary exists. A missing binary or env var is not proof the tracker is unreachable.
 
+Pass both analyst calls the absolute target workspace root so repository-scoped GitHub CLI operations use the JJ backend context specified in the analyst prompt.
+
 ## a. Scan call
 
 Read `references/agents/issue-intelligence-analyst.md` and dispatch a generic subagent seeded with that prompt, the focus hint, the `<scratch-dir>` resolved earlier in Phase 1, and the instruction that it is in **SCAN mode**.

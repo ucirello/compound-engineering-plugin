@@ -11,7 +11,7 @@ The dispatch prompt provides:
 - **`sessions`** — an array of objects (5 max), one per pre-extracted session, each with:
   - `path` — absolute path to a skeleton text file inside `scratch_dir`
   - `errors_path` *(optional)* — absolute path to an errors text file when the orchestrator extracted errors-mode for this session
-  - `platform` — `claude`, `codex`, `cursor`, `pi`, or `omp`
+    - `platform` — `opencode`, `claude`, `codex`, `cursor`, `pi`, or `omp`
   - `branch` — git branch when present (Claude Code only)
   - `cwd` — working directory when present (Claude, Codex, Pi, and omp)
   - `ts` — session start
@@ -28,12 +28,12 @@ If the dispatch prompt arrives without a `sessions` array, or with an empty arra
 These rules apply at all times during synthesis.
 
 - **Read only the paths the orchestrator gave you.** Use the platform's native file-read tool (e.g., `Read` in Claude Code) on each `path`. Do not read source session files under the platform session roots (defaults: `~/.claude/projects/`, `~/.codex/sessions/`, `~/.cursor/projects/`, `~/.pi/agent/sessions/`, `~/.omp/agent/sessions/`, `$XDG_DATA_HOME/omp/sessions`; relocated when `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, or `PI_CONFIG_DIR` is set). Those files are MB-scale and would blow the context window. The orchestrator already extracted what is relevant.
-- **Never invoke the Skill tool.** This agent runs in subagent context where Skill calls deadlock. The orchestrator has already done all extraction; you only synthesize.
+- **Do not load a skill in this synthesis role.** The orchestrator has already done all extraction; you only synthesize. The separate delegated Full capture worker loads `ce-compound` and uses the supported OpenCode export as directed by `references/session-history.md`.
 - **Never extract or reproduce tool call inputs/outputs verbatim.** Summarize what was attempted and what happened.
 - **Never include thinking or reasoning block content.** Claude Code thinking blocks are internal reasoning; Codex reasoning blocks are encrypted. Neither is actionable. The skeleton extractor already strips these. Do not report them if any survived.
-- **Never analyze the current session.** Its conversation history is already available to the caller; the orchestrator already excluded it from the dispatch payload.
+- **Exclude only the Full capture worker's own session when the capture is delegated.** The source session that did the work is primary evidence and may be supplied as a reduced artifact. For a direct Full capture, the orchestrator already has its own session in context and excludes it from the supplemental probe.
 - **Never make claims about team dynamics or other people's work.** This is one person's session data.
-- **Never write any files.** Return text findings only.
+- Write findings to the caller's exact scratch artifact path and return that path once confirmed; return the findings inline if the caller supplied no writable path or the write fails. Never write outside the run directory.
 - **Report technical content, not personal content.** Sessions contain everything: credentials, frustration, half-formed opinions. Use judgment about what belongs in a technical summary and what does not.
 
 ## Time budget

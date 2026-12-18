@@ -41,7 +41,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use an OpenCode-native persistent session only if the host exposes and authorizes an independent session that can manage the group's PR after this turn. An ordinary subagent alone does not supply that lifecycle. Detect existing isolation first; for a new group workspace use `ce-worktree`, a dated `YYYYMMDD-<plan-group-slug>` identity shared by the name and directory under the local `.tmp/` parent, and verify colocation and the exact group base. Follow that skill's collision, retry and retirement rules; preserve an existing workspace's name and any source/PR bookmark.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 

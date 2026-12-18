@@ -7,8 +7,7 @@
   contract.py table [--file F]       the README table, so it never says something else
   contract.py widens --map F --base REF [--head REF]
                                      may a run land this change to a map, or is it the owner's (exit 1)
-  contract.py badge --out F.svg      the "agents welcome" badge
-  contract.py promises [--out D]     the share of promises kept, counted from GitHub
+  contract.py promises               the share of promises kept, counted from GitHub
   contract.py receipts --file F      is every quote behind a drafted term in the source it cites
                 [--contract C]       and does every kind and must name of that draft have one
                 [--public [OUT]]     write the copy that is safe to share: private quotes as pointers
@@ -26,6 +25,8 @@ import re
 import shutil
 import subprocess
 import sys
+sys.dont_write_bytecode = True
+import workspace
 from datetime import date, datetime, timedelta, timezone
 
 PATH = "compound.yaml"
@@ -634,11 +635,10 @@ def _parted(then, now):
 
 def _shown(ref, path):
     """The file at that commit, or None where the commit has none."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
-    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+    if ref.startswith("-") or workspace.revision(ref).returncode != 0:
         raise Unsound(f"{ref!r} is not a commit here")
-    p = git("show", f"{ref}:{path}")
-    return p.stdout if p.returncode == 0 else None
+    p = workspace.show(ref, path)
+    return p.stdout.encode("utf-8", "surrogateescape") if p.returncode == 0 else None
 
 
 def widens(path, base, head=None):
@@ -702,21 +702,21 @@ def _day(text):
 
 
 def _work_tree(folder):
-    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
-    if p.returncode == 0 and p.stdout.strip():
-        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
+    """Distinguish an unreadable repository from a folder outside every repository."""
+    path = workspace.root(folder)
+    if path:
+        return path
     here = os.path.realpath(folder)
     while True:
-        if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+        if any(os.path.lexists(os.path.join(here, meta)) for meta in (".jj", ".git")):
+            raise Unsound(f"JJ cannot establish tracking or ignore state in {here}")
         if os.path.dirname(here) == here:
             return ""
         here = os.path.dirname(here)
 
 
 def _held(here, path):
-    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
+    """How JJ holds a path, asked of the repository the path is in: tracked (in this workspace),
     elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
     real = os.path.realpath(path)
     folder = os.path.dirname(real)
@@ -725,11 +725,23 @@ def _held(here, path):
     top = _work_tree(folder)
     if not top:
         return "outside"
-    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
-    if git("ls-files", "--error-unmatch") == 0:
+    relative = os.path.relpath(real, top)
+    tracked = workspace.tree("@", workspace.literal(relative), cwd=top)
+    if tracked.returncode:
+        raise Unsound(tracked.stderr.strip())
+    if tracked.stdout:
         return "tracked" if top == here else "elsewhere"
-    # Anything but a plain yes, a failed probe included, is a file a commit could take.
-    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+    if any(os.path.lexists(os.path.join(parent, ".gitignore"))
+           for parent in _subdirectories(top, relative)):
+        return "loose"
+    return "ignored" if workspace.ignored(top, relative) else "loose"
+
+
+def _subdirectories(top, relative):
+    folder = top
+    for part in relative.split(os.sep)[:-1]:
+        folder = os.path.join(folder, part)
+        yield folder
 
 
 def receipts(path, contract=None):
@@ -791,9 +803,9 @@ def receipts(path, contract=None):
         if private:
             # The draft is this run's own file. A source another repository already tracks is that repository's own.
             safe = {r["source"]: ("ignored", "outside", "elsewhere"), path: ("ignored", "outside")}
-            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
-            if open_to_git:
-                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them")
+            exposed = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
+            if exposed:
+                flag(name, "private-quote-exposed", f"JJ could include {' and '.join(exposed)} in a commit; keep private receipts where JJ excludes them")
         if not _day(r["when"]):
             flag(name, "bad-date", f"{r['when']!r} is not a day written YYYY-MM-DD")
         if under != "context" and r["who"].strip().casefold() not in may:
@@ -814,7 +826,7 @@ def receipts(path, contract=None):
         found.append({"term": name, "under": under, "source": r["source"], "line": line, "private": private})
         if private:
             return {"where": r["where"], "who": r["who"], "when": r["when"], "private": True}
-        # A path git does not hold exists on this machine alone, so it is not a pointer anyone else can follow.
+        # An untracked path exists on this machine alone, so it is not a pointer anyone else can follow.
         return {k: v for k, v in r.items() if k != "source" or hold(r["source"]) == "tracked"}
 
     filled, ask, share = [], [], []
@@ -868,14 +880,14 @@ def receipts(path, contract=None):
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    p = workspace.gh(*args, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
     if p.returncode != 0:
         raise OSError((p.stderr or p.stdout).strip()[:300])
     return json.loads(p.stdout)
 
 
 def target():
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    url = workspace.remote_url()
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
@@ -991,29 +1003,6 @@ def kept(c, prs, now):
     return good, bad
 
 
-# --- badges --------------------------------------------------------------------------
-
-def esc(t):
-    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
-
-
-def svg(left, right, bg="#9ce5f5", fg="#121212"):
-    a, b = int(len(left) * 7.3) + 22, int(len(right) * 7.3) + 22
-    t = 'font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12.5" font-weight="600"'
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{a + b}" height="28" role="img" aria-label="{esc(left)}: {esc(right)}">'
-            f'<title>{esc(left)}: {esc(right)}</title><rect width="{a}" height="28" fill="#121212"/><rect x="{a}" width="{b}" height="28" fill="{bg}"/>'
-            f'<text x="11" y="18.5" fill="#fff" textLength="{a - 22}" lengthAdjust="spacingAndGlyphs" {t}>{esc(left)}</text>'
-            f'<text x="{a + 11}" y="18.5" fill="{fg}" textLength="{b - 22}" lengthAdjust="spacingAndGlyphs" {t}>{esc(right)}</text></svg>\n')
-
-
-def promise_badge(good, bad):
-    n = good + bad
-    if n < PROMISE_MIN:
-        return svg("promises", "no record yet", "#d1d9e0"), None
-    share = good * 100 // n
-    return (svg("promises kept", f"{share}%", "#1f7a3d", "#fff") if share >= 90 else svg("promises kept", f"{share}%", "#f5c451")), share
-
-
 def table(c):
     say = {"auto": lambda o: "auto-merge", "human": lambda o: f"a human looks, {o['days']} day{'s' if o['days'] != 1 else ''}"}
     cell = lambda t: str(t).replace("|", "\\|").replace("\n", " ")
@@ -1040,9 +1029,7 @@ def main():
     p.add_argument("--map", required=True)
     p.add_argument("--base", required=True)
     p.add_argument("--head")
-    sub.add_parser("badge").add_argument("--out", required=True)
-    p = sub.add_parser("promises")
-    p.add_argument("--out")
+    sub.add_parser("promises")
     p = sub.add_parser("receipts")
     p.add_argument("--file", required=True)
     p.add_argument("--contract")
@@ -1066,11 +1053,6 @@ def main():
             out, code = who()
             print(json.dumps(out, indent=2))
             return code
-        if a.cmd == "badge":
-            with open(a.out, "w", encoding="utf-8") as f:
-                f.write(svg("Compound Engineering", "agents welcome"))
-            print(json.dumps({"wrote": a.out}))
-            return 0
         if a.cmd == "receipts":
             out, share = receipts(a.file, a.contract)
             if share and a.public:
@@ -1087,10 +1069,7 @@ def main():
         since = (now - timedelta(days=PROMISE_DAYS)).date().isoformat()
         prs = outside(repo["full_name"], since)
         good, bad = kept(c, prs, now)
-        image, share = promise_badge(good, bad)
-        if a.out:
-            with open(os.path.join(a.out, "promises.svg"), "w", encoding="utf-8") as f:
-                f.write(image)
+        share = good * 100 // (good + bad) if good + bad >= PROMISE_MIN else None
         print(json.dumps({"kept": good, "broken": bad, "share": share, "days": PROMISE_DAYS, "enough": share is not None}))
         return 0
     except (Unsound, OSError, KeyError, TypeError, ValueError, UnicodeError, subprocess.SubprocessError) as e:

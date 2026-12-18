@@ -204,9 +204,18 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     read_record(path)
 
 
-def github_json(host: str, endpoint: str) -> dict:
+def workspace_path(*args: str, cwd: Path | None = None) -> Path:
+    result = subprocess.run(["jj", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
+    require(result.returncode == 0, result.stderr.strip() or f"jj {' '.join(args)} failed")
+    path = Path(result.stdout.strip())
+    require(path.is_absolute(), f"jj {' '.join(args)} did not return an absolute path")
+    return path
+
+
+def github_json(workspace_root: Path, git_dir: Path, host: str, endpoint: str) -> dict:
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
+        cwd=workspace_root, env={**os.environ, "GIT_DIR": str(git_dir)},
         capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
@@ -218,7 +227,9 @@ def inspect_publication(record: dict) -> dict:
              "head_repo": None, "head_ref": None, "comparison_status": None}
     pr = record["pr"]
     try:
-        fresh = github_json(pr["host"], f"repos/{pr['base_repo']}/pulls/{pr['number']}")
+        workspace_root = workspace_path("workspace", "root")
+        git_dir = workspace_path("git", "root", cwd=workspace_root)
+        fresh = github_json(workspace_root, git_dir, pr["host"], f"repos/{pr['base_repo']}/pulls/{pr['number']}")
         require(fresh.get("number") == pr["number"] and fresh.get("html_url") == pr["url"],
                 "fresh PR host/number/URL differs from the saved PR")
         base = object_value(fresh.get("base"), "fresh base")
@@ -234,7 +245,9 @@ def inspect_publication(record: dict) -> dict:
         if commit is None:
             proof.update(verified=True, reason="saved batch created no fix commit")
             return proof
-        comparison = github_json(pr["host"], f"repos/{proof['head_repo']}/compare/{commit}...{proof['head_sha']}")
+        comparison = github_json(
+            workspace_root, git_dir, pr["host"], f"repos/{proof['head_repo']}/compare/{commit}...{proof['head_sha']}"
+        )
         proof["comparison_status"] = comparison.get("status")
         merge_base = object_value(comparison.get("merge_base_commit"), "comparison merge base")
         require(proof["comparison_status"] in {"ahead", "identical"} and merge_base.get("sha") == commit,
@@ -256,15 +269,25 @@ def main() -> None:
         if command in {"create", "checkpoint"}:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
+    if args.command != "validate":
+        workspace_root = workspace_path("workspace", "root")
+        scratch = workspace_root / ".tmp"
+        require(scratch.resolve() == scratch, "workspace .tmp must not redirect outside its local path")
+        if args.path is not None:
+            path = Path(args.path).absolute()
+            require(path.parent.resolve().is_relative_to(scratch), "handoff parent must be under workspace .tmp")
+        else:
+            scratch.mkdir(exist_ok=True)
+            path = Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback-")) / "pending.json"
+    else:
+        path = Path(args.path).absolute()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):
             pass
         print(json.dumps({"handoff": str(path)}))
         return
-    path = Path(args.path).absolute()
     if args.command in {"validate", "inspect-publication"}:
         record, _ = read_record(path)
     else:

@@ -57,7 +57,7 @@ The brainstorm already confirmed the problem and the WHAT; do not restate them. 
 - Keep each bullet to one sentence a collaborator would say aloud, with no nested bullets. Include only what the user needs to know to judge whether the plan is aimed right: your understanding of the problem and scope (solo) or the plan-specific scope (brainstorm-sourced), and the decisions or assumptions that would change the plan if they were wrong. Everything else belongs in the plan. A larger scope means naming those decisions at a higher level, not adding lines. Nothing goes above the synthesis: no process narration, repo findings, approach pitch, file list, or rationale block.
 - When the session already holds detailed material (research, code, an earlier plan), expect the internal draft to over-share and compress it before stage 2. More context means more to compress, not more to show.
 - If a question genuinely cannot be defaulted, resolve it before presenting the synthesis. Never present the synthesis with open questions beside it.
-- Write the synthesis through the `ce-noslop` skill. Ask for the confirmation open-ended, without an `AskUserQuestion` menu (Interaction Rule 5(a)).
+- Write the synthesis through the `ce-noslop` skill. Ask for confirmation as an open-ended question without a menu (Interaction Rule 5(a)).
 
 ### Confirmation lines
 

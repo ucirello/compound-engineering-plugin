@@ -115,8 +115,10 @@ re-scanning the repo. Do not print the closing summary first.
 **If user selects "Pressure-test the requirements":**
 
 Load the `ce-doc-review` skill, passing the unified plan path as the argument.
-When ce-doc-review returns "Review complete", return to the Phase 4 options
-and re-render the menu (the requirements may have changed, so re-evaluate
+When `ce-doc-review` returns "Review complete" or "Review incomplete", return
+to the Phase 4 options. For "Review incomplete", report the coverage gap it
+identified and leave the next decision to the user. Re-render the menu (the
+requirements may have changed, so re-evaluate
 `Resolve Before Planning`, the software-only condition on the lfg option, and residual findings). If
 residual P0/P1 findings remain unaddressed, include the post-review nudge
 above the menu. Do not show the closing summary yet.
@@ -131,7 +133,7 @@ autonomously — plan, implement (`ce-work` in `return-to-caller` mode), simplif
 independent code review and applied fixes, commit/push/open PR, and CI watch to
 green. Do not also load `ce-work` directly; `lfg` orchestrates it. `lfg` is
 host-agnostic: it works wherever
-skills run (plus `git`/`gh` for the PR and CI steps, which it guards when absent).
+skills run (plus `jj`/`gh` for the PR and CI steps, which it guards when absent; use `GIT_DIR=$(jj git root)` from the absolute target workspace root for repository-scoped `gh`).
 
 Where the host exposes no skill-invocation primitive, print the `lfg <plan-path>`
 invocation for the user to run and note that it will plan, build, review, and

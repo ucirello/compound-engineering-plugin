@@ -1,6 +1,19 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries the route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before determining the test scope (workflow step 2). It carries the local comparison procedure, route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+
+## Resolve the local comparison
+
+From the target's absolute workspace root, resolve and capture the full commit IDs of `main` and the requested head (`@` for the current workspace, or the requested bookmark). For each revision, run `(cd "$workspace_root" && jj log --no-graph -r "$revision" -T 'commit_id ++ "\n"')` and verify it resolves to exactly one commit before comparing. If a bookmark is missing, ambiguous, or conflicted, report the blocker instead of substituting another ref. An empty `@` has the same tree as its parent and does not erase changes between the base and the head.
+
+Use the best common ancestor so changes made only on `main` since divergence do not enter the test scope. With `$main` and `$head` set to those full IDs, capture the one verified merge base as `$base` and list the changed paths:
+
+```bash
+(cd "$workspace_root" && jj log --no-graph -r "heads(::$main & ::$head)" -T 'commit_id ++ "\n"')
+(cd "$workspace_root" && jj diff --from "$base" --to "$head" --name-only)
+```
+
+If there is no unique merge base, report the scope blocker. See the [JJ revset reference](https://docs.jj-vcs.dev/latest/revsets/) and [command reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-diff).
 
 ## Map changed files to routes
 
@@ -32,8 +45,9 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
+cd "$workspace_root" || exit 1
+SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>"
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh")
 if lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
   echo "Server running on port ${PORT}";
 else
@@ -61,7 +75,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots under the workspace's ignored `.tmp/` when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 
@@ -72,7 +86,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 | Payments | "Complete a test purchase in sandbox mode" |
 | SMS | "Verify you received the SMS code" |
 
-Ask the user with the platform's question tool (the list is in SKILL.md step 6), or present numbered options and wait:
+Ask the user with the OpenCode question capability described in SKILL.md step 6, or present numbered options and wait:
 
 ```
 Human Verification Needed

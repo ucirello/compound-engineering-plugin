@@ -7,7 +7,7 @@ This reference owns evidence collection after the app launches.
 Derive the key screens and flows from the user's request and the changed iOS surface. For each one:
 
 - Navigate through the running app and record what was exercised.
-- Capture a descriptively named screenshot of the resulting state.
+- Capture a descriptively named screenshot of the resulting state in the run directory.
 - Check that expected content and controls render without visible error or broken layout.
 - Read the captured simulator logs for crashes, exceptions, error-level messages, and failed network requests attributable to the flow.
 
@@ -18,7 +18,7 @@ A simulated action reporting success is not proof of the expected state change; 
 Simulated taps do not trigger gesture recognizers on SwiftUI `Text` views with inline `AttributedString` links because the link is not exposed as a separate accessibility element. When such a tap reports success but has no visible effect, ask the user to tap the link manually in the simulator. If the target URL is known, this is the direct fallback:
 
 ```bash
-xcrun simctl openurl <device-uuid> <URL>
+(cd "$workspace_root" && xcrun simctl openurl "$device_uuid" "$target_url")
 ```
 
 Record which fallback supplied the verification; do not report the automated tap itself as a pass.
@@ -31,9 +31,9 @@ State the exact action and expected observation, then ask whether it worked. Sta
 
 ## Failure route
 
-For a failed screen or flow, preserve its screenshot, relevant logs, and reproduction steps. Ask whether to investigate now or continue testing the remaining scope without investigation. That routing choice does not change the observed `FAIL`.
+For a failed screen or flow, preserve its screenshot, relevant logs, and reproduction steps in the run directory. Ask whether to investigate now or continue testing the remaining scope without investigation. That routing choice does not change the observed `FAIL`.
 
-- **Investigate now:** invoke `ce-debug` with the failure evidence and simulator reproduction context. Narrow its inherited authority to diagnosis and any fix the user approves at `ce-debug`'s informed fix gate, with no commit, push, or PR authority. Let it complete its owned quality and summary work, then return here. Only an applied fix triggers rebuild and retest. Derive any replacement status from the completed retest evidence; until that evidence exists, retain `FAIL` and continue the remaining scoped checks.
+- **Investigate now:** load `ce-debug` with OpenCode's skill tool and follow it with the absolute target root, failure evidence paths, and simulator reproduction context. Narrow its inherited authority to diagnosis and any fix the user approves at `ce-debug`'s informed fix gate, with no commit, push, or PR authority. Let it complete its owned quality and summary work, then return here. Only an applied fix triggers rebuild and retest. Derive any replacement status from the completed retest evidence; until that evidence exists, retain `FAIL` and continue the remaining scoped checks.
 - **Continue without investigation:** retain `FAIL`, preserve the observed failure evidence in its notes, and proceed with the rest of the scoped checks.
 
 ## Cleanup and summary

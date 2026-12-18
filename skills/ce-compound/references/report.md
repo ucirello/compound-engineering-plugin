@@ -49,6 +49,8 @@ Documentation complete
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
+When Full ran for an interactive parent with a passed source session, include `Compound Pack destination: <not applicable | eligible writable pack(s) and default learning path, offer skipped>` before the terminal signal. Assess eligibility under `references/assembly.md`; an offer the user never saw must not be reported as declined.
+
 **A lesson that came back** (`references/form.md`). When a stronger form replaced the learning, `Moved:` names the learning, what happened to it, and the path of the form that now holds the rule; `Also written:` names that form, a pack rule included; and `Overlap:` reads `high — moved up a form` even when no learning remains. When no stronger form was written and validated, `Overlap:` reads `high — existing doc updated` and `Moved:` reads `none — <why no stronger form was written>`. A rule for a pack this checkout does not own goes on `Recommended form:` as `pack rule (pack: <id>)`, followed by the whole rule file, frontmatter and body, as text its owner can paste. That text comes before the terminal signal.
 
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
@@ -61,6 +63,10 @@ conversation history" or "solution not yet verified">
 
 Documentation skipped
 ```
+
+### Interactive parent after a delegated Full capture
+
+Relay the worker's report and exact learning doc path (or say no doc was written). The parent does not run Full again or edit the learning doc. Offer the interactive-only steps the worker reported as applicable and skipped: show the discoverability instruction-file edit and obtain consent as in `references/refresh-and-discoverability.md`, and offer the Compound Pack destination using the eligibility, writable-root checks, and consent in `references/assembly.md`. If the user selects a pack, arrange the placement of the validated learning with their consent; do not rerun capture or rewrite the learning in the parent. Leave the default destination when the user declines.
 
 ### Interactive mode
 

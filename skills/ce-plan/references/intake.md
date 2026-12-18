@@ -111,6 +111,8 @@ If the bootstrap reveals that a different workflow would serve the user better:
 
   Reading code at another path is fine in principle — that's just file access. The harm to avoid is silent operation on the wrong repo, especially writing the plan doc somewhere it won't be discovered (a busyblock plan landing in `cli-printing-press/<root>/plans/` is a discoverability disaster). The announcement requirement makes the target visible; defaulting to the target repo for both investigation and outputs respects the user's stated intent (they named that repo); the orthogonal ce-debug menu keeps the skill-choice question clean.
 
+  Resolve the named repository's absolute JJ workspace root before running its repository commands. Start subsequent shell operations there and pass that absolute root to researchers; never keep operating from the original workspace after switching the planning target.
+
   The accessibility classification is conservative and may under-suggest in monorepos, dependency bugs, or after renames. Users can always invoke `ce-debug` manually.
 
   **Headless mode**: skip the `ce-debug` suggestion menu entirely; default to continuing with `ce-plan` (the user's explicit invocation). There is no synchronous user to choose between skills, and switching to `ce-debug` automatically would change the skill mid-run without authorization.

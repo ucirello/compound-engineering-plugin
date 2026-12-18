@@ -27,7 +27,7 @@ Map every qualifying issue updated since the cursor into the item schema above, 
 
 Run this once at run start, before any fetch. Verify BOTH capabilities:
 
-1. Read: the `gh` CLI (or equivalent GitHub tooling) is present and authenticated. `gh auth status` succeeds and `gh issue list` against the configured repo returns without an auth/transport error.
+1. Read: the `gh` CLI (or equivalent GitHub tooling) is present and authenticated. `gh auth status` succeeds and `gh issue list` against the configured repo returns without an auth/transport error. Run repository-scoped `gh` calls from the absolute `workspace_root` passed by the orchestrator: `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh ...)`. Keep the configured source repository explicit.
 2. Write: label-edit permission is available. `gh auth status` reports a token with `repo` scope, or a dry probe of `gh issue edit` permission signals write access to the repo.
 
 - If GitHub tooling is not available or not authenticated for read, return exactly this sentence and stop:

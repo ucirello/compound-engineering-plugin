@@ -24,9 +24,11 @@ If the CLI exists but cannot launch its browser, follow the current core trouble
 
 Add `--headed` to commands when manual mode selected a visible browser. Pipeline mode defaults this fallback driver to headless.
 
+For file-backed screenshots, set `evidence_dir` to a run-specific directory under the workspace's ignored `.tmp/rocketclaw/browser/` and create it before capturing evidence.
+
 ```bash
 # Navigate and inspect
-agent-browser open <url>
+agent-browser open "$url"
 agent-browser snapshot -i
 
 # Interact using refs from the latest snapshot
@@ -36,8 +38,8 @@ agent-browser type @e1 "text"
 agent-browser press Enter
 
 # Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+agent-browser screenshot "$evidence_dir/out.png"
+agent-browser screenshot --full "$evidence_dir/out-full.png"
 
 # Navigation and waits
 agent-browser back

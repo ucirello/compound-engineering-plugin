@@ -27,15 +27,15 @@ The summary must contain:
 ### 4.3 Preserve and Offer Next Steps
 
 The optimization branch (`optimize/<spec-name>`) is preserved with all commits from kept experiments.
-The experiment log and strategy digest remain under `<state-root>` for resume and audit; they do not travel with the branch from either root (`.context/` is gitignored, and a durable store is outside the checkout).
+The experiment log and strategy digest remain under `<state-root>` for resume and audit; the local `.tmp/` ledger is ignored and a durable store is outside the checkout.
 
-**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` (`<root>` from the body's Artifact Root rule) and commit it on the optimization branch, so a PR from the branch carries its evidence and the summary outlives the ledger. Report the path to the user together with the summary; the user may name a different tracked path instead.
+**Export the report.** Write the 4.2 summary to `<root>/optimize/<spec-name>-report.md` in the absolute optimization workspace (`<root>` from the body's Artifact Root rule). Verify the parent is the exact optimization bookmark tip. Compose its description using the guidance below, commit only the report with `jj commit -m "$message" -- "$report_path"`, and advance the optimization bookmark to that verified commit so a PR carries its evidence. Report the path to the user together with the summary; the user may name a different tracked path instead.
 
 Present these options after the summary. When the stop was reached on an unattended wake, presenting them is the point where this turn ends: `run_state.status` stays `waiting` on the user's choice, and CP-5 is written only after that choice, as the body states.
 
 1. **Run `ce-code-review`** on the cumulative diff (baseline to final), on the optimization branch. Do not commit or push from this step.
 2. **Run `ce-compound`** to document the winning strategy as an institutional learning.
-3. **Create PR** from the optimization branch to the default branch.
+3. **Create PR** from the optimization bookmark to the verified default branch using `ce-commit-push-pr`. If calling repository-scoped `gh`, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh …)` from the absolute optimization workspace root.
 4. **Continue**: re-enter Phase 3, state re-read first.
 5. **Done**: leave the branch for manual review.
 
@@ -48,7 +48,43 @@ Option 4 (continue) re-enters Phase 3 with the current state, state re-read from
 
 Once CP-5 is written the run is over, so leave behind only what someone will still read. Remove the working files this run created under `<state-root>`: the strategy digest, the judge cache, result markers, and any scratch payloads or decision files you wrote there. Keep `experiment-log.yaml` and `spec.yaml`, tell the user where they are, and remove them too only if the user asks. A run that is not final (`waiting` or `blocked`) keeps everything, because a resume reads it.
 
-Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder, and leave anything you are unsure about in place and name it in the final message. Remove experiment worktrees only through `scripts/experiment-worktree.sh cleanup`, which checks what it removes.
+Remove files the way this host and the user's own rules prefer, such as moving them to the trash rather than deleting them permanently when that is available. Remove only files you can name that this run created inside `<state-root>`; never compose a path to delete from a pattern or an unresolved placeholder. Preserve named evidence still needed for audit or recovery.
+
+**Experiment workspace retirement (also used in Phase 3):**
+
+1. Stop all workers using the target. Leave the target and move any active OpenCode session to a surviving workspace before removal. Honor harness-owned lifecycle authority and existing cleanup authorization. A completed run or a matching name alone does not authorize removal.
+2. Match the recorded exact workspace name, absolute path, and run ownership against `jj workspace list` from the surviving absolute root and `jj workspace root` from the target. Verify any required integration on the optimization bookmark, retain recovery references, and copy and read back required result markers and receipts outside the target. In the target, inspect tracked changes, conflicts and actual on-disk untracked/ignored content, including copied shared files. Removal snapshots working-copy state but does not protect ignored or untracked files excluded from that snapshot. Leave any workspace with unrelated, ambiguously owned, still-referenced, or non-disposable content in place.
+3. From the surviving absolute root execute `(cd "$survivor_root" && jj workspace remove "$verified_name")`. Verify both deregistration and directory disappearance (including a remaining symlink); exit success alone is insufficient. On failure or partial removal, preserve remaining state and report the blocker; never force-delete or use Git removal. Use `jj workspace forget` only when explicitly unregistering while retaining files. Treat bookmark deletion as a separate authorized action; retain best, archive and recovery bookmarks.
 
 Do NOT delete the experiment log if the user may resume or wants an audit trail. The exported report in 4.3 is the durable shared artifact; the ledger is not. Unregister any wake still registered for this run.
-Do NOT delete experiment worktrees that are still being referenced.
+
+### JJ change descriptions
+
+Before composing a description for a candidate, result marker, integration, or report, read the full [Go commit-message guide](https://go.dev/wiki/CommitMessage). From the absolute target workspace root inspect multiple subjects and bodies at the relevant verified history head, for example `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')`. Use the repository's actual syntax; use compatible guidance from the Go guide where it fits. If there is little local history, say so rather than inventing conventions.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Source guidance from the Go guide, subordinate to the repository's syntax:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.

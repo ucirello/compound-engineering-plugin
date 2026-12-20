@@ -2,15 +2,17 @@
 
 Required read before dispatching any query.
 
-Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran, re-apply the ordinary-key cascade (local then tracked) so edits accepted during its review step are picked up.
+Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran in a workspace, re-apply the ordinary-key cascade (local then shared) so edits accepted during its review step are picked up. Outside a workspace use the in-memory settings.
 
 ## Dispatch
 
-Run these in **parallel** (different tools, no shared load):
+Call the configured read-only data-source tools directly from OpenCode. Run independent calls in **parallel** (different tools, no shared load):
 
 - Product analytics query (primary event count, value-realization count, completions, conversion ratios) over the window
 - Application tracing query (error counts by category, latency distribution, top error signatures) over the window
 - Payments query, if configured (new customers, churn, revenue delta) over the window
+
+If a configured source is unavailable, identify the missing data in the report rather than substituting another source.
 
 Run these **serially**, after the parallel batch:
 

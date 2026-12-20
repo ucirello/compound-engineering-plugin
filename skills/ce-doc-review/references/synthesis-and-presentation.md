@@ -69,7 +69,7 @@ When findings merge:
 
 Agreement can strengthen the evidence but does not make an issue important. Raise confidence by at most **one anchor step** only when the combined evidence meets the next level's definition. Several reviewers noticing a nit does not make it worth fixing. A significant defect needs no second vote to be retained.
 
-For local personas, independence requires separate dispatched contexts; an inline fallback cannot trigger anchor promotion. Cross-model corroboration requires `independence_verified: true`, at least one in-process contributor, and an independence-verified peer. A missing or false flag cannot trigger anchor promotion. Cursor default/Auto is not verified independence unless the run recorded which model actually answered. Peer-only agreement never promotes, and additional peers never stack the promotion.
+For ordinary personas, independence requires separate native dispatched contexts; an inline fallback cannot trigger anchor promotion. Cross-model promotion requires a separately dispatched ordinary contributor and a peer whose `independence_verified: true` was established against that contributor's actual serving identity as described in `references/cross-model-review.md`. Peer-only agreement never promotes, and additional peers never stack the promotion.
 
 Record any justified promotion with the finding, naming the cross-model reviewer and its verified model or route. It is internal evidence and is not rendered. Keep the stored reviewer identities. Findings dropped at anchors 0/25 do not return through agreement. Corroboration never grants permission to apply fixes: the limits on peer-only findings in 3.6 (Resolve Who Can Choose the Fix) and 3.7 (Route by Autofix Class) still apply.
 
@@ -284,13 +284,16 @@ Omit any section with zero items; Coverage follows the same condition as the int
 **Deliver the result through a file.** Write the block, exactly as specified, to `result.md` in a private run directory, then print only the three lines below as your final output. Create the directory with this block (`<run-id>` is the current date and time plus a short random suffix, e.g. `20261030-0114-a3f9c1`):
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-RUN_DIR="$SCRATCH_ROOT/ce-doc-review/<run-id>"; (umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1; echo "$RUN_DIR"
+# Run from the absolute workspace root, or the absolute local working directory outside a workspace.
+umask 077
+SCRATCH_ROOT="$PWD"
+for component in .tmp rocketclaw doc-review; do
+  SCRATCH_ROOT="$SCRATCH_ROOT/$component"
+  [ -d "$SCRATCH_ROOT" ] || mkdir -p "$SCRATCH_ROOT" || exit 1
+  [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] || exit 1
+done
+RUN_DIR=$(mktemp -d "$SCRATCH_ROOT/<run-id>.XXXXXX") || exit 1
+printf '%s\n' "$RUN_DIR"
 ```
 
 ```
@@ -301,7 +304,7 @@ Review complete
 
 Name only the counts that are non-zero, and say "no open items" when nothing remains. If the file cannot be written, print the whole block in the chat instead; a caller must always receive the result one way or the other.
 
-When a trio lens was activated, keep `peer.outcome` even though empty sections are omitted; omit it and its lens lines when none was. The owed lenses are each activated trio lens plus the whole-doc sweep. Write `peer.outcome: folded` only when every owed lens folded a different-provider peer artifact. Any other result, including a peer that started and then failed or timed out, is `peer.outcome: in-process-fallback`. Under it, give each owed lens that did not fold exactly one line, chosen by whether there is positive evidence that its peer did not run: it never started, the script skipped it, or the worker reported the transport unavailable before egress. With that evidence, use the not-run line with the observed reason: `<lens>: in-process fallback (cross-model peer not run: <reason>)` for a trio lens, and `whole-doc: not run (cross-model peer not run: <reason>)` for the whole-doc sweep, which has no in-process reviewer. Without it, the peer ran or may have run, so use `cross-model <lens> peer: <what happened to the peer's result>`: the job's terminal state (`failed`, `timeout`, `died-without-result`), or what kept a finished result from folding, such as no usable output or a read the runner could not verify.
+When the cross-model pass was owed, keep `peer.outcome` even though empty sections are omitted; otherwise omit it and its lens lines. Write `peer.outcome: folded` only when every activated peer lens and the whole-doc sweep yielded a usable, verified different-provider result, including valid empty findings. Otherwise keep the caller-facing `peer.outcome: in-process-fallback` status and give each missing lens one line. Use `<lens>: in-process fallback (cross-model peer not run: <reason>)` only if its ordinary review actually covered it; if ordinary coverage is missing too, name both gaps. For a sweep that never started use `whole-doc: not run (cross-model peer not run: <reason>)`. For a peer that started or might have started, use `cross-model <lens> peer: <what happened to the peer's result>`, including an unverified serving identity or route. The aggregate fallback status does not imply replacement coverage for the sweep.
 
 **Count findings by their final route.** Obligations still awaiting grouped confirmation count as proposed fixes; grouping changes presentation, not the count. Obligations already applied count only as applied fixes. Do not export a separate obligation count: the caller uses the proposed-fixes count to detect pending approval, so it must include every pending edit and exclude edits that already landed.
 

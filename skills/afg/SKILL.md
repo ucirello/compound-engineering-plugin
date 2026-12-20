@@ -14,7 +14,7 @@ argument-hint: "[setup | welcome | next | status | dry-run | answer <item> | pau
 
 ## Settings first
 
-Run the policy check before anything else:
+Run the policy check from the absolute JJ workspace root:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

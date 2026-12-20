@@ -8,7 +8,7 @@
     "voice": {
       "type": "string",
       "minLength": 1,
-      "description": "Short identity for the peer voice; the worker namespaces it to the provider."
+      "description": "Short label for the peer voice; the coordinator records trusted route and model metadata separately."
     },
     "position": {
       "type": "string",
@@ -44,13 +44,6 @@
     "final": {
       "type": "boolean",
       "description": "true when position is your settled answer (a settled Blocked verdict counts); false when you have not finished inspecting and position is a placeholder."
-    },
-    "cross_model_route": { "type": "string" },
-    "cross_model_target": { "type": "string" },
-    "cross_model_harness": { "type": "string" },
-    "serving_family": { "type": "string" },
-    "model_requested": { "type": "string" },
-    "model_actual": { "type": "string" },
-    "independence_verified": { "type": "boolean" }
+    }
   }
 }

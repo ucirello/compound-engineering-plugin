@@ -2,6 +2,8 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
+**Required capability:** before using any mutating recipe, verify the installed manager supports that operation on an adopted colocated JJ workspace without switching/resetting its checkout behind JJ or dropping workspace changes. Read-only membership alone does not establish this. If that support is unavailable or unknown, treat mutation/land as a stack `needs-human` blocker before delegating a push, changing layers, or landing; don't substitute unmanaged history or merge operations. A clean workspace and manager confirmation do not override this gate.
+
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
 ## After an owned push on the active layer (dependents exist)
@@ -11,15 +13,11 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote exact bookmark names. On conflict use the verified manager's abort operation and surface a needs-human / stack-sync residual.
 
 ## Check out a layer on a fresh checkout
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Resolve the explicit PR number in the manager's ordered view, align using JJ as in `references/setup.md`, then verify the manager still recognizes the active layer. If it can't identify the layer without replacing the JJ checkout, stop at the capability blocker.
 
 ## Discover order / next open layer
 

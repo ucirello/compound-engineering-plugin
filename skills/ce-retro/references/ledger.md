@@ -2,6 +2,8 @@
 
 The ledger is how later runs grade what landed and avoid re-proposing what the user turned down. The bundled `scripts/retro-state.py` is its only writer. Run its subcommands with the same `SKILL_DIR` and interpreter lines `references/sessions-and-window.md` uses, and see `--help` for flags and input shape.
 
+If an older ledger is known or indicated and its state has not been safely reconciled with the JJ ledger, leave both ledgers intact. Do not run `record` or `record-run`, apply changes, or route items. Continue with read-only analysis and report the unresolved ledger history as the reason apply was blocked, as described in `references/sessions-and-window.md`.
+
 ## Decision records
 
 Record one decision per item with `record`, after its outcome is known. It reads one JSON object on stdin with `target`, `kind`, `state`, `session_ids`, `harness`, and either `signal` or `reason`:

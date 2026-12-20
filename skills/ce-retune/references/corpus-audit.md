@@ -16,13 +16,13 @@ Two waves, one agent per unit each way.
 
 1. The project's own documented learnings and solution docs.
 2. The test suite. Grep a distinctive substring of the target text.
-3. Version history. Run `git log -S '<substring>'` for the commit that introduced the line, then read that commit message and the PR it belongs to.
+3. Version history. From the absolute root of the verified history workspace, enumerate ancestors of the relevant corpus revision with `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -T 'commit_id ++ "\n"' -- "$target_path")`. For candidate revisions, study `(cd "$workspace_root" && jj diff -r "$candidate" --git -- "$target_path")`; verify the introduction by comparing literal occurrence counts in the before and after file contents with `jj file show -r` at the same root. Follow verified earlier paths through renames and inspect the actual parents at merges; a patch's context line alone is not provenance. Read the introducing revision's full description with `(cd "$workspace_root" && jj log --no-graph -r "$candidate" -T description)`, and inspect the associated PR when its identity is verified: `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr_number")`. Record the revision range, paths, and any unavailable evidence in `sources_searched`.
 
-Source 3 is unavailable in a corpus checkout with no history, which is the normal shape of an installed or vendored copy. A defender working without history must say so in `sources_searched` and cannot return `cut` on the strength of the other two alone. That combination is "no provenance found in two of three sources", which is a verification task, not a cut. Point defenders at a checkout that has history, or record the whole audit's provenance basis as partial.
+Source 3 is unavailable in a corpus checkout with no history, which is the normal shape of an installed or vendored copy. A defender working without history, or unable to verify the relevant history or path, must say so in `sources_searched` and cannot return `cut` on the strength of the other two alone. That combination is a verification task. Point defenders at a checkout with verified history, or record the audit's provenance basis as partial.
 
 **Pipeline the waves.** Start a unit's defense as soon as its proposal set returns. Do not wait for wave 1 to finish; the two waves share no state across units. It is 2N dispatches on N units, so plan the wave count against the host's concurrency cap (`references/workflow-shapes.md`).
 
-Keep defenders on a capable model tier. A defender that cannot read a test suite and reconstruct intent from a commit message returns "no provenance found" for everything, which silently converts the audit into a demolition.
+Keep defenders on a capable model tier, following the native OpenCode permission and model rules in `references/workflow-shapes.md`. If the permitted inherited model is unsuitable and the required tier cannot be selected, report the uncovered units and stop the audit. A defender that cannot read a test suite and reconstruct intent from a commit message returns "no provenance found" for everything, which silently converts the audit into a demolition.
 
 ## Finding schema
 
@@ -125,4 +125,4 @@ Expect roughly half of `reduce` items to be pinned by a test asserting exact str
 - **A cut with no provenance found after a real search is a confident cut. A cut the defender saves with a citation is off the list.** Do not relitigate a defended keep.
 - **Absence of evidence is weaker than the project's own standard for a change.** Where the guidance requires a reproduced failure or an exact failing path, a search that found nothing is a verification task, not a change. Say which of your cuts rest on that weaker basis.
 
-Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and git history. Expect the audit to contradict the premise you started with. That is its value.
+Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and JJ history. Expect the audit to contradict the premise you started with. That is its value.

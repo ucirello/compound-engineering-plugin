@@ -103,8 +103,8 @@ Record each answer on the term or gap it answers: add an `answered` field that h
 
 ## Where receipts live
 
-Receipts stay out of `compound.yaml`. The draft and the saved copies live where git ignores them. That is `.context/compound-engineering/afg/record/` in the repository's main checkout when git ignores that folder, and otherwise a private folder outside any checkout. Never edit an ignore file to make room for them.
+Receipts stay out of `compound.yaml`. Use `.tmp/rocketclaw/afg/record/` in the registered default JJ workspace when an explicit root ignore rule covers `.tmp/`; otherwise use a private local `.tmp/` directory outside every checkout. Never edit an ignore file to make room for receipts.
 
-A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when the draft, or the saved copy the quote came from, sits where git could commit it.
+A quote is private unless its source is tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote if JJ could snapshot the draft or its saved source.
 
 Once the owner has approved the contract, `contract.py receipts --file <draft> --public` writes the copy that is safe to share. It writes that copy as `welcome.receipts.json`, beside `compound.yaml`, and prints its name as `wrote`. In that copy a private receipt keeps its `where`, `who` and `when` and loses its `quote`. Every other field is copied as it was written. Write `says`, `acted`, `differs` and a gap's `ask` in the run's own words, so that the copy repeats none of a private quote's words. That copy is the only receipts file that is ever committed.

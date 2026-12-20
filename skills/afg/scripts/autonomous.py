@@ -13,8 +13,7 @@ Every subcommand prints one JSON object. Exit statuses:
   3  the repository, GitHub, or the store could not be read or written
 Anything unreadable denies. --dry-run evaluates and writes nothing.
 
-Store: <main checkout>/.context/compound-engineering/afg/, shared by every
-linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
+Store: <default JJ workspace>/.tmp/rocketclaw/afg/, shared by every linked workspace.
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
                 main-check, looked, blocked, chose, audit, flags,
@@ -52,6 +51,8 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
 import page  # noqa: E402
 import upstream  # noqa: E402
+import vcs  # noqa: E402
+from vcs import STORE_PARTS  # noqa: E402
 import usage  # noqa: E402
 
 LEASE_TTL = timedelta(hours=3)
@@ -141,8 +142,8 @@ TOKEN_HEX = 16
 
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
-    ("judge", rf"^(?:{re.escape(contract.PATH)}|{re.escape(contract.OLD)})$|^\.github/promises\.svg$"),
-    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|compound-engineering|claude|codex|cursor|agents|vscode|devcontainer)/"),
+    ("judge", rf"^(?:{re.escape(contract.PATH)}|{re.escape(contract.OLD)})$"),
+    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|rocketclaw|claude|codex|cursor|agents|vscode|devcontainer)/"),
     ("judge", r"(^|/)(\.gitlab-ci\.ya?ml|\.travis\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|appveyor\.yml|\.drone\.yml)$|(^|/)\.githooks/"),
     ("judge", r"(^|/)(karma\.conf\.[^/]+|\.mocharc[^/]*|\.eslintrc[^/]*|phpunit\.xml[^/]*|[^/]*\.workspace\.[^/]+|jest\.setup\.[^/]+|tsconfig[^/]*\.json|turbo\.json|nx\.json|build\.gradle[^/]*|\.swcrc|biome\.jsonc?)$"),
     ("judge", r"(^|/)(\.pnpmfile\.c?js|pnpm-workspace\.yaml|build\.rs|gradlew[^/]*|pom\.xml|noxfile\.py|cmakelists\.txt|taskfile\.ya?ml|deno\.jsonc?|\.?mise\.toml|\.envrc|\.cursorrules|claude\.local\.md|action\.ya?ml|\.releaserc[^/]*)$|(^|/)(\.yarn|\.cargo|\.mvn)/"),
@@ -179,8 +180,7 @@ LOCKFILE = re.compile(r"(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\
 VERSION = re.compile(r"v?\d+(?:\.\d+)+(?:[-+.][0-9A-Za-z.-]+)?")
 
 
-class Failure(Exception):
-    pass
+Failure = vcs.Failure
 
 
 # What a read raises when a fact is missing, malformed or out of reach.
@@ -220,19 +220,14 @@ def _env():
 
 def run(args, cwd=None, timeout=180):
     try:
-        p = subprocess.run(args, cwd=cwd, env=_env(), capture_output=True, timeout=timeout)
+        cwd = os.path.realpath(cwd or os.getcwd())
+        env = vcs.gh_env(cwd, _env()) if args[0] == "gh" else _env()
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=timeout)
         # Decoded here so a carriage return inside a line is kept, not turned into a line end.
         p.stdout, p.stderr = (x.decode("utf-8", "surrogateescape") for x in (p.stdout, p.stderr))
         return p
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Failure(f"{args[0]} could not run: {e}")
-
-
-def git(*args, cwd=None, check=True):
-    r = run(["git", *args], cwd=cwd)
-    if check and r.returncode != 0:
-        raise Failure(f"git {' '.join(args[:3])}: {r.stderr.strip()}")
-    return r
 
 
 def gh(*args):
@@ -272,10 +267,7 @@ def gh_list(repo, kind, number, what):
 
 class Repo:
     def __init__(self):
-        common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-        self.common = os.path.realpath(common)
-        first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
-        self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
+        self.main = vcs.main_root()
         self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
         self.beginning = False
 
@@ -294,7 +286,7 @@ class Repo:
             self._gh = (self.upstream["parent"], self.upstream["parent_default"])
         if self._gh is None:
             # Policy and code come from origin, so GitHub facts must be about origin too.
-            url = git("config", "--get", "remote.origin.url", check=False).stdout.strip()
+            url = vcs.remotes(self.main).get("origin", "")
             m = re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
             if not m:
                 raise Failure("origin is not a GitHub repository URL")
@@ -333,31 +325,36 @@ class Repo:
         if self.onto == self.default:
             return self.policy_tip(fresh)
         if fresh or self._land_tip is None:
-            ref = f"refs/remotes/origin/{self.onto}"
-            git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{self.onto}:{ref}")
-            self._land_tip = git("rev-parse", ref).stdout.strip()
+            self._land_tip = vcs.fetch(self.onto, cwd=self.main)
         return self._land_tip
 
     def policy_tip(self, fresh=False):
         """The tip of the default branch, where policy, the contract and maps are read."""
         if fresh or self._tip is None:
-            ref = f"refs/afg/parent/{self.default}" if self.upstream else f"refs/remotes/origin/{self.default}"
             kept = upstream.kept_tip(sys.modules[__name__], self) if self.upstream else None
             if kept:
                 self._tip = kept
                 return kept
-            if self.upstream:
-                upstream.plain(sys.modules[__name__], ref)
-            git("fetch", "--quiet", "--no-tags", self.upstream["parent_url"] if self.upstream else "origin", f"+refs/heads/{self.default}:{ref}")
-            self._tip = git("rev-parse", ref).stdout.strip()
+            remote = upstream.parent_remote(sys.modules[__name__], self) if self.upstream else "origin"
+            self._tip = vcs.fetch(self.default, remote, self.main)
         return self._tip
 
     def fetch_pr(self, number, expected):
-        ref = f"refs/afg/pr-{number}"
-        git("fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:{ref}")
-        got = git("rev-parse", ref).stdout.strip()
-        if got != expected:
-            raise Failure(f"fetched head {got[:12]} is not {expected[:12]}")
+        pr = gh_json("api", f"repos/{self.name}/pulls/{number}")
+        head = pr["head"]
+        if head["sha"] != expected:
+            raise Failure("PR head moved")
+        if vcs.known(expected, self.main):
+            return
+        source = head.get("repo") or {}
+        remote = next((name for name, url in vcs.remotes(self.main).items()
+                       if url in {source.get("clone_url"), source.get("ssh_url")}), None)
+        if source.get("full_name", "").lower() == self.name.lower():
+            remote = "origin"
+        if not remote:
+            raise Failure("the PR head is absent locally and its verified repository has no configured JJ remote")
+        if vcs.fetch(head["ref"], remote, self.main) != expected:
+            raise Failure("fetched PR branch is not at the verified head")
 
 
 # --- policy ------------------------------------------------------------------
@@ -527,12 +524,11 @@ def load_policy(repo):
     global ONTO
     ONTO, repo._onto = None, repo.default
     tip = repo.policy_tip()
-    path = ".compound-engineering/config.yaml"
-    listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
-    team_text = git("show", f"{tip}:{path}").stdout if listed else ""
+    path = ".rocketclaw/config.yaml"
+    team_text = vcs.file_text(tip, path)
     local_text = ""
     if repo.main:
-        local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml")
+        local = os.path.join(repo.main, ".rocketclaw", "config.local.yaml")
         if os.path.isfile(local):
             with open(local, encoding="utf-8") as f:
                 local_text = f.read()
@@ -577,13 +573,11 @@ def load_policy(repo):
         # Hosted CI that does not run says nothing. Its own failures still count.
         p["autonomous_ci"] = "if-running"
     def at_tip(name):
-        if modes.get(name, "100644") not in ("100644", "100755"):
+        entries = vcs.files(tip, name)
+        if entries and entries.get(name, ("tree", ""))[0] != "file":
             raise contract.Unsound(f"{name} is a link or a folder")
-        return git("show", f"{tip}:{name}").stdout if name in modes else None
+        return vcs.show(tip, name) if entries else None
     try:
-        # One listing for both names: {path: mode} of those the tip holds at its root.
-        listed = git("ls-tree", "--full-tree", tip, "--", contract.OLD, contract.PATH).stdout.splitlines()
-        modes = {row.split("\t", 1)[1]: row.split()[0] for row in listed}
         p["contract"] = contract.contract_of(at_tip)
     except (contract.Unsound, UnicodeError) as e:
         # A contract that says something this cannot read permits nothing.
@@ -662,10 +656,10 @@ def gap_denial(a, repo, policy):
     if not path:
         return (["gap-without-map"], {}) if a.gap else None
     try:
-        entry = git("ls-tree", "--full-tree", repo.policy_tip(), "--", path).stdout.split()
-        if not entry or entry[0] not in ("100644", "100755"):
+        tip = repo.policy_tip()
+        if vcs.files(tip, path).get(path, ("", ""))[0] != "file":
             raise contract.Unsound("it is not a file on the default branch")
-        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(git("show", f"{repo.policy_tip()}:{path}").stdout))]
+        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(vcs.show(tip, path)))]
     except (contract.Unsound, UnicodeError) as e:
         return ["map-unreadable"], {"map": path, "detail": str(e)}
     if a.gap in open_now:
@@ -698,9 +692,13 @@ def level_for(policy, motion, author, landed):
 # --- store -------------------------------------------------------------------
 
 def store_dir(repo, create=True):
-    base = repo.main or repo.common
-    parts = ([".context"] if repo.main else []) + ["compound-engineering", "afg"]
+    base = repo.main
+    parts = STORE_PARTS
     path = base
+    if create and not vcs.tmp_ignored(base):
+        raise Failure(f"an explicit root ignore rule is required for {os.path.join(base, '.tmp')}")
+    if create and vcs.files("@", "/".join(parts), base):
+        raise Failure(f"the AFG store must not contain tracked paths: {os.path.join(base, *parts)}")
     for part in parts:
         path = os.path.join(path, part)
         if os.path.islink(path):
@@ -816,7 +814,9 @@ def machine_turn(repo, token, seconds, alone=False):
     """
     if fcntl is None or not hasattr(os, "getuid"):
         raise Failure("file locking is unavailable")
-    path = os.path.join(os.environ.get("AFG_TURN_DIR") or "/tmp", f"afg-line-{os.getuid()}.lock")
+    lock_dir = os.path.realpath(os.environ.get("AFG_TURN_DIR") or os.path.expanduser("~/.tmp/rocketclaw/afg"))
+    os.makedirs(lock_dir, mode=0o700, exist_ok=True)
+    path = os.path.join(lock_dir, f"afg-line-{os.getuid()}.lock")
     more, fd, ticket = [], os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), 0o600), None
     try:
         if os.fstat(fd).st_uid != os.getuid():
@@ -1018,7 +1018,7 @@ def allowance_reasons(repo, rows):
     if given["state"] != "current":
         return [f"allowance-{given['state']}"]
     if "tokens" in given:
-        used = usage.spent([repo.main or repo.common, *note_worktrees(repo)], given["granted_at"])
+        used = usage.spent([repo.main, *note_worktrees(repo)], given["granted_at"])
         if used is not None and used >= given["tokens"]:
             return ["allowance-tokens-spent"]
     return ["allowance-spent"] if len(active_work(rows)) >= given["jobs"] else []
@@ -1090,13 +1090,10 @@ def joined_work(rows, merges, subjects, cwd=None):
         joined = adoption.get("joined")
         if joined is None:
             # Early ledgers predate joined. The commit header also works in a shallow clone.
-            obj = git("cat-file", "commit", sha, cwd=cwd, check=False)
-            if obj.returncode:
+            if not vcs.known(sha, cwd):
                 unreadable.add(sha)
                 continue
-            header = obj.stdout.partition("\n\n")[0]
-            parents = [line[7:] for line in header.splitlines() if line.startswith("parent ")]
-            joined = parents[1:]
+            joined = vcs.parents(sha, cwd)[1:]
         elif not isinstance(joined, dict):
             raise Failure("ledger contains unreadable joined commits")
         included.update(same_job.intersection(joined))
@@ -1126,11 +1123,11 @@ def landed_count(repo, rows, motion):
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
     merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
-    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01",
-              *dict.fromkeys((repo.tip(), repo.policy_tip()))).stdout
+    log = vcs.log(f"::({repo.tip()} | {repo.policy_tip()}) & description(regex-i:\"reverts? (commit |[A-Za-z0-9_./-]*#)\")",
+                  'committer.timestamp().format("%Y-%m-%dT%H:%M:%S%:z") ++ "\\0" ++ description ++ "\\0"')
     possible = []
-    for entry in filter(None, (e.strip("\n") for e in log.split("\x01"))):
-        when, _, body = entry.partition("\x00")
+    fields = log.split("\0")
+    for when, body in zip(fields[::2], fields[1::2]):
         at = parse_iso(when)
         if last and at <= last:
             continue
@@ -1304,21 +1301,16 @@ def guards_of(facts):
 
 def diff_facts(repo, base, head, policy=None):
     """Files changed from the merge base, and every hard limit the change matches."""
-    mb = git("merge-base", base, head).stdout.strip()
+    mb = vcs.merge_base(base, head)
     hits, files, touched, manifests = [], set(), set(), []
-    raw = git("diff", "--raw", "--no-abbrev", "-M", "-z", mb, head).stdout.split("\0")
-    i = 0
-    while i < len(raw) and raw[i]:
-        old_mode, new_mode, _, _, status = raw[i].lstrip(":").split(" ")
-        paths = raw[i + 1:i + (3 if status[0] in "RC" else 2)]
-        i += 1 + len(paths)
-        files.add(paths[-1])
+    for old, new, old_type, new_type, old_exec, new_exec, _, _, _ in vcs.entries(mb, head):
+        paths = {old, new}
+        files.add(new)
         touched |= set(paths)
-        for mode in (old_mode, new_mode):
-            if mode in ("120000", "160000"):
-                hits.append(f"unclassified:{paths[-1]}")
-        if old_mode != new_mode and "000000" not in (old_mode, new_mode):
-            hits.append(f"unclassified:{paths[-1]}")
+        if any(kind not in ("file", "") for kind in (old_type, new_type)):
+            hits.append(f"unclassified:{new}")
+        if old_type and new_type and (old_type, old_exec) != (new_type, new_exec):
+            hits.append(f"unclassified:{new}")
         for p in paths:
             low = p.lower()
             if MANIFEST.search(low):
@@ -1338,12 +1330,11 @@ def diff_facts(repo, base, head, policy=None):
                     mine = [n for n in mine if n != "judge"] + \
                         [n for n, pat in HARD_PATHS if n == "judge" and around and re.search(pat, around)]
                 hits += [f"{name}:{p}" for name in mine]
-    for row in git("diff", "--numstat", "--no-renames", "-z", mb, head).stdout.split("\0"):
-        added, _, rest = row.partition("\t")
-        removed, _, name = rest.partition("\t")
-        if added == "-":
+    for name in touched:
+        patch = diff_patch(mb, head, name)
+        if re.search(r"^(?:Binary files .* differ|GIT binary patch)$", patch, re.M):
             hits.append("unclassified:binary change")
-        elif name and TEST_FILE.search(name.lower()) and int(removed) > int(added):
+        elif TEST_FILE.search(name.lower()):
             # Tests judge the change; a person decides to have fewer of them. Imports, comments and blank lines are not tests.
             counted = [s for s, t in changed_lines(mb, head, name) if not NOT_A_TEST.search(t)]
             if counted.count("-") > counted.count("+"):
@@ -1358,9 +1349,9 @@ def diff_facts(repo, base, head, policy=None):
         if LOCKFILE.search(p.lower()):
             lines = changed_lines(mb, head, p)
             if p.lower().endswith("gemfile.lock"):
-                major = major or gem_major(git("show", f"{mb}:{p}", check=False).stdout, git("show", f"{head}:{p}", check=False).stdout)
+                major = major or gem_major(vcs.file_text(mb, p), vcs.file_text(head, p))
             elif p.lower().endswith("package-lock.json"):
-                was, will = (git("show", f"{x}:{p}", check=False).stdout for x in (mb, head))
+                was, will = (vcs.file_text(x, p) for x in (mb, head))
                 verdict = npm_change(was, will)
                 major = major or verdict == "major"
                 if verdict == "source":
@@ -1381,7 +1372,7 @@ def diff_facts(repo, base, head, policy=None):
                      if any(n == "data-deletion" and re.search(pat, text, re.I) for n, pat in HARD_LINES)]
     hits += judge_hits(policy or {}, touched)
     if re.search(r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^(skip-checks|release-as):",
-                 git("log", "--format=%B", f"{mb}..{head}").stdout, re.I | re.M):
+                 vcs.log(vcs.range_of(mb, head), 'description ++ "\\n"'), re.I | re.M):
         hits.append("release:commit message")
     dependencies = bool(files) and all(MANIFEST.search(f.lower()) or LOCKFILE.search(f.lower()) for f in files)
     return {"merge_base": mb, "files": len(files), "hard": sorted(set(hits)), "major": major,
@@ -1392,13 +1383,16 @@ def only_grows(base, head, path):
     return not any(s == "-" for s, _ in changed_lines(base, head, path))
 
 
+@lru_cache(maxsize=256)
+def diff_patch(base, head, path=None):
+    paths = [] if path is None else [vcs.literal(path)]
+    return vcs.diff(base, head, "--git", "--context", "0", "--", *paths)
+
+
 def changed_lines(base, head, path=None):
     """[(sign, text)] for every changed line. File headers end at the first hunk."""
-    args = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, head]
-    if path is not None:
-        args += ["--", f":(top,literal){path}"]
     out, in_hunk = [], False
-    for line in git(*args).stdout.split("\n"):
+    for line in diff_patch(base, head, path).split("\n"):
         if line.startswith("diff --git "):
             in_hunk = False
         elif line.startswith("@@"):
@@ -1598,8 +1592,8 @@ def receipt(rows, subject, head, base, kind, **match):
 
 def change_of(base, head):
     """The exact change: each path with the content it had and has. The same only on files nobody else touched."""
-    mb = git("merge-base", base, head).stdout.strip()
-    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", mb, head).stdout
+    mb = vcs.merge_base(base, head)
+    raw = json.dumps(vcs.entries(mb, head), ensure_ascii=True) if mb != head else ""
     return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest() if raw else None
 
 
@@ -1612,12 +1606,15 @@ def carried_review(rows, subject, head, base):
                  and r.get("onto") == ONTO), None)
     if not last or not last.get("ok") or not last.get("change") or last["change"] != change_of(base, head):
         return None
-    if git("merge-base", "--is-ancestor", last["from"], base, check=False).returncode != 0:
+    if not vcs.ancestor(last["from"], base):
         return None
-    mb = git("merge-base", base, head).stdout.strip()
-    folders = {os.path.dirname(n) for n in git("diff", "--name-only", "--no-renames", "-z", mb, head).stdout.split("\0") if n}
+    mb = vcs.merge_base(base, head)
+    folders = {os.path.dirname(n) for n in vcs.changed_paths(mb, head)}
     # Every commit between, so a change and its revert both count.
-    moved = git("log", "--no-show-signature", "--format=", "--name-only", "--no-renames", "-m", "-z", f"{last['from']}..{base}").stdout.split("\0")
+    moved = set()
+    for commit in vcs.log(vcs.range_of(last["from"], base)).splitlines():
+        for parent in vcs.parents(commit):
+            moved.update(vcs.changed_paths(parent, commit))
     def near(n):
         at = os.path.dirname(n)
         return at in folders or any(f and at.startswith(f + "/") for f in folders)
@@ -1766,7 +1763,7 @@ def gate(repo, policy, rows, number):
         # Something passed, but nothing that also judges the default branch.
         reasons.append("checks-unrelated")
     reasons += main_reasons(repo, motion, job, passed, state)
-    if git("merge-base", "--is-ancestor", base, head, check=False).returncode != 0:
+    if not vcs.ancestor(base, head):
         reasons.append("behind")
     stopped = stops(policy, facts, trust == "own")
     if stopped:
@@ -1807,9 +1804,10 @@ def branch_tip(repo, branch, tips):
         elif branch == ONTO:
             tips[branch] = repo.tip(fresh=True)
         elif TARGET.fullmatch(branch):
-            ref = f"refs/afg/onto/{branch}"
-            got = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}", check=False).returncode == 0
-            tips[branch] = git("rev-parse", ref).stdout.strip() if got else None
+            try:
+                tips[branch] = vcs.fetch(branch, cwd=repo.main)
+            except Failure:
+                tips[branch] = None
         else:
             tips[branch] = None
     return tips[branch]
@@ -1838,7 +1836,7 @@ def settle(repo, rows):
 
     def on_branch(sha, branch):
         at = branch_tip(repo, branch, tips)
-        return bool(at) and git("merge-base", "--is-ancestor", sha, at, check=False).returncode == 0
+        return bool(at) and vcs.ancestor(sha, at)
 
     reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed if on_branch(sha, rows_of[sha].get("onto"))}
     included = joined_work(rows, confirmed | (reached & intents.keys()), reached)
@@ -1941,7 +1939,7 @@ def cmd_begin(a, repo):
             return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
         under_allowance = allowance(repo) is not None
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
-                           "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
+                           "worktree": vcs.jj("root").stdout.rstrip("\n"), **(upstream.keep(repo) if repo.upstream else {})})
         try:
             append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=under_allowance)
         except (Failure, OSError):
@@ -1952,26 +1950,26 @@ def cmd_begin(a, repo):
 
 
 def worktrees():
-    for block in git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[1:]:
-        yield dict(x.partition(" ")[::2] for x in block.splitlines())
+    for name, path, working_copy in vcs.workspaces():
+        if path and name != "default":
+            parents = vcs.parents(working_copy)
+            head = parents[0] if len(parents) == 1 and not vcs.changed_paths(parents[0], working_copy) else working_copy
+            yield {"workspace": name, "worktree": path, "HEAD": head}
 
 
 def holders(sha, base):
     """What holds this commit now. For a merge, also what holds the branch it joins, which is where the work was done."""
     # Anyone's new worktree sits on what the default branch already has.
-    joined = [p for p in git("rev-list", "--parents", "-n", "1", sha).stdout.split()[2:]
-              if git("merge-base", "--is-ancestor", p, base, check=False).returncode == 1]
+    joined = [p for p in vcs.parents(sha)[1:] if not vcs.ancestor(p, base)]
     return {**held_by(sha), "joined": {p: held_by(p) for p in joined}}
 
 
 def held_by(sha):
-    refs = [x.split(" ")[0] for x in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines()
-            if x.endswith(" " + sha)]
-    return {"trees": [w["worktree"] for w in worktrees() if w.get("HEAD") == sha], "refs": refs}
+    return {"trees": [w["worktree"] for w in worktrees() if w.get("HEAD") == sha], "refs": []}
 
 
 def cmd_clean(a, repo):
-    """Remove what landed work left behind here. Uncommitted work, parked branches and other people's worktrees stay."""
+    """List adopted workspaces for explicit retirement and expire old check logs."""
     with locked(repo):
         require_lease(repo, a.token)
     note_worktrees(repo)
@@ -1981,31 +1979,15 @@ def cmd_clean(a, repo):
     mine = [r for r in rows if r["event"] == "adopt" and r.get("sha") and r["job"] in done and r["sha"] not in kept]
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
-    paths, left, here = [], [], os.path.realpath(os.getcwd())
-    in_use = set()
+    paths, left = [], []
     for lines in list(worktrees()):
         tree, head = lines["worktree"], lines.get("HEAD", "")
-        # An active check can hold the adopted SHA. Only its creator cleans up its checkout.
-        if re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree))):
-            in_use.add(lines.get("branch"))
-            continue
-        if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
-            # Without --force, git itself refuses a tree with changed or untracked files.
-            if not a.dry_run and git("worktree", "remove", tree, check=False).returncode != 0:
-                left.append({"worktree": tree, "head": head})
-                in_use.add(lines.get("branch"))
-                continue
-            paths.append(tree)
-        else:
-            in_use.add(lines.get("branch"))
-    for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
-        ref, sha = row.split(" ")
-        if (ref, sha) not in ours or ref in in_use or ref in (f"refs/heads/{repo.default}", f"refs/heads/{repo.onto}"):
-            continue
-        if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
-            left.append({"branch": ref, "head": sha})
-            continue
-        paths.append(ref)
+        scratch = os.path.dirname(tree)
+        is_check = (os.path.dirname(scratch) == store_dir(repo, create=False)
+                    and os.path.basename(scratch).startswith(("afg-test-", "afg-check-", "afg-guard-", "afg-preview-")))
+        if (tree, head) in ours or is_check:
+            left.append({"workspace": lines["workspace"], "worktree": tree, "head": head,
+                         "reason": "requires authorized workspace retirement"})
     store = store_dir(repo)
     for name in os.listdir(store):
         path = os.path.join(store, name)
@@ -2015,7 +1997,6 @@ def cmd_clean(a, repo):
             paths.append(path)
     if a.dry_run:
         return emit({"candidates": paths, "removed": [], "left": left, "tip": tip})
-    git("worktree", "prune", check=False)
     return emit({"removed": paths, "left": left, "tip": tip})
 
 
@@ -2435,10 +2416,10 @@ def cmd_worker_end(a, repo):
 def local_commits_own(repo, sha, beside=(), base=None):
     """A local commit on top of the tip, or of an earlier one, made by this account and published by nobody."""
     base = base or repo.tip()
-    if git("merge-base", "--is-ancestor", base, sha, check=False).returncode != 0 or sha == base:
+    if not vcs.ancestor(base, sha) or sha == base:
         return False
-    me = git("config", "user.email").stdout.strip().lower()
-    lines = git("log", "--format=%H %ae %ce", f"{base}..{sha}", *[f"^{x}" for x in beside]).stdout.lower().split("\n")
+    me = vcs.jj("config", "get", "user.email").stdout.strip().lower()
+    lines = vcs.log(vcs.range_of(base, sha, beside), 'commit_id ++ " " ++ author.email() ++ " " ++ committer.email() ++ "\\n"').lower().splitlines()
     commits = [x.split(" ") for x in lines if x]
     if not me or not commits or any(c[1:] != [me, me] for c in commits):
         return False
@@ -2497,8 +2478,7 @@ def cmd_adopt(a, repo):
             return deny("job-missing")
         mine = [r for r in rows if r["event"] == "adopt" and r["job"] == a.job]
         callees = CALLEES.get(job["motion"], ["lfg"])
-        named = {f"compound-engineering:{c}": c for c in callees}
-        via = sorted({named.get(v, v) for v in a.via})
+        via = sorted(set(a.via))
         if not mine and not set(via) & set(callees):
             # Asked once per job: a later head is a fix or a rebase of the same work.
             return deny("callee-missing", callees=callees)
@@ -2535,9 +2515,9 @@ def subject_of(a, repo, policy, rows):
 def on_earlier_tip(repo, sha):
     """Whether this is an own commit on a point of the default branch that its tip has moved past."""
     tip = repo.tip()
-    if git("merge-base", "--is-ancestor", tip, sha, check=False).returncode == 0:
+    if vcs.ancestor(tip, sha):
         return False
-    base = git("merge-base", tip, sha, check=False).stdout.strip()
+    base = vcs.merge_base(tip, sha)
     return bool(base) and local_commits_own(repo, sha, base=base)
 
 
@@ -2553,15 +2533,25 @@ def is_own(a, repo, policy, rows):
     return a.pr is None or author_facts(repo, policy, rows, pr_view(repo, a.pr))[0] == "own"
 
 
-def short_temp_dir(prefix):
-    """Put check temp dirs under /tmp when the caller's temp path would make TMPDIR too long for UNIX sockets."""
-    if os.name == "posix" and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK | os.X_OK) \
-            and len(os.path.join(tempfile.gettempdir(), prefix + "XXXXXXXX", "t")) > 36:
-        try:
-            return tempfile.mkdtemp(prefix=prefix, dir="/tmp")
-        except OSError:
-            pass
-    return tempfile.mkdtemp(prefix=prefix)
+def short_temp_dir(repo, prefix):
+    return tempfile.mkdtemp(prefix=prefix, dir=store_dir(repo))
+
+
+def check_workspace(repo, folder, head, suffix="", extra_parent=None):
+    name = os.path.basename(folder) + suffix
+    tree = os.path.join(folder, name)
+    if os.path.lexists(tree) or any(name == other for other, _, _ in vcs.workspaces(repo.main)):
+        raise Failure(f"check workspace already exists: {name}")
+    revisions = ["--revision", head]
+    if extra_parent:
+        revisions += ["--revision", extra_parent]
+    vcs.jj("workspace", "add", "--colocate", "--name", name, *revisions, tree,
+           "--config", 'snapshot.auto-track="none()"', cwd=repo.main, snapshot=True)
+    print(f"retained check workspace: {tree}", file=sys.stderr, flush=True)
+    status = vcs.jj("git", "colocation", "status", cwd=tree).stdout
+    if "colocated" not in status.lower() or "not colocated" in status.lower():
+        raise Failure(f"check workspace colocation not verified: {tree}: {status.strip()}")
+    return tree
 
 
 def scrubbed_env(tmp):
@@ -2570,7 +2560,7 @@ def scrubbed_env(tmp):
            # Nor anything that could point a test at a service in use or at its environment.
            and not re.search(r"DATABASE|REDIS|MONGO|(^|_)(DB|DSN)(_|$)|^PG[A-Z]+$|^MYSQL_|^(RAILS|RACK|NODE|APP)_ENV$|_(URL|URI)$", k, re.I)}
     subtmp = os.path.join(tmp, "t")
-    os.makedirs(subtmp, exist_ok=True)
+    os.makedirs(subtmp, mode=0o700, exist_ok=True)
     env.update(TMPDIR=subtmp, GH_CONFIG_DIR=os.path.join(tmp, "no-gh"), GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true",
                GIT_SSH_COMMAND="false", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", CI="1")
     return env
@@ -2578,11 +2568,10 @@ def scrubbed_env(tmp):
 
 def still_at(tree, head):
     """The checked-out files are still exactly the commit under test."""
-    at = git("rev-parse", "HEAD", cwd=tree, check=False).stdout.strip()
-    hidden = git("ls-files", "-v", cwd=tree, check=False).stdout
-    dirty = git("status", "--porcelain", "--untracked-files=no", cwd=tree, check=False)
-    return at == head and dirty.returncode == 0 and not dirty.stdout.strip() \
-        and not any(x[:1].islower() or x[:1] == "S" for x in hidden.split("\n") if x)
+    result = vcs.jj("log", "--no-graph", "-r", "@", "-T",
+                    'if(empty && !conflict, parents.map(|p| p.commit_id()).join(" "))',
+                    "--config", 'snapshot.auto-track="none()"', cwd=tree, snapshot=True, check=False)
+    return result.returncode == 0 and result.stdout.strip() == head
 
 
 def kill_group(proc):
@@ -2626,17 +2615,14 @@ def cmd_test(a, repo):
         if repo.tip(fresh=True) != base:
             # Nothing tested on the old tip could land.
             return deny("base-moved", base=base)
-        tmp = short_temp_dir("afg-test-")
-        tree, log, proc, code = os.path.join(tmp, "tree"), os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
+        tmp = short_temp_dir(repo, "afg-test-")
+        log, proc, code = os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
         ran = []
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, interrupted)
         try:
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
+            tree = check_workspace(repo, tmp, head)
             print(f"log: {log}", file=sys.stderr, flush=True)
             with open(log, "wb") as out:
                 deadline = now() + timedelta(seconds=a.timeout)
@@ -2650,13 +2636,10 @@ def cmd_test(a, repo):
                             break
                         # Earlier checks may install dependencies used by later ones.
                         # Recreate the entire ordered sequence after cleaning the tree.
-                        for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                                    env=env, capture_output=True, text=True)
-                            if result.returncode:
-                                out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
-                                break
-                        if result.returncode:
+                        try:
+                            tree = check_workspace(repo, tmp, head, "-retry")
+                        except Failure as e:
+                            out.write(f"Could not prepare check retry: {e}\n".encode())
                             # Keep the failed first pass as the latest receipt for this head.
                             break
                     ran = []
@@ -2692,8 +2675,6 @@ def cmd_test(a, repo):
         finally:
             if proc is not None:
                 kill_group(proc)
-            git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-            shutil.rmtree(tmp, ignore_errors=True)
     with locked(repo):
         require_lease(repo, a.token)
         append(repo, "receipt", kind="test", subject=subject, head=head, base=base, ok=code == 0, exit=code,
@@ -2725,7 +2706,7 @@ def cmd_room(a, repo):
 
 def cmd_turn(a, repo):
     """Run one heavy command here, in this machine's turn, without credentials. For a worker's own checks."""
-    tmp, proc = short_temp_dir("afg-turn-"), None
+    tmp, proc = short_temp_dir(repo, "afg-turn-"), None
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
@@ -2758,25 +2739,21 @@ def cmd_check(a, repo):
             return deny("no-check-applies")
         with locked(repo):
             require_lease(repo, a.token)
-    head, tmp, proc, ran = repo.tip(), short_temp_dir("afg-check-"), None, []
-    tree, log = os.path.join(tmp, "tree"), os.path.join(tmp, "log")
+    head, tmp, proc, ran = repo.tip(), short_temp_dir(repo, "afg-check-"), None, []
+    log = os.path.join(tmp, "log")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
         with machine_turn(repo, a.token if a.saved else None, MACHINE_WAIT):
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
+            tree = check_workspace(repo, tmp, head)
             # A recorded failure decides something, so it is tried once more first.
-            for command, last in [(c, n == 1) for c in a.run for n in range(2 if a.saved else 1)]:
+            for index, (command, last) in enumerate((c, n == 1) for c in a.run for n in range(2 if a.saved else 1)):
                 if ran and ran[-1]["run"] == command and last:
                     if ran[-1]["exit"] == 0:
                         continue
                     ran.pop()
-                    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                        subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree, env=env, capture_output=True)
+                    tree = check_workspace(repo, tmp, head, f"-retry-{index}")
                 if a.saved:
                     with locked(repo):
                         require_lease(repo, a.token)
@@ -2795,8 +2772,6 @@ def cmd_check(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
     ok = all(x["exit"] == 0 for x in ran)
     if a.saved:
         with locked(repo):
@@ -2892,24 +2867,35 @@ def cmd_guard(a, repo):
             return record("probe-text-not-new")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
-    tmp, proc = short_temp_dir("afg-guard-"), None
-    tree, patch, out_path = (os.path.join(tmp, n) for n in ("tree", "patch", "log"))
+    tmp, proc = short_temp_dir(repo, "afg-guard-"), None
+    patch, out_path = (os.path.join(tmp, n) for n in ("patch", "log"))
     missed = []
     try:
         env = scrubbed_env(tmp)
-        add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                             cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-        if add.returncode != 0:
-            raise Failure(f"worktree: {add.stderr.strip()}")
+        tree = check_workspace(repo, tmp, head)
         with open(patch, "w", encoding="utf-8", newline="") as f:
             f.write(v["probe"])
-        put = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "apply", "--index", patch], cwd=tree, env=env,
-                             capture_output=True, text=True)
+        for line in v["probe"].splitlines():
+            if not line.startswith(("--- ", "+++ ")):
+                continue
+            path = line[4:].split("\t", 1)[0]
+            if path == "/dev/null":
+                continue
+            name = path[2:]
+            if (not path.startswith(("a/", "b/")) or not re.fullmatch(r"[\w.@+/-]+", name)
+                    or any(part in ("", ".", "..", ".jj", ".git") for part in name.split("/"))
+                    or os.path.realpath(os.path.join(tree, name)) != os.path.join(tree, name)):
+                return record("probe-path-unsupported")
+        put = subprocess.run(["patch", "--posix", "--unified", "--batch", "--forward", "--strip=1", "--reject-file=-",
+                              "--no-backup-if-mismatch", "--input", patch], cwd=tree, env=env,
+                             capture_output=True, text=True, timeout=a.timeout)
         if put.returncode != 0:
             return record("probe-does-not-apply", error=put.stderr.strip())
-        names = git("diff", "--cached", "--name-only", "--no-renames", "-z", head, cwd=tree).stdout.split("\0")
-        modes = [row.split(" ")[:2] for row in git("diff", "--cached", "--raw", "--no-renames", "-z", head, cwd=tree).stdout.split("\0") if row.startswith(":")]
-        if any(new != "100644" and (new != "100755" or old != ":100755") and new != "000000" for old, new in modes):
+        probe = vcs.log("@", 'commit_id', cwd=tree, snapshot=True)
+        changes = vcs.entries(head, probe, cwd=tree)
+        names = {path for old, new, *_ in changes for path in (old, new)}
+        if not changes or any(new_type not in ("file", "") or new_exec and not old_exec
+                              for _, _, _, new_type, old_exec, new_exec, *_ in changes):
             return record("probe-changes-a-mode")
         bad = [n for n in names if n and (TEST_FILE.search(n.lower()) or n == a.file or judge_hits(policy, [n]) or is_guard(n)
                                           or any(re.search(p, n.lower()) for k, p in HARD_PATHS if k == "judge")
@@ -2932,8 +2918,6 @@ def cmd_guard(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
     return record(*missed, exit=code, tail=text[-3000:])
 
 
@@ -3047,12 +3031,15 @@ def cmd_land(a, repo):
     if a.dry_run:
         return emit({"would_merge": a.pr, **facts})
     method = merge_method(repo, policy)
+    if method != "--rebase" and not a.subject:
+        return deny("landing-message-required", **facts)
+    message = ["--subject", a.subject, "--body", a.body] if method != "--rebase" else []
     with locked(repo):
         require_lease(repo, a.token)
         if repo.tip(fresh=True) != facts["base"]:
             return deny("base-moved", **facts)
         append(repo, "land-intent", pr=a.pr, motion=facts["motion"], head=a.head, base=facts["base"])
-        gh("pr", "merge", str(a.pr), "-R", repo.name, method, "--match-head-commit", a.head)
+        gh("pr", "merge", str(a.pr), "-R", repo.name, method, "--match-head-commit", a.head, *message)
         settle(repo, ledger(repo))
         done = [r for r in ledger(repo) if r["event"] == "land" and r.get("pr") == a.pr and r["head"] == a.head]
     if not done:
@@ -3062,15 +3049,14 @@ def cmd_land(a, repo):
 
 def shape_reason(policy, base, head):
     """Why these commits cannot be fast-forwarded onto the tip as one, or None."""
-    if git("merge-base", "--is-ancestor", base, head, check=False).returncode != 0 or head == base:
+    if not vcs.ancestor(base, head) or head == base:
         return "not-fast-forward"
     if policy["autonomous_merge_method"] == "merge":
         # One commit, joined by a merge that adds nothing of its own.
-        parents = git("log", "-1", "--format=%P", head).stdout.split()
-        if len(parents) != 2 or parents[0] != base or git("log", "-1", "--format=%P", parents[1]).stdout.split() != [base] \
-                or git("rev-parse", f"{head}^{{tree}}").stdout != git("rev-parse", f"{parents[1]}^{{tree}}").stdout:
+        parents = vcs.parents(head)
+        if len(parents) != 2 or parents[0] != base or vcs.parents(parents[1]) != [base] or vcs.entries(parents[1], head):
             return "not-one-merged-commit"
-    elif git("rev-list", "--count", f"{base}..{head}").stdout.strip() != "1":
+    elif len(vcs.log(vcs.range_of(base, head)).splitlines()) != 1:
         return "not-one-commit"
     return None
 
@@ -3134,8 +3120,16 @@ def cmd_direct(a, repo):
         require_lease(repo, a.token)
         if repo.tip(fresh=True) != base:
             return deny("base-moved")
+        target = f"exact:{json.dumps(repo.default)}"
+        operation = vcs.jj("op", "log", "--no-graph", "-n", "1", "-T", "id", cwd=repo.main).stdout.strip()
+        pinned = ["--at-operation", operation]
+        query = ['log', '--no-graph', '-T', 'commit_id ++ "\\n"', *pinned, '-r']
+        if vcs.jj(*query, f"bookmarks({target})", cwd=repo.main).stdout.splitlines() != [head]:
+            return deny("direct-bookmark-not-prepared")
+        if vcs.jj(*query, f'tracked_remote_bookmarks({target}, exact:"origin")', cwd=repo.main).stdout.splitlines() != [base]:
+            return deny("direct-tracking-bookmark-moved")
         append(repo, "land-intent", sha=head, motion=job["motion"], head=head, base=base)
-        git("-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:refs/heads/{repo.default}")
+        vcs.jj("git", "push", "--remote", "origin", "--bookmark", target, *pinned, cwd=repo.main)
         settle(repo, ledger(repo))
         if not any(r["event"] == "land" and r.get("merge_sha") == head for r in ledger(repo)):
             return deny("not-confirmed-landed")
@@ -3145,9 +3139,9 @@ def cmd_direct(a, repo):
 def evidence_reasons(repo, item, how, ref):
     kind, _, value = ref.partition(":")
     if how in ("fixed", "replaced") and kind == "commit" and SHA.match(value):
-        known = git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0
+        known = vcs.known(value)
         # Closing says the default branch has it, wherever work lands.
-        if known and git("merge-base", "--is-ancestor", value, repo.policy_tip(), check=False).returncode == 0:
+        if known and vcs.ancestor(value, repo.policy_tip()):
             return []
     elif how in ("fixed", "replaced") and kind == "pr" and value.isdigit() and int(value) != item["number"]:
         pr = gh_json("pr", "view", value, "-R", repo.name, "--json", "state,baseRefName")
@@ -3267,7 +3261,7 @@ def cmd_drop(a, repo):
         landed = named.pop() if len(named) == 1 else None
         if not landed or not any(r["event"] == "land" and landed in (r.get("sha"), r.get("merge_sha")) and n > parks[-1][0]
                                  for n, r in enumerate(rows)) \
-                or git("merge-base", "--is-ancestor", landed, repo.tip(), check=False).returncode != 0:
+                or not vcs.ancestor(landed, repo.tip()):
             return deny("landing-unrecorded")
         append(repo, "drop", item=a.item, landed=landed, why=a.why)
     return emit({"dropped": a.item})
@@ -3451,7 +3445,7 @@ def evidence_found(repo, ref):
         return {"found": "none"}
     kind, _, value = ref.partition(":")
     try:
-        if kind == "commit" and git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0:
+        if kind == "commit" and vcs.known(value):
             return {"found": "exists", "where": "local"}
         name = repo.name
     except UNREADABLE:
@@ -3648,6 +3642,8 @@ def main():
         p.add_argument("--pr", type=int, required=True)
         if name == "land":
             p.add_argument("--head", required=True)
+            p.add_argument("--subject", help="repository-style description subject for merge or squash")
+            p.add_argument("--body", default="", help="repository-style description body for merge or squash")
     p = add("direct", cmd_direct, dry=True)
     p.add_argument("--sha", required=True)
     p.add_argument("--job", required=True)

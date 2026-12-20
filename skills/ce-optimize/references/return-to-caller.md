@@ -24,7 +24,8 @@ Wrap up with the same confirmation, regression list and exported report. Write C
 Return one JSON object:
 
 - `status`: `complete`, `waiting`, or `blocked`
-- `branch`, `head_sha`: the optimization branch, or null
+- `branch`, `head_sha`: the optimization bookmark name and its exact commit ID, or null
+- `workspace_root`: the absolute optimization workspace root, or null if unavailable; run follow-on JJ commands from that root after verifying the bookmark and commit
 - `confirmed_gain`: true only when the original-to-final confirmation cleared the threshold and the measured spread, the holdout agrees when one is configured, and nothing that passed at baseline fails
 - `baseline`, `final`, `unit`, `samples`, `uncertainty`
 - `spread`, `smallest_visible_gain`: for the primary, from the log's `baseline.spread`; null when the log recorded none

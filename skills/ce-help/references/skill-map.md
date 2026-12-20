@@ -32,7 +32,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
+| Work in an isolated, colocated JJ workspace | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Test an iOS app on the simulator | `ce-test-xcode` (manual) |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
@@ -45,7 +45,9 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Turn a Riffrec recording, video, or notes into feedback | `ce-riffrec-feedback-analysis` |
 | Check tools and repo config, or scaffold a pack or review docs | `ce-setup` |
 | Retune a skill collection for a new model | `ce-retune` (manual) |
-| Get oriented in CE | `ce-help` (manual) |
+| Get oriented in RocketClaw | `ce-help` (manual) |
+
+When recommending `/ce-worktree`, defer creation and cleanup to that skill. For example, suggest `/ce-worktree fix-email-validation` for a fresh task. `ce-worktree` uses the local creation date and a meaningful kebab-case slug for both the workspace registration and destination basename, e.g. `20261008-fix-email-validation`, `20261008-pr-214`, or `20261008-review-efcb657`. It reuses verified existing isolation under its current name, normalizes caller names without double-prefixing, checks both registration and destination collisions (`-2`, `-3`, …), and keeps the selected name across retries. Creation explicitly uses `jj workspace add --colocate` from the absolute source workspace root and verifies `jj git colocation status` from the created workspace's absolute root; PR and source bookmarks keep their existing names.
 
 ## Skills that sound alike
 

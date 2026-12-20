@@ -1,46 +1,17 @@
-# Committing and pushing
+# Commit selected paths and publish the verified bookmark
 
-If `references/stack-submit.md` already built and committed the stack layers before this step, skip the ordinary single-branch commit and push and continue to Step 4 (compose the PR title and body); `gh stack submit` in Step 5 (apply and report) pushes the stack.
+Read `commit-message.md` before composing any new commit. For stacks, follow `stack-submit.md`; do not also publish the ordinary tip.
 
-If you are on the default branch, creating the feature branch has to handle three things: a stale local `<base>`, unpushed commits on local `<base>`, and uncommitted changes that collide with the fresh remote base. Read `references/branch-creation.md` and follow its decision flow before continuing.
+## Commit
 
-Scan changed files for naturally distinct concerns. If they clearly group into separate logical changes, create separate commits (2-3 max). Group at file level only — no `git add -p`. When ambiguous, one commit is fine.
+Inventory the exact work and group whole files into up to three clearly distinct logical changes. Use one commit when grouping is ambiguous. Honor `exclude:<paths>` and leave unrelated work in the working copy. If selected and excluded work share a file or cannot be separated from already-committed ancestors, stop rather than publish them together. Include an already-known plan Implementation Unit ID only when the change maps to exactly one unit; express it in the locally conventional location and syntax. Do not go looking for a plan.
 
-Stage and commit each group. **Avoid `git add -A` and `git add .`** — they sweep in `.env`, build artifacts, and generated files. **Honor `exclude:<paths>` when the invocation carries it.** The caller names files that must stay uncommitted, typically the user's own in-progress edits it could not separate from its work. Never stage or commit them, and say in the report that they were left out. When a plan Implementation Unit ID is already in hand for this commit (conversation, caller, or the files belong to one unit), append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand.
+Inspect `jj diff --summary -r @` before each group. Confirm that rewriting `@` will not move other bookmarks or rebase unrelated descendants. If that cannot be guaranteed, preserve the source and use the owned workspace flow in `branch-creation.md`. If an intended new file was not snapshotted, verify its ownership and use `jj file track` with only its exact path, without `--include-ignored`. Then run `jj commit -m <composed-message> -- <exact-file-filesets>` with the message as a single argument. Use escaped `file:"..."` filesets for literal paths, especially when filenames resemble patterns. Never omit the filesets in a mixed working copy. Verify the resulting parent commit and remaining `@`: all and only the intended paths belong in this group. Repeat with the next group. A prior commit may be reused unchanged when it is the verified intended tip and included in the publication review.
 
-Add your commits on top of other people's commits on this branch; never rewrite theirs in a way that drops their author or trailers, such as squashing them into yours. When a commit you create carries someone else's work that will not otherwise land under their name (ported from their branch or PR, or applied from their patch), end its message with a `Co-authored-by: Name <email>` trailer for each person that work credits: its commit authors and anyone their `Co-authored-by` trailers name. Copy each identity exactly from those commits or the patch. Never guess an email: when none is recorded, name them in the message body instead.
+## Publish
 
-Stage and commit as two calls per commit group, the full message — subject line, blank line, optional body — on stdin:
+Resolve the exact candidate commit from the resulting lineage (`@-` after the final `jj commit`, even when `@` still has excluded edits). For an existing PR with no new authorized work, verify the intended bookmark against the PR and fetched head and skip the push; a clean workspace need not already be at that tip. Otherwise confirm all outgoing commits and their diff against the verified base and fetched remote head. Require a non-conflicted outgoing history without unrelated work. An existing remote tip must be an ancestor of the candidate; no history replacement is implied by this skill. Unknown, denied, rejected, or ambiguous push authority means stop; never try another destination or bypass a protection.
 
-```bash
-git add file1 file2 file3
-```
+Apply the project publishing gate to that exact candidate. Re-check remote URL, local bookmark and its expected position, fetched remote head, and PR identity/presence. Move only the intended bookmark with `jj bookmark set <bookmark> -r <candidate>` when that is a verified forward move. Re-read it, then run `jj git push --remote 'exact:<head-remote>' --bookmark 'exact:<bookmark>'`. Do not push by working-copy revision or publish other bookmarks.
 
-```bash
-git commit -F - -- file1 file2 file3 <<'CE_COMMIT_MESSAGE_END'
-type(scope): subject line
-
-Optional body.
-CE_COMMIT_MESSAGE_END
-```
-
-The quoted delimiter keeps the message literal, `$` and backticks included.
-
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<message>
-'@ | git commit -F - -- file1 file2 file3
-```
-
-The trailing path list on `git commit` matters. A bare `git commit` takes the whole index, so anything already staged before this run (a caller's `exclude:` paths, or work the user staged and did not name) would end up in the commit. Naming the paths commits exactly the group and leaves other index entries alone.
-
-Then apply the **Project publishing gate**. Immediately before pushing, re-confirm you are on the intended feature branch with `git branch --show-current`. The branch gathered in Context is a hint, and Step 1 (resolve branch and PR state) may have created or switched branches since. Push the live `HEAD` so it reflects the current checkout, never a stale branch name:
-
-```bash
-git push -u origin HEAD
-```
-
-If the working tree is clean and all commits are already pushed, this step is a no-op.
+Treat a failed or inconclusive push as blocked. Fetch the exact head branch again and verify the fetched full ID equals the candidate before creating or updating a PR or handing it off. For an open PR, re-read its metadata and require `headRefOid` to equal that same ID. When there was no new work and the head is already pushed, do not push again; verify the same remote/PR identity and clean-head handoff conditions.

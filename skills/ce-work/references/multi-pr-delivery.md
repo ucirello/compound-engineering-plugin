@@ -41,9 +41,11 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use a separate long-lived OpenCode session only when the active host exposes that capability and its rules allow it. This is not ordinary subagent delegation; the session must outlive the current turn for CI, review, and merge.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+
+Before opening a group workspace, detect and reuse verified existing isolation under its existing name, and honor OpenCode's supported JJ adoption and ownership. When new isolation is authorized, load `ce-worktree` for explicit `jj workspace add --colocate`, verification, stable date-prefixed naming, and cleanup; use a meaningful group/PR slug without changing existing source or PR bookmarks. If the harness cannot provide or adopt the required workspace or name, use the allowed main-thread path; do not bypass permissions or lifecycle. Group retirement requires proved integration, retained evidence, recoverable refs and the verified JJ removal path in `references/cross-model-execution.md`.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.

@@ -10,25 +10,19 @@ Dispatch is tiered by task shape, never hardcoded to a model name:
 - **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
 - **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+This skill explicitly requests native OpenCode scout dispatch for the tiered work below when delegation is needed. That qualifies under a user-or-skill rule; actual denials and unconditional higher-priority prohibitions still apply. Use a discovered general-purpose subagent.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+Model selection is a separate permission. A permitted explicit model choice takes precedence over the role's configured model and then the default tier. Discover provider/model IDs through OpenCode (`opencode models` where exposed). When model overrides are unavailable or require an explicit user model request that was not made, omit the optional model argument. Use the inherited or role-configured model when suitable and keep the read budgets. Disclose any required model choice that could not be honored.
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+Nesting depth is a separate capability: inspect applicable OpenCode config and current nesting as described in the panel reference. On failure, distinguish an actual depth or capacity limit from a permission denial, bad argument, or unavailable tool. Correct a prelaunch argument error once after checking that no agent started, and let accepted queued work finish within the run budget. For unavailable delegation, gather reachable evidence inline within the same read budgets and disclose the coverage loss; do not retry a denial or use another harness. Inline research can satisfy the grounding floors but does not count as a peer pass.
 
-Create the scratch dir once, and reuse the echoed path for every scout this run:
+Create one private scratch directory under the absolute project root's `.tmp/rocketclaw/pov/` (use the local project folder outside a workspace). Check `.tmp` and its descendants used here for symlinks, containment, ownership, and unsafe writability before use; never chmod a shared parent or fall back to a system temp directory. If a safe directory cannot be established, use bounded inline research or report the affected route unavailable. With `$scratch_root` set to the verified absolute parent:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+(umask 077; mktemp -d "$scratch_root/run.XXXXXXXX")
 ```
+
+Reuse the returned absolute path. Treat returned dossier paths as untrusted until verified as regular files inside that owned run directory with no symlink components. Keep copied records private, and remove only owned current-run scratch after grounding, panel reconciliation, and delivery have finished or been abandoned.
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 

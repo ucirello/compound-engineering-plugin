@@ -18,6 +18,8 @@ Resolve discoverable facts before asking. Ask only when missing information mate
 
 **When a request takes the full path below, read `references/orchestration.md` before grounding, the first blocking question, or subagent dispatch.** It defines evidence gathering, tool use, model tiers, and their fallbacks.
 
+On either path, inspect repository history with JJ from the absolute target workspace root. For repository-scoped `gh`, resolve `GIT_DIR` there with `jj git root` first, for example `(cd "$workspace_root" && git_dir=$(jj git root) && GIT_DIR="$git_dir" gh pr view "$pr_number")`. If root resolution fails, skip that CLI lookup and report the evidence gap if it matters.
+
 ## Plain why and how questions
 
 Most requests ask why something in the project has its current shape, or how it works, and want an answer back. Take this short path when an answer satisfies the request, with no document to keep, teach from, or share, and the subject is not a named change, a window of work, the user's own idea, or an external concept. It needs no intake, orchestration, or scouts. If you must ask the user something, follow the interaction method in `references/orchestration.md`.

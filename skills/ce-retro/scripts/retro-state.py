@@ -5,12 +5,8 @@ This script is the only writer of the ledger. It resolves which directories
 belong to the repository, where the shared store lives, and what earlier runs
 decided. Every subcommand prints one JSON object to stdout.
 
-Store location:
-  <main checkout>/.context/compound-engineering/ce-retro/
-    The main checkout is the first entry of `git worktree list`, so every
-    linked worktree resolves the same store.
-  <git common dir>/compound-engineering/ce-retro/
-    Used whenever the common repository is bare, even with worktrees attached.
+Store location: rocketclaw/ce-retro/ under the shared JJ repository directory,
+outside every workspace's versioned tree.
 
 Store files:
   decisions.jsonl          one decision record per line, append-only
@@ -19,13 +15,12 @@ Store files:
                            backup --dest-root puts them under <dest-root>/backups/
 
 Directories the script creates are made 0700. An existing directory above the
-store, such as a shared .context/, keeps its mode; the store and everything
-under it are restricted to the owner.
+store keeps its mode; the store and everything under it are restricted to the owner.
 
 Exit statuses:
   0  success
   2  command-line misuse
-  3  not inside a git repository (error "not-a-git-repo")
+  3  cannot resolve a JJ repository (error "not-a-jj-repo")
   4  the store cannot be written (error "store-unwritable")
   5  the store path is unsafe: a symlink or not owned by you (error "store-unsafe")
   6  invalid input: a record outside the schema, a bad run name, or a
@@ -50,7 +45,7 @@ try:
 except ImportError:
     fcntl = None
 
-EXIT_NOT_GIT = 3
+EXIT_NOT_JJ = 3
 EXIT_UNWRITABLE = 4
 EXIT_UNSAFE = 5
 EXIT_INVALID = 6
@@ -73,37 +68,58 @@ def emit(obj):
     sys.stdout.write(json.dumps(obj, indent=2, sort_keys=True) + "\n")
 
 
-def git(cwd, *args):
+def jj(cwd, *args):
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
+        result = subprocess.run(
+            ["jj", "--ignore-working-copy", "--no-pager", "--color=never", *args],
+            cwd=cwd, capture_output=True, text=True,
+        )
     except OSError as e:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", f"git could not run: {e}")
-    return r
+        raise Failure(EXIT_NOT_JJ, "not-a-jj-repo", f"jj could not run: {e}")
+    if result.returncode:
+        raise Failure(EXIT_NOT_JJ, "not-a-jj-repo", result.stderr.strip() or f"jj failed in {cwd}")
+    return result.stdout
 
 
 def roots(cwd):
-    r = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if r.returncode != 0:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", r.stderr.strip() or f"{cwd} is not in a git repository")
-    common = os.path.realpath(r.stdout.strip())
+    workspace = os.path.realpath(cwd)
+    while not os.path.isdir(os.path.join(workspace, ".jj")):
+        parent = os.path.dirname(workspace)
+        if parent == workspace:
+            raise Failure(EXIT_NOT_JJ, "not-a-jj-repo", f"{cwd} is not in a JJ workspace")
+        workspace = parent
+    workspace = jj(workspace, "workspace", "root").removesuffix("\n")
+    jj_dir = os.path.join(workspace, ".jj")
+    repo_dir = os.path.join(jj_dir, "repo")
+    # JJ stores the repo directory here in the original workspace and a path
+    # to the same directory in linked workspaces.
+    try:
+        if os.path.isfile(repo_dir):
+            with open(repo_dir, "rb") as f:
+                repo_dir = os.path.join(jj_dir, os.fsdecode(f.read()))
+        repo_dir = os.path.realpath(repo_dir)
+    except (OSError, ValueError) as e:
+        raise Failure(EXIT_NOT_JJ, "not-a-jj-repo", f"cannot resolve JJ repository directory: {e}")
+    if not os.path.isdir(repo_dir):
+        raise Failure(EXIT_NOT_JJ, "not-a-jj-repo", f"missing JJ repository directory: {repo_dir}")
 
-    listing = git(cwd, "worktree", "list", "--porcelain")
-    if listing.returncode != 0:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", listing.stderr.strip())
-    entries = []
-    for block in listing.stdout.strip().split("\n\n"):
-        lines = block.splitlines()
-        if not lines or not lines[0].startswith("worktree "):
+    listing = jj(workspace, "workspace", "list", "-T",
+                 'if(!current_workspace, json(name) ++ "\\t" ++ json(root) ++ "\\n")')
+    workspaces = {workspace}
+    warnings = []
+    for line in listing.split("\n"):
+        if not line:
             continue
-        entries.append({"path": os.path.realpath(lines[0][len("worktree "):]), "bare": "bare" in lines})
-
-    bare = bool(entries) and entries[0]["bare"]
-    worktrees = [e["path"] for e in entries if not e["bare"]]
+        name, path = map(json.loads, line.split("\t", 1))
+        if path:
+            workspaces.add(os.path.realpath(path))
+        else:
+            warnings.append(f"JJ workspace {name!r} has no recorded root; its sessions may be missing")
     return {
-        "common_dir": common,
-        "bare": bare,
-        "main_checkout": None if bare or not worktrees else worktrees[0],
-        "worktrees": worktrees,
+        "repo_dir": repo_dir,
+        "workspace_root": workspace,
+        "workspaces": sorted(workspaces),
+        "warnings": warnings,
     }
 
 
@@ -147,16 +163,7 @@ def guard_chain(base, parts, create, restrict_from=0):
 
 def resolve_store(cwd, create=True):
     info = roots(cwd)
-    if info["main_checkout"] is None:
-        base = info["common_dir"]
-        chain = ["compound-engineering", "ce-retro"]
-        gitignored = None
-    else:
-        base = info["main_checkout"]
-        chain = [".context", "compound-engineering", "ce-retro"]
-        gitignored = git(base, "check-ignore", "-q", ".context/compound-engineering/").returncode == 0
-
-    store = guard_chain(base, chain, create, restrict_from=len(chain) - 1)
+    store = guard_chain(info["repo_dir"], ("rocketclaw", "ce-retro"), create, restrict_from=1)
 
     if create:
         try:
@@ -165,7 +172,7 @@ def resolve_store(cwd, create=True):
             os.unlink(probe)
         except OSError as e:
             raise Failure(EXIT_UNWRITABLE, "store-unwritable", f"cannot write to {store}: {e}")
-    return {"store": store, "gitignored": gitignored, "roots": info}
+    return {"store": store}
 
 
 def read_stdin_object(allowed):
@@ -268,8 +275,7 @@ def cmd_roots(args):
 
 
 def cmd_store(args):
-    s = resolve_store(os.getcwd())
-    emit({"store": s["store"], "gitignored": s["gitignored"], "bare": s["roots"]["bare"]})
+    emit(resolve_store(os.getcwd()))
 
 
 def cmd_record(args):
@@ -493,8 +499,8 @@ def cmd_sessions(args):
         raise Failure(EXIT_INVALID, "invalid-input", "--days must be at least 1")
     out = run_dir(args.out)
     r = roots(os.getcwd())
-    paths = r["worktrees"] or [os.path.dirname(r["common_dir"])]
-    name = os.path.basename(r["main_checkout"] or r["common_dir"]).removesuffix(".git")
+    paths = r["workspaces"]
+    name = os.path.basename(os.path.dirname(os.path.dirname(r["repo_dir"])))
     def flags(name):
         return [a for p in paths for a in (name, p)]
 
@@ -519,7 +525,7 @@ def cmd_sessions(args):
     active = {("antigravity", s) for s in antigravity
               if any(modified_since(os.path.join(s, "conversation_summaries.db" + end), cutoff) for end in ("", "-wal"))}
     discover = ["bash", os.path.join(HISTORY, "discover-sessions.sh"), name, str(args.days), "--include-subagents", *flags("--cwd")]
-    files, seen, warnings = [], set(), []
+    files, seen, warnings = [], set(), r["warnings"]
     for harness, store in [(None, None), *stores]:
         # An inherited session-dir override would win over the home passed here; empty counts as unset.
         env = dict(os.environ, **({HOME_VARS[harness]: store, "PI_CODING_AGENT_SESSION_DIR": ""} if harness else {}))
@@ -674,8 +680,8 @@ def main():
         ),
     )
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("roots", help="common dir, main checkout, and every worktree")
-    sub.add_parser("store", help="resolve and create the store; report whether it is gitignored")
+    sub.add_parser("roots", help="shared JJ repository directory and registered workspace roots")
+    sub.add_parser("store", help="resolve and create the store in the shared JJ repository directory")
     sub.add_parser("record", help="append one decision record read from stdin")
     sub.add_parser("record-run", help="append one run record of per-harness cutoffs read from stdin")
     rd = sub.add_parser("read", help="latest decision per key, per-harness cutoffs, optional history")
@@ -685,7 +691,7 @@ def main():
     bk.add_argument("--run", required=True, help="run name, one path component")
     bk.add_argument("--file", required=True)
     bk.add_argument("--dest-root", help="put backups/<run>/ under this existing directory instead of the store")
-    ss = sub.add_parser("sessions", help=f"find this repo's sessions and subagents from every worktree; write <out>/{SESSIONS_FILE}")
+    ss = sub.add_parser("sessions", help=f"find this repo's sessions and subagents from every JJ workspace; write <out>/{SESSIONS_FILE}")
     ss.add_argument("--days", type=int, required=True)
     ss.add_argument("--out", required=True, help="this run's scratch directory")
     ss.add_argument("--store", action="append", metavar="HARNESS=DIR",

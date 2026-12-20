@@ -17,7 +17,7 @@ A defined goal with undeveloped alternatives belongs here, including supplied ro
 
 Produce non-executable artifacts at the requested fidelity: approach briefs, architectural sketches, product mechanisms, or directional pseudocode. Concrete means the mechanism and its consequential tradeoffs can be assessed. Runtime claims require experiments, which `ce-optimize` runs; experience-dependent choices need `ce-prototype`. Identify those evidence needs rather than claim sketches prove them.
 
-Invocation authorizes scoped reading, candidate and judge delegation through available authorized model access, private scratch writes, and artifact verification. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. The caller supplies candidate model preferences and constraints; Bake-off dispatches the candidates as `references/candidates.md` describes. Judge dispatch follows `references/judging.md`. A requested oracle panel is still run by `ce-pov`, not here.
+Invocation authorizes scoped reading, candidate and judge delegation through OpenCode, private scratch writes, and artifact verification, subject to the active host's permissions. This skill explicitly requests fresh subagents for candidates and independent assessment. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. The caller supplies candidate model preferences and constraints; Bake-off dispatches the candidates as `references/candidates.md` describes. Judge dispatch follows `references/judging.md`. A requested oracle panel is still run by `ce-pov`, not here.
 
 ## Announce and develop
 
@@ -29,7 +29,7 @@ By default, start three candidates with at most one recovery launch; the recover
 
 Track actual launches and whatever usage records the host provides. When an explicit time limit applies, use host-clock readings to manage it and reserve time for judging and verification. Stop outstanding work at that limit through the host's normal way of stopping an agent, and report what completed. Report elapsed time only from measured readings, and identify unavailable timing or usage evidence rather than estimate it.
 
-Independent attempts may converge. Inspect mechanisms rather than labels. If an open decision remains unexplored, the one recovery candidate may target that missing dimension without seeing sibling outputs or the preferred answer. At least two usable independent outputs are required for a completed comparison. A smaller field is incomplete. A single surviving mechanism supports selection only when evidence explains why meaningful alternatives cannot meet the brief; otherwise return unresolved after bounded recovery. Never impersonate multiple agents in one context.
+Independent attempts may converge. Inspect mechanisms rather than labels. If an open decision remains unexplored, the one recovery candidate may target that missing dimension without seeing sibling outputs or the preferred answer. At least two usable independent outputs and any required model coverage are needed for a completed comparison. A smaller field or an unmet required route is incomplete. A single surviving mechanism supports selection only when evidence explains why meaningful alternatives cannot meet the brief; otherwise return unresolved after bounded recovery. Never impersonate multiple agents in one context.
 
 ## Compare and select
 

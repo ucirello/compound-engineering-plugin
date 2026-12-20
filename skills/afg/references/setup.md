@@ -2,17 +2,19 @@
 
 Interactive only. This is the payer's own setup, once, on one machine: how many tokens to spend, on which repositories, and when. It changes no repository and decides nothing that happens inside one. A repository's own settings are `references/welcome.md`.
 
-Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.rocketclaw/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+
+OpenCode plugin installation alone does not set delegation depth. Use `opencode debug paths` and `opencode debug paths config` to identify the effective user configuration. Merge `experimental.subagent_depth` of at least `3` into the existing user-level JSON or JSONC, preserving sibling fields and any higher integer. Do not create a competing configuration document or allow a higher-precedence source to lower the effective depth.
 
 ## Questions
 
 1. **Which repositories, in what share.** Each by its local folder. Say which have settings, which have a contract, and which have neither and will be skipped. `everything`, or the kinds of work from its contract.
-2. **How many tokens a month.** Only tokens are counted, and only where this host's transcripts can be read (Claude Code today); a grant that cannot be measured is charged in full. Say that subscription limits are not read, so a run still ends where the provider ends it.
+2. **How many tokens a month.** Use `AFG_USAGE_DIR` only when it points to a private local `.tmp/` directory maintained with complete OpenCode session exports for the repositories and all delegated sessions. Otherwise usage is unknown and a grant that cannot be measured is charged in full. Subscription limits are not read, so a run still ends where the provider ends it.
 3. **How much to keep for the user.** A percentage that is never granted (default 20%), and hours in which nothing starts.
 4. **How much at once.** Tokens and hours for one grant (default two hours), and jobs at a time (default 1).
 5. **How many questions may wait for the user** (default 5). At that many, only work that merges by itself is granted.
 
-Write `~/.compound-engineering/afg/budget.yaml`:
+Write `~/.rocketclaw/afg/budget.yaml`:
 
 ```yaml
 budget: 1

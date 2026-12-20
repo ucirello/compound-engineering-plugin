@@ -4,12 +4,10 @@ The Bun-era `convert` / `install --to codex` path inserted a managed block into 
 
 `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` … `<!-- END COMPOUND CODEX TOOL MAP -->`
 
-in `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`. That Claude-compat map is obsolete — CE skills name Codex tools inline — and one of its lines told Codex to collapse subagent dispatch onto the main thread. Native plugin install does not add it, and re-running the Bun CLI for Codex strips it.
+in `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`. That obsolete map told Codex to collapse subagent dispatch onto the main thread. OpenCode installation does not add it.
 
 ## Removal
 
-Delete the managed block from that file: the line `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` through the next line `<!-- END COMPOUND CODEX TOOL MAP -->`. If that pair is not present as two whole lines in that order, the block is not there — change nothing.
+For manual cleanup, tell the user to remove the managed block from that file: the line `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` through the next line `<!-- END COMPOUND CODEX TOOL MAP -->`. An unmatched marker is insufficient evidence.
 
-Leave the rest of the file untouched, and delete the file if nothing is left. Do not add a replacement map, and do not touch a project or repo `AGENTS.md`: the Bun installer only ever wrote the Codex home file.
-
-Show the user a short before/after of what changed, or say the block was already absent.
+Leave the rest of the file untouched and do not add a replacement map. The setup skill reports the finding; it does not edit home-directory instructions.

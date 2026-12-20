@@ -8,6 +8,8 @@ Same tick engine, with one residual contract across every delegate and route:
 
 An old-PR intake Rework or Close verdict returns before the first snapshot, in the shape `references/intake.md` defines; an Update verdict continues into these ticks and never rewrites history.
 
+Before success or a stack-land action, apply the factual description checkpoint in `references/settle.md` under the same maintenance authority and opt-outs.
+
 A terminal-but-red check, a racing, pending, or unproven current-base identity, unknown or non-clean merge state (other than `update_branch_at_merge`), a manager-stale or unknown target, an open/claimed/parked current currency item, or an empty `statusCheckRollup` right after PR creation is a residual, not a pass. Under `posture:stack-land`, when the success gates hold, execute Step 3's stack-land land step before treating the layer as pipeline success or advancing. A just-landed MERGED outcome continues the pipeline on the next open non-draft PR needing work rather than ending the invocation.
 
 ## Pipeline stop

@@ -9,10 +9,10 @@ A pass applies **one problem class** across the corpus and stops. The work fails
 1. Pick one class from the Phase 3 findings (`references/corpus-audit.md`), or one regression class from `references/halt-taxonomy.md`. One class per pass, no bundling.
 2. Write the **file-assignment manifest**: unit -> the agent that edits it -> exact paths. Every copy of a shared asset goes to a single named agent (below).
 3. If the rewrite has cross-referencing strings, author the **contract file** first, serially (below).
-4. Dispatch one agent per unit through whatever sub-agent primitive the platform provides. Each prompt carries the class, the contract path if any, its own paths, and the forbidden paths.
+4. Dispatch one native OpenCode subagent per manifest assignment under `references/workflow-shapes.md`. Each prompt carries the class, absolute workspace root, contract path if any, its own paths, and the forbidden paths. Collect all applied/skipped reports before reconciling.
 5. **Reconcile** every block touched (below). This is the step that gets skipped.
 6. Run the project's own test suite. A pinned string that disappeared is a finding to report with its test path, never a test to edit.
-7. Collect each agent's applied/skipped report. Then measure (Phase 5) and commit the pass alone.
+7. Measure (Phase 5) and commit the pass alone, retaining the applied/skipped reports with the measurement evidence.
 
 Eight passes landed in the engagement that produced this skill. Every one reduced to the same class. Resist widening a pass to "also fix the obvious thing". A pass that changed two classes cannot be attributed by the next measurement.
 
@@ -32,18 +32,35 @@ Fan out by **unit** instead: one agent edits one skill directory and applies the
 
 State the forbidden set in the prompt as paths, not as a rule to infer. An agent told "do not touch shared files" will decide for itself what is shared.
 
-## Isolation: separate worktrees or disjoint paths in one tree
+## Isolation: separate JJ workspaces or disjoint paths in one tree
 
 Disjoint paths in one tree are enough when nothing an agent runs mutates state outside its own paths. That covers most cut passes: edits are text, the manifest is a partition, and a single tree keeps the diff readable and the commit trivial.
 
-Pay for a worktree (or equivalent per-agent checkout) when any of these is true:
+Use a separate JJ workspace when any of these is true:
 
 - Agents run builds, formatters, generators, or anything that writes outside its unit, such as lockfiles, caches, generated output, or a repo-root config.
-- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one tree race on scratch and on git index state.
-- Agents commit, stage, or use branch operations. One git index shared by parallel agents corrupts staging.
+- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one tree race on scratch and generated files.
+- Agents commit or change the working-copy revision. Sharing one working copy would mix unrelated edits into those operations. Keep shared bookmarks and history mutations under the coordinator's control even in separate workspaces.
 - A pass may need to be abandoned wholesale, and a clean discard is worth more than a shared diff.
 
 Otherwise the isolation cost is real: N checkouts to create, N results to merge, and merge conflicts reintroduced on exactly the files the manifest was designed to keep apart.
+
+### Create or adopt
+
+Detect current isolation and ownership first. Adopt a suitable existing workspace under its existing identity. When the harness manages workspace isolation, use its supported colocated JJ capability and lifecycle; verify the resulting state. If it cannot provide the required isolation, colocation, or base revision, report a compatibility blocker rather than creating around it. For self-managed isolation, verify the exact base commit and choose a unique name and an owned absolute destination under the surviving workspace's local `.tmp/`. Check both `jj workspace list` and the destination for collisions; keep the selected identity and base across retries and resumes. Create from the source workspace and verify from the new root:
+
+```sh
+(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$base" "$destination")
+(cd "$destination" && jj git colocation status)
+```
+
+Verify the registered name and absolute root, and that the new working copy starts from the verified base before giving its path to a worker or the benchmark. See the [JJ workspace command reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+
+### Retire a workspace
+
+Retire only a run-owned, disposable workspace with cleanup authorization and through the applicable harness lifecycle. Stop its workers and runs, leave its directory, and move any active OpenCode session to a surviving workspace. Verify the registered name, absolute path and ownership; confirm any required integration and that no run or reference still needs this checkout. From the target's absolute root inspect tracked changes and conflicts with JJ and independently inventory ignored and untracked files. Preserve recoverable refs, copy required evidence and any ignored or untracked work that must survive to the surviving workspace, and read the copies back. A JJ snapshot does not protect files left ignored or untracked.
+
+From the surviving absolute root run `(cd "$surviving_root" && jj workspace remove "$verified_workspace_name")` when self-managed, or use the owning harness's supported JJ removal lifecycle. Verify both deregistration in `jj workspace list` and disappearance of the verified directory, even when the command exits successfully. If removal is incomplete, retain remaining state and report the specific blocker. Do not force-delete files or remove colocated metadata separately. Use `jj workspace forget` only for an explicitly unregister-only operation that keeps the files. Preserve recovery and archive refs independently of workspace removal.
 
 ## The shared-asset trap
 
@@ -125,5 +142,36 @@ A failure that moves to a later phase is progress and names the next target. A f
 ## Ship (Phase 6)
 
 Commit each pass separately with its own message so the history says which change was made and why, and so release tooling can classify intent. Keep the measurement artifacts.
+
+Before composing each description, read the full [Go Commit Message guide](https://go.dev/wiki/CommitMessage). From the absolute root for the target workspace, verify the relevant history head and inspect several complete subjects and bodies: `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'` (substitute the verified revision). Follow the repository's actual conventions first; use compatible Go guidance and do not invent precedent.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+**Source guidance from the Go Commit Message guide (subordinate to repository syntax):**
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+From the target workspace's absolute root, verify the working-copy diff contains only the measured pass and use `jj commit -m "$description"`; keep unrelated edits out of the pass.
 
 Then write the finding down where the next person will hit it: the mechanism, the before and after, the measured numbers, and the hypotheses that died. **Record the ones that died.** They are what stops the next attempt from re-running a dead end, and they are the part every write-up omits.

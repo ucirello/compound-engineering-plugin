@@ -18,3 +18,4 @@ Required read whenever a `pulse_*` value has to be interpreted. Schema only — 
 - `pulse_metric_sources` -- comma-separated `metric=source` pairs giving per-strategy-metric source overrides (e.g., `retention_d7=posthog,nps=delighted`). Strategy metrics not listed fall back to `pulse_analytics_source` and are rendered with a `(default source)` marker so the implicit routing is visible.
 - `pulse_pending_metrics` -- comma-separated string of strategy-doc metric names awaiting instrumentation; rendered as `no data` in each pulse report until instrumentation lands
 - `pulse_excluded_metrics` -- comma-separated string of strategy-doc metric names intentionally excluded from the pulse; the metric stays in `STRATEGY.md` but is not surfaced in pulse reports
+- `pulse_schedule_preference` -- `manual` (default; no later reminder) or `ask-again-after-3-runs` (offer once at or after the third manual run); does not define a recurring schedule

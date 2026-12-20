@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 JS_EXT = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
@@ -40,9 +41,9 @@ JS_IMPORT = re.compile(
 PY_IMPORT = re.compile(r"^\s*(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n]*)|import\s+([\w.]+))", re.M)
 
 
-def git(root: Path, *args: str) -> str:
+def jj(root: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", "-C", str(root), *args],
+        ["jj", "--no-pager", "--color=never", *args], cwd=root,
         check=True, capture_output=True, text=True,
     ).stdout
 
@@ -124,10 +125,24 @@ def resolve_py_import(m: re.Match, importer: str, files: set[str], roots: list[s
     return found if found and len(found) == len(names) else [*found, resolve_py(spec, importer, files, roots)]
 
 
-def log_changes(root: Path, max_commits: int, paths: list[str], *extra: str) -> list[tuple[int, list[str]]]:
-    log = git(root, "log", "--no-merges", "--no-renames", f"-n{max_commits}", *extra,
-              "--format=%x00%ct", "--name-only", "--", *paths)
-    return [(int(b.splitlines()[0]), b.splitlines()[1:]) for b in log.split("\0")[1:]]
+def log_changes(root: Path, history: str, max_commits: int, paths: list[str]) -> list[tuple[int, list[str]]]:
+    filesets = ["all()" if path == "." else "root:" + json.dumps(path, ensure_ascii=False) for path in paths]
+    # Scope filters revisions, but bulk detection needs their full changed-file lists.
+    # Treat renames as removal plus addition, and copies as addition only.
+    template = (
+        'committer.timestamp().utc().format("%s") ++ "\\n" ++ '
+        'self.diff().files().map(|entry| '
+        'if(entry.status() == "renamed", entry.source().path() ++ "\\0") ++ '
+        'entry.path() ++ "\\0").join("") ++ "\\0"'
+    )
+    log = jj(root, "--ignore-working-copy", "log", "--no-graph", "-r", history,
+             "--limit", str(max_commits), "-T", template, "--", *filesets)
+    changes = []
+    for block in log.split("\0\0"):
+        if block:
+            timestamp, changed_paths = block.split("\n", 1)
+            changes.append((int(timestamp), changed_paths.split("\0")))
+    return changes
 
 
 def main() -> int:
@@ -138,11 +153,15 @@ def main() -> int:
     ap.add_argument("scope", nargs="*", default=["."])
     a = ap.parse_args()
 
-    root = Path(git(Path(a.repo), "rev-parse", "--show-toplevel").strip())
-    scopes = [os.path.relpath((Path(a.repo) / s).resolve(), root) for s in a.scope]
+    repo = Path(a.repo).resolve()
+    root = Path(jj(repo, "workspace", "root").rstrip("\n"))
+    scopes = [os.path.relpath((repo / s).resolve(), root) for s in a.scope]
+    if any(s == ".." or s.startswith("../") for s in scopes):
+        ap.error("scope must be inside the JJ workspace")
     scopes = ["" if s == "." else s for s in scopes]
 
-    tracked = set(git(root, "ls-files").splitlines())
+    tracked = set(jj(root, "file", "list", "-r", "@", "-T", 'path ++ "\\0"').rstrip("\0").split("\0"))
+    history_revset = "::(@-) & ~merges()"
     files = sorted(f for f in tracked if f.endswith(CODE_EXT) and in_scope(f, scopes))
     # A test counts as part of the file it tests, so the pair or import between them is not reported.
     subject_of = {unit_key(f): f for f in sorted(tracked) if f.endswith(CODE_EXT) and not TEST_MARKER.search(os.path.basename(f))}
@@ -150,8 +169,7 @@ def main() -> int:
     def unit(f: str) -> str:
         return subject_of.get(unit_key(f), f) if TEST_MARKER.search(os.path.basename(f)) else f
 
-    # --full-diff lists every file a commit touched, so a repo-wide commit counts as bulk in any scope.
-    history = log_changes(root, a.max_commits, [s or "." for s in scopes], "--full-diff")
+    history = log_changes(root, history_revset, a.max_commits, [s or "." for s in scopes])
     churn: Counter[str] = Counter()
     pairs: Counter[tuple[str, str]] = Counter()
     commits = bulk = 0
@@ -190,8 +208,10 @@ def main() -> int:
     outside = sorted({t for _, t in edges if not in_scope(t, scopes)})
     if outside:
         # Count an out-of-scope import target over the same window the scope's history covered.
-        window = [f"--since=@{history[-1][0]}"] if len(history) >= a.max_commits else []
-        for _, changed in log_changes(root, a.max_commits, outside, *window):
+        if history and len(history) >= a.max_commits:
+            cutoff = datetime.fromtimestamp(history[-1][0], timezone.utc).isoformat()
+            history_revset += f' & committer_date(after:"{cutoff}")'
+        for _, changed in log_changes(root, history_revset, a.max_commits, outside):
             churn.update({unit(l) for l in changed if l in outside})
 
     co_change = [
@@ -224,5 +244,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except subprocess.CalledProcessError as e:
-        print(f"git failed: {e.stderr.strip()}", file=sys.stderr)
+        print(f"jj failed: {e.stderr.strip()}", file=sys.stderr)
         sys.exit(2)

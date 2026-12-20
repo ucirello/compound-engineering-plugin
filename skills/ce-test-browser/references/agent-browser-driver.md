@@ -35,9 +35,10 @@ agent-browser fill @e1 "text"
 agent-browser type @e1 "text"
 agent-browser press Enter
 
-# Capture evidence
-agent-browser screenshot out.png
-agent-browser screenshot --full out-full.png
+# Capture evidence under the target workspace root
+mkdir -p .tmp/browser-tests
+agent-browser screenshot .tmp/browser-tests/out.png
+agent-browser screenshot --full .tmp/browser-tests/out-full.png
 
 # Navigation and waits
 agent-browser back

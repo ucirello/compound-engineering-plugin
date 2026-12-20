@@ -18,11 +18,11 @@ Judge activation from the plan text and from what the files and code paths it na
 
 ## The lite review
 
-Lite is one independent reviewer, not a smaller version of the team. Dispatch a single generic subagent at the lite reviewer's tier, as `references/dispatch.md` describes for any reviewer, with three persona files instead of one: `coherence-reviewer`, `feasibility-reviewer`, and `scope-guardian-reviewer`. It reads the template and schema as usual, applies all three lenses, and returns one schema-shaped result with `reviewer: lite`. Tell it one more thing: if the plan, or a file it names, shows a consequence the three lenses are not meant to judge, it adds one `residual_risks` entry beginning `ESCALATE:` that names the consequence and where it shows. Those consequences are money moved, access granted, or sensitive data exposed wrongly, or a broken promise to an outside consumer of an API, CLI, file format, or other public contract.
+Lite uses one native OpenCode reviewer. Dispatch as `references/dispatch.md` describes, with three persona files instead of one: `coherence-reviewer`, `feasibility-reviewer`, and `scope-guardian-reviewer`. It reads the template and schema as usual, applies all three lenses, and returns one schema-shaped result with `reviewer: lite`. Tell it one more thing: if the plan, or a file it names, shows a consequence the three lenses are not meant to judge, it adds one `residual_risks` entry beginning `ESCALATE:` that names the consequence and where it shows. Those consequences are money moved, access granted, or sensitive data exposed wrongly, or a broken promise to an outside consumer of an API, CLI, file format, or other public contract.
 
 Lite never runs the cross-model pass.
 
-If the host cannot dispatch a subagent, run the lite review inline. The author of the plan is then reviewing its own work, so Coverage must say the lite review was not independent.
+If native delegation is unavailable, apply the ordinary inline fallback in `references/dispatch.md`. Coverage must name the limitation and state that the inline review was not independent.
 
 ## Escalation
 

@@ -2,6 +2,8 @@
 
 This reference owns the path from invocation to a launched app with log capture running.
 
+Resolve the absolute root of the target workspace and use it as the working directory for repository-relative commands. Save evidence from this run under a run-specific directory in that workspace's `.tmp/xcode-test/`, including any setup-blocker evidence. If XcodeBuildMCP produces artifacts elsewhere, copy the screenshots and logs you need to retain into the evidence directory.
+
 ## Availability gate
 
 Confirm that the active harness exposes XcodeBuildMCP's simulator-listing capability and that the call succeeds. Host-specific MCP tool prefixes are adapters, not the contract.

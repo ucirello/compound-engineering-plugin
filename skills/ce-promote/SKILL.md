@@ -17,10 +17,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+For repository evidence, resolve `workspace_root` to the absolute target root with `jj workspace root` and run JJ and repository-scoped `gh` commands from that root. If no JJ workspace is available, use the arguments, changelog, and other known context.
+
+- **Merged/active PR** — use a known PR URL or number, or a verified branch bookmark for the feature revision. If the working copy `@` is empty, check its parent `@-` for the feature bookmark. With a verified selector and repository, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr" --repo "$repo" --json title,body,url)`; the title and body usually state the user-facing value.
+- **The diff** — resolve the verified feature head and its common base with the relevant target bookmark. Run `(cd "$workspace_root" && jj --ignore-working-copy diff --from "$base" --to "$head" --stat)`, skimming notable changes so the claim is grounded in what actually changed. If the feature is already merged and the target bookmark includes it, use the verified pre-integration base or rely on the other sources. Skip the diff if the endpoints are uncertain.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent changes** — `(cd "$workspace_root" && jj --ignore-working-copy log --no-graph -r "::$head" -n 15 -T 'description.first_line() ++ "\n"')` for the arc of the change, using the verified feature head or the relevant release revision.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 
@@ -48,7 +50,7 @@ spiral auth status --json 2>/dev/null
 
 Go straight to Path B when running non-interactively — there is no human to answer. Otherwise offer setup **once**: read `references/spiral-cli.md` and follow its Path 0 section for the opt-out check, the blocking question, the agent-run `spiral login --json` flow (the API key never passes through the agent, and the user never pastes one into chat), the install path, and how the opt-out is recorded. Skip to Path B only when *that* check finds a recorded opt-out. That section defines what counts as recorded; a naive config scan misreads `ce-setup`'s commented template example as one, silently suppressing the offer.
 
-Two properties that section depends on: **any dismissal records the opt-out**, so a single first-run decline stops the offer for good in this repo, and a decline always proceeds to Path B rather than blocking. If a human is present but no blocking-question tool is in the current tool list, fall back to a numbered list of the two options in chat and wait — do not skip the offer, and never call a user-facing question tool to discover whether one exists.
+Two properties that section depends on: **an explicit dismissal records the opt-out when it can be saved safely**, so a single first-run decline can stop future offers in this repo, and a decline always proceeds to Path B rather than blocking. If a human is present but no blocking-question tool is in the current tool list, fall back to a numbered list of the two options in chat and wait — do not skip the offer, and never call a user-facing question tool to discover whether one exists.
 
 ### Path A — Spiral ready (voice-matched)
 

@@ -1,21 +1,17 @@
-# Choosing the model for a spawned subagent
+# Native OpenCode delegation and model selection
 
-This rule decides the model and reasoning effort for every subagent this skill spawns: reviewers, the lite reviewer, checks, leaves, and validators. Read it before the first spawn. The orchestrator itself keeps the session model.
+Use OpenCode's native subagent/task capability. This skill's expressly requested reviewer, triage, validator and finish dispatches qualify under a user-or-skill delegation policy; separate checks govern task permission, model/provider permission, and the remaining subagent depth. If a parent tool refuses one of these, report the specific limit. Never use a CLI, new session, alternate agent type, or another delegate to bypass a denial. Use bounded native collection only.
 
-**Default tier.** The step that spawns the subagent names its default tier. In Codex (the host whose subagent tool is `spawn_agent`), the default tier for every subagent is instead `gpt-6.1-terra` with reasoning effort `high`, passed as the spawn's `model` and `reasoning_effort`. That replaces the step's tier, including a step that would otherwise run the subagent on the session model or a cheaper tier. In Antigravity (the host whose subagent tool is `invoke_subagent`), pass the tool's accepted `Model` tier for the step's role: `inherit` for session-model subagents (use `pro` only when explicitly requested for complex work), `flash` for mid-tier and multi-step extraction subagents, and `flash_lite` only for trivial single-judgment checks such as single-shot skip triage; omit `effort`, which `invoke_subagent` does not take.
+**Model selection.** Follow the live prompt or applicable user/project model instruction, then `review_subagents.opencode` in checkout config, then the stage's default. Only select an available, permitted `provider/model` via the native selector. Correctness, security, adversarial fallback, validation and finish default to inheriting the session model; other personas prefer a known suitable balanced native model, and PR triage prefers a cheap capable one. Inherit when the session model is suitable and the optional tier/model is unavailable or the native tool has no selector. Pass configured effort only when supported. A refused fixed cross-model route is incomplete coverage, never a successful inherited cross-model result. Report when a required model/effort was unavailable, refused or omitted.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
-
-**Configured model.** `review_subagents` in CE config is the model configured for this subagent's role. Read it under this rule:
+If a normal reviewer launch fails because an optional model is unavailable, retry once with the suitable inherited session model if permitted, and disclose the change in Coverage. A task or model permission denial is different from availability; do not change the route to get around it. Capacity backpressure follows the dispatch queue rules.
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
+**Resolve ordinary YAML keys from the two repository files.**
 
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
-- **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
-- **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
+- From the absolute `jj root`, read `.rocketclaw/config.local.yaml`, then `.rocketclaw/config.yaml`. Missing files are skipped; ignored files still participate.
+- The first active valid value wins. An empty scalar is unset; an invalid value continues to the next layer, then the skill default. A present list or map replaces the whole key, even when empty.
+- `docs_root` is resolved from `config.yaml` only.
 <!-- ce-config-layers:end -->
 
-The key maps a harness name (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`) to an entry with an optional `model` and an optional `effort`. Only the entry for the current harness applies, and it applies to every subagent this skill spawns. A field the entry leaves out keeps the default tier's value. A field that is not a string is ignored. On a host whose subagent tool accepts only a fixed tier enum (such as Antigravity's `inherit`, `pro`, `flash`, `flash_lite`), configure one of those values rather than a raw model ID. Pass an effort only when the spawn tool takes one; otherwise say in Coverage that the configured effort was not applied.
-
-**Refused model.** When the spawn is refused because the requested model or effort is not available, spawn that subagent once more with no model or effort override, so it inherits the session model. Do not try a different model. Say in Coverage which model was refused and, when the error lists them, which models the host offers. A spawn refused because the host is at its active-agent limit is not this case; the spawning step's own capacity handling covers it.
+**Setup when depth blocks review.** Use `opencode debug paths` / `opencode debug paths config` to locate the active user-level JSON/JSONC configuration. Merge `experimental.subagent_depth` of at least `3` into the existing document, preserving sibling settings and any higher integer. Do not create a competing config file; higher-precedence config must not lower the effective depth. Plugin installation alone does not set this up. In the current run, use the documented degraded outcome if depth or permissions prevent dispatch; do not mutate user configuration as part of review.

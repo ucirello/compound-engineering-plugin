@@ -41,6 +41,7 @@ Overlap: <none | low | moderate — see <path> | high — existing doc updated |
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
+Pack destination: <not applicable | eligible, not applied — writable pack options>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
@@ -63,6 +64,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+For delegated Full, relay the child's report and learning path first. Then, for the interactive-only actions the report surfaces, separately ask for consent to the discoverability edit using `references/refresh-and-discoverability.md` and offer the eligible Compound Pack destination using the consent and writability rules in `references/assembly.md`. If the user chooses a pack, use the completed capture to write and validate the pack rule without re-editing the learning or running a second Full pass.
 
 ```
 ✓ Documentation complete
@@ -118,7 +121,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Research subagents edit tracked paths | Research subagents write only scratch artifacts under `<run-dir>/`; the capture orchestrator, including a delegated Full orchestrator, writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

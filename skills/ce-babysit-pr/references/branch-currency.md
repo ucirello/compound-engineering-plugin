@@ -19,6 +19,39 @@ Branch currency is consumption-only: a base-into-head update happens only for th
    - **Apply and confirm a mechanical `DIRTY` repair.** Claim and revalidate the exact head/base OIDs and clean checkout again, merge that exact base OID, and mark `--currency-outcome mutation-observed` as soon as the local merge starts. Resolve only the previewed mechanical conflict, validate proportionally, and use a normal push to the exact head ref. Never rebase or force-push. An interrupted local merge must be reconciled to its validated commit or aborted safely before parking; never layer a second attempt over it. Confirm only when remote evidence proves the head equals or contains the validated merge commit, a fresh snapshot clears the currency gate, and no unrelated movement invalidated the claim. **Remote head movement alone is not proof or confirmation.**
    - **Managed stack or probe uncertainty.** With `manager_status == "confirmed"`, manager currency outranks ordinary state: pre-existing target staleness becomes `stack-sync-needed`, never this route; Step 7 (managed upstack maintenance) alone performs post-push manager maintenance. With a manager or relationship `probe-error`, continue review/CI but perform no branch-currency mutation or ready declaration until classification succeeds.
 
+## JJ local repair procedure
+
+For an exact-base `DIRTY` repair, preview with `jj --ignore-working-copy new --no-edit <head-oid> <base-oid>` in the verified target repository and inspect the created candidate's conflict paths and merge terms with `jj resolve --list -r <candidate>` and `jj diff`/`jj file show`. This creates a local candidate without editing the workspace or pushing. Use the sorted paths and stable content identities of their merge terms for the semantic fingerprint. Retain enough candidate evidence to reconcile an interruption; do not touch the PR bookmark until validation. After claiming, use `jj edit <candidate>` only from the verified clean workspace; resolve, validate, describe, and confirm both original parents remain. Before pushing, re-prove the claimed head/base and remote bookmark, require the candidate to descend from the tracked head, move only the exact local head bookmark, and use `jj git push --remote "exact:$HEAD_REMOTE" --bookmark "exact:$HEAD_BOOKMARK"`. Unknown/rejected outcomes stop per setup. Reconcile or retain an interrupted candidate before attempting another.
+
+### Commit description for a repair
+
+Read the full https://go.dev/wiki/CommitMessage. At the absolute target workspace root inspect subjects and bodies with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`, using the verified PR head. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Repository syntax takes precedence; apply only compatible Go guidance, and do not invent precedent.
+
+**Go Wiki source guidance (subordinate to repository syntax):**
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
 ## `unrequested_base_merge` (defect detector)
 
 The snapshot flags a head that is a two-parent merge of the base tip when no claimed currency item produced it (`unrequested_base_merge: {head, base_parent}`; wake reason `unrequested-base-merge`). That is the incident shape — main moved, someone merged it into a CLEAN PR, green CI restarted — not maintenance. Report it in the tick summary as a defect residual, name who pushed it if the commit tells you, and keep watching. Never undo it with a rebase or force-push, and never treat the resulting `BLOCKED`-while-checks-rerun as a new blocker. It clears itself on the next head.

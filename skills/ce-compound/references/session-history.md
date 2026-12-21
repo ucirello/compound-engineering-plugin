@@ -1,74 +1,57 @@
-# Session history (Phase 1 step 4)
+# Session history
 
-Session history is the final Phase 1 input, not a workflow stop. When it returns, including with "no relevant prior sessions", go straight to the form choice without pausing or summarizing.
+## Delegated Full: read the primary source before capture
 
-## Session context
+The source ID in the handoff identifies the session that did the work. Use that source as the conversation for the solved-and-verified gate, classification, and draft. Verify the supplied workspace root with `jj workspace root`, run any further JJ commands from that absolute root, and inspect any existing learning path from the handoff before selecting a destination. Exclude only this delegated run's own session (read its exact `$OPENCODE_SESSION_ID` with shell); the parent's session must remain eligible even though it launched this run.
 
-Resolve two values at runtime with the shell tool before Phase 1 session-history filtering. Run each as its own command and read its exit status. A non-zero exit is a normal state here, not an error to route around:
+From the supplied workspace root, create a private run directory under its local `.tmp/` as in `references/research.md`. In the examples below, `$run_dir` is that absolute directory and `$source_id` is the exact ID from the handoff. Use `opencode session export "$source_id"` or the authenticated `opencode api get "/api/session/$source_id/message"` interface and redirect the response to a file in that directory. Apply the same local storage rule to errors and fallback files. Never inspect OpenCode's SQLite database or other internal storage.
 
-- **Git branch**: run `git rev-parse --abbrev-ref HEAD`. Use the branch name to filter session history in Phase 1. If it returns `HEAD` (detached) or exits non-zero (not a git repo), skip branch filtering.
-- **Repo root**: run `git rev-parse --show-toplevel`. Use it as the session-history repo filter in Phase 1. If it exits non-zero (not a git repo), fall back to the working directory.
+Before opening the transcript, reduce the saved JSON mechanically in the shell. Confirm the response shape using keys/types only; an export uses a `messages` array with message `info` and `parts` (the API may wrap its message list). Preserve chronological user/assistant text parts, tool names and bounded result/error excerpts (up to 300 characters per result). Skip reasoning, metadata, raw tool inputs, file blobs and other part types. Write and read the reduced transcript from the run directory, in chunks if needed. An invalid, inaccessible, or empty primary source is a blocker: report it with `Documentation skipped` rather than inferring a verified lesson from the topic hint.
 
-#### 4. **Session History** (internal flow after dispatching the Related Docs Finder; automatic in Full mode, including non-interactive)
-   - This is a two-stage probe: the cheap discovery+metadata pass below always executes, and the expensive extraction+synthesis executes only when the probe clears the relevance bar (see **Escalation check** below).
-   - Run session discovery, branch/keyword filtering, scan-window selection, deep-dive selection, and per-session extraction directly inside this skill using `scripts/session-history/`.
-   - Read the skill-local synthesis prompt at `references/agents/session-historian.md`, then dispatch a generic subagent using that prompt content. Do not dispatch a standalone agent by type/name.
+For the normal export shape, the shell can do this without printing the raw session:
 
-   **Keep the session-history payload tight.** A long, keyword-rich payload invites the flow to widen its search. Use this shape:
+```bash
+(cd "$workspace_root" && opencode session export "$source_id") \
+  > "$run_dir/source.json" 2> "$run_dir/export-error.txt" || exit 1
+python3 - "$run_dir/source.json" > "$run_dir/source.txt" <<'PY'
+import json
+import sys
 
-   - **Session context** (only if the values resolved cleanly above; otherwise omit): repo name, current git branch.
-   - **Time window**: explicit `7 days` unless the documented problem clearly spans a longer arc.
-   - **Problem topic**: one sentence naming the concrete issue — error message, module name, what broke and how it was fixed. Not a paragraph; not a bullet list of related topics.
-   - **Filter rule (one line)**: "Only surface findings directly relevant to this specific problem. Ignore unrelated work from the same sessions or branches."
-   - **Output schema**:
+with open(sys.argv[1], encoding="utf-8") as source:
+    messages = json.load(source)["messages"]
+if not isinstance(messages, list):
+    raise SystemExit("Expected a message list")
+text_parts = 0
+for message in messages:
+    role = message["info"]["role"]
+    if role not in {"user", "assistant"}:
+        continue
+    for part in message["parts"]:
+        if part["type"] == "text" and not part.get("synthetic") and not part.get("ignored"):
+            text = part.get("text", "")
+            if text.strip():
+                print(f"{role}: {text}")
+                text_parts += 1
+        elif part["type"] == "tool":
+            state = part.get("state", {})
+            result = state.get("output") or state.get("error") or ""
+            excerpt = " ".join(result[:300].split()) if isinstance(result, str) else ""
+            print(f"tool: {part.get('tool', 'unknown')} — {excerpt}")
+if not text_parts:
+    raise SystemExit("Source session contains no usable conversation text")
+PY
+```
 
-     ```
-     Structure your response with these sections (omit any with no findings):
-     - What was tried before
-     - What didn't work
-     - Key decisions
-     - Related context
-     ```
+If the command fails, do not consume partial output. If using the authenticated message API instead, adapt only the response envelope after checking its shape. Use equivalent local processing if Python is unavailable.
 
-   Do not append additional context blocks, exclusion lists, or topic-keyword bullets. Verbose payloads let the session-history flow keep widening the search, which rapidly compounds wall time. If keyword search is needed, the internal flow decides that from the topic.
-   - Returns a structured digest, or `no relevant prior sessions`. Either is a valid final Phase 1 input, and the documentation gets written without session context when it is the latter.
+## Full Phase 1: optional prior-session synthesis
 
-   **Script resolution.** Set `SKILL_DIR` to the absolute path of the directory containing the SKILL.md you just read, and run the bundled scripts from `"$SKILL_DIR/scripts/session-history/"`. Set `SKILL_DIR` inline in each bash block below (shell state does not persist between commands). If the bundled scripts are genuinely not present on disk under `"$SKILL_DIR/scripts/session-history/"`, skip session history visibly with: "Session history bundled scripts were not found in this skill's directory; skipping the session-history probe for this run." Continue Phase 2 without session context.
+After dispatching the Related Docs Finder, probe for related prior sessions while drafting. Use `opencode session list --format json` from the absolute workspace root, initially limiting to recent sessions within seven days unless the evidence spans longer. Use recorded workspace metadata when present to reject unrelated checkouts. Exclude the session executing capture; for delegated Full, the source already read above is primary evidence and need not be fetched twice.
 
-   **Discovery pipeline.** Infer the scan window from the problem topic, starting with 7 days. Run discovery and metadata extraction:
+Rank recent candidates by verified matching bookmark when recorded, then title/topic matches and recency. Derive 2–4 search terms from the one-sentence problem. Retain at most five candidates and escalate only for a verified matching bookmark or at least two topic-keyword matches. If none clears the bar, record `no relevant prior sessions` and continue. If discovery fails, report degraded session-history coverage and continue, using the primary evidence already read in a delegated run.
 
-   ```bash
-   SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-   if [ -f "$SKILL_DIR/scripts/session-history/discover-sessions.sh" ] && [ -f "$SKILL_DIR/scripts/session-history/extract-metadata.py" ]; then
-     PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-     REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd); REPO_NAME=$(basename "$REPO_ROOT"); SCAN_DAYS="7"; bash "$SKILL_DIR/scripts/session-history/discover-sessions.sh" "$REPO_NAME" "$SCAN_DAYS" --cwd "$REPO_ROOT" | tr '\n' '\0' | xargs -0 "$PY" "$SKILL_DIR/scripts/session-history/extract-metadata.py" --cwd-filter "$REPO_ROOT";
-   else echo "Session history bundled scripts were not found in this skill's directory; skipping the session-history probe for this run."; fi
-   ```
+If relevant legacy session logs are available, the bundled mechanical readers under `scripts/session-history/` can supplement prior-session research: run `discover-sessions.sh` with the repo basename, day window, and `--cwd` absolute root, then pass candidates to `extract-metadata.py --cwd-filter <absolute-root> --keyword K1,K2,...`. Use the same relevance gate and shared five-session cap. Extract selected logs with `extract-skeleton.py` and, when useful, `extract-errors.py` into the local run directory. These readers do not read OpenCode sessions and cannot stand in for the primary source export.
 
-   The command prints JSONL. `xargs` may split a long file list across several runs of the script; each run prints one object per kept session, then its own `_meta` line. Parse the output one line at a time, because the stream as a whole is not one JSON document. A pass's `files_processed` total is the sum across its `_meta` lines; a `--keyword` re-run is a new pass, not more files. Optional fields are omitted, not set to null, so a missing key is not an error. Rank recency by `last_ts`, falling back to `ts`. If you process the output with code, look at a few lines first and use the keys you see.
+For qualifying sessions, export by exact ID via the supported interface and reduce to scratch files as above. Dispatch one native generic subagent with the contents of `references/agents/session-historian.md`, the topic, the executing capture session ID, reduced paths and available metadata, and the run directory. Ask it to surface findings directly relevant to the problem only, under **What was tried before**, **What didn't work**, **Key decisions**, and **Related context**. Follow the delegation, model, and depth rules in `references/modes.md`. If synthesis cannot run, report that gap and continue; do not count it as completed.
 
-   Claude sessions live under `~/.claude/projects/` unless `CLAUDE_CONFIG_DIR` is set, in which case they live under that directory's `projects/`. Codex sessions live under `~/.codex/sessions/` unless `CODEX_HOME` is set, in which case they live under that directory's `sessions/`; `~/.agents/sessions/` is also scanned. Pi sessions are included when present under `~/.pi/agent/sessions/` (`PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` override), and oh-my-pi (`omp`) sessions under `~/.omp/agent/sessions/` (named profiles: `~/.omp/profiles/<name>/agent/sessions/`; XDG: `$XDG_DATA_HOME/omp/sessions` and `$XDG_DATA_HOME/omp/profiles/<name>/sessions`; `PI_CONFIG_DIR` / `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR` override). Claude, Codex, Pi, and oh-my-pi (`omp`) sessions carry a recorded `cwd` (Claude also has git branch; Pi/omp do not). `--cwd-filter` keeps a session when that cwd is the repo root, an ancestor of it, or a path inside it (path-component boundaries: `my-repo` vs `my-repo-old` do not match). Claude, Codex, Pi, and omp sessions with no recorded cwd are dropped. Cursor has no cwd and stays. Do not drop a Claude session because its project folder name lacks the repo basename. That is how Claude stores parent-started sessions. If the first pass's `files_processed` total is `0`, return `no relevant prior sessions`. If the first pass finds no relevant branch matches, or if processing Codex, Pi, or oh-my-pi (`omp`) sessions, derive 2-4 keywords from the topic and re-run metadata extraction with `--keyword K1,K2,...`. Keep at most 5 sessions across Claude Code, Codex, Cursor, Pi, and oh-my-pi (`omp`), ranked by branch match, keyword match count, file size over 30KB, and recency. Exclude the current session.
-
-   **Escalation check.** The discovery+metadata pass above is the cheap probe and always runs in Full mode. Escalate to the extraction and synthesis stages below **only** when at least one retained candidate clears the relevance bar: a current-branch match, or ≥2 topic-keyword matches. If no candidate clears the bar (including a `files_processed` total of `0`), stop here, record `no relevant prior sessions` as the session-history input, and skip extraction and synthesis. This check is what keeps the always-on probe cheap. The expensive synthesis runs only when a prior session is genuinely relevant.
-
-   **Extraction pipeline.** Create `SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/ce-compound-sessions-XXXXXX")`. For each selected session, write extracted content to scratch files:
-
-   ```bash
-   SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-   if [ -f "$SKILL_DIR/scripts/session-history/extract-skeleton.py" ]; then
-     PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-     "$PY" "$SKILL_DIR/scripts/session-history/extract-skeleton.py" --output "$SCRATCH/<session-id>.skeleton.txt" < <session-file>;
-   else echo "Session history bundled scripts were not found in this skill's directory; skipping the session-history probe for this run."; fi
-   ```
-
-   Use `extract-errors.py` selectively when dead ends or recurring errors are likely useful. Pass only the scratch file paths and metadata to the synthesis subagent.
-
-   **Synthesis dispatch.** Build a generic subagent prompt containing:
-   - the full content of `references/agents/session-historian.md`
-   - `problem_topic`
-   - `scratch_dir`
-   - a `sessions` array with extracted file paths and metadata
-   - the output schema above
-   - the filter rule above
-
-   The subagent reads only the scratch paths, **writes its prose findings to `{run_dir}/session-history.md`, and returns only that artifact path once the write is confirmed** (the same #956 reliability reason applies, because session-history findings are long-form prose prone to summary-collapse). If `{run_id}` did not resolve or the artifact write failed, it returns the prose inline instead (per the inline-fallback rule above). If synthesis fails, note the failure and continue without session context.
+The historian writes findings to `{run_dir}/session-history.md` and returns only its verified path. If the write fails, it returns the complete prose inline. Treat its findings as a Phase 1 input; proceed to form choice without an intervening question or summary.

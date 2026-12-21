@@ -26,6 +26,8 @@ Once no more work will be adopted, and before the run's last `clean`:
 4. Pipe that object, unedited, into `flags --token <t>`.
 5. When the reader could not be started on a model the owner allows, or did not return an object `flags` accepts, say so: `flags --token <t> --none --why "<reason>"`. Never start it on another provider to get a read.
 
+Use an OpenCode native subagent for the independent reader. The separate model-identity, permission and nesting checks in `references/run.md` apply here; an unmet independent read remains visible in `flags` and the digest.
+
 Run these one call at a time, and never in one command line with `end`: when a step of a chained line fails, `end` does not run and the lease is not released.
 
 ## In the report

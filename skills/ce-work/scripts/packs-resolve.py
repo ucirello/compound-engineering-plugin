@@ -54,7 +54,7 @@ what the repository takes from compound libraries, in the entry shape below. An
 entry that carries `modules:` names a compound stack, not a pack source; this
 resolver skips it. Every other top-level key in that file is ignored here.
 
-A `packs:` list in `.compound-engineering/config.yaml` or `config.local.yaml`
+A `packs:` list in `.rocketclaw/config.yaml` or `config.local.yaml`
 is no longer read. One that is still there is a loud error naming the move, so
 a repository never loses its packs without being told.
 
@@ -70,15 +70,12 @@ Entry shape (documented subset -- anything else under `uses:` is a loud error):
         id: rails-core                         # rename (single-pack entries)
       - source: https://github.com/o/r/tree/main/packs   # tree-URL sugar
 
-Git sources cache under `<scratch-root>/ce-packs/<sha256(url\\nref)>` with an
-atomic temp-clone-then-rename, so a keyed path's existence proves a complete
-clone. All git subprocesses run non-interactively (GIT_TERMINAL_PROMPT=0, ssh
-BatchMode, bounded timeout): missing credentials degrade to a warning, never a
-hang. A missing `git` binary degrades git sources only (each warns and is
-skipped); path sources still resolve, with the repository located by walking up
-from the working directory to the nearest `.git` entry. Environment overrides:
-CE_PACKS_CACHE_ROOT (cache base for tests), CE_PACKS_GIT_TIMEOUT (seconds,
-default 60).
+Git sources cache under the workspace's `.tmp/rocketclaw/packs/` with an atomic
+populate-then-rename for each exact URL and ref. JJ transport is non-interactive
+and bounded; missing credentials produce a warning. Without JJ, path sources
+still resolve from the nearest `.jj` marker. CE_PACKS_CACHE_ROOT can select a
+location inside local `.tmp/`; CE_PACKS_GIT_TIMEOUT sets the subprocess timeout
+in seconds (default 60).
 
 A published pack is a directory a consumer lists and reads itself, so nothing
 in it may link outside its source: a pack whose tree holds such a link is not
@@ -127,7 +124,7 @@ def _within(path: str, parent: str) -> bool:
     return path == parent or path.startswith(parent + os.sep)
 
 
-# --- scratch root (peer-job-runner shape: probe /tmp, fall back to TMPDIR) ---
+# --- workspace-local scratch and cache --------------------------------------
 
 def _owned_dir(path: str) -> bool:
     """Directory, not a symlink, owned by the effective uid (POSIX)."""
@@ -168,25 +165,25 @@ def _trusted_checkout(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=None)
-def cache_base() -> str | None:
-    configured = os.environ.get("CE_PACKS_CACHE_ROOT")
-    if configured:
-        root = os.path.abspath(configured)
-        os.makedirs(root, exist_ok=True)
-        return root
-    if IS_WINDOWS:
-        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
-        root = os.path.join(base, "compound-engineering-packs")
-        return root if _private_root_usable(root) else None
-    if _EFFECTIVE_UID is None:
+def cache_base(repo_root: str) -> str | None:
+    scratch = os.path.join(repo_root, ".tmp")
+    if os.path.islink(scratch) or not _private_root_usable(scratch):
         return None
-    for base in ("/tmp", os.environ.get("TMPDIR") or "/tmp"):
-        root = os.path.join(base, f"compound-engineering-{_EFFECTIVE_UID}")
-        if _private_root_usable(root):
-            packs = os.path.join(root, "ce-packs")
-            if _private_root_usable(packs):
-                return packs
-    return None
+    configured = os.environ.get("CE_PACKS_CACHE_ROOT")
+    root = (os.path.abspath(os.path.join(repo_root, configured))
+            if configured else os.path.join(scratch, "rocketclaw", "packs"))
+    try:
+        common = os.path.commonpath((scratch, os.path.realpath(root)))
+    except ValueError:
+        return None
+    if common != scratch or root == scratch:
+        return None
+    current = scratch
+    for part in os.path.relpath(root, scratch).split(os.sep):
+        current = os.path.join(current, part)
+        if os.path.islink(current) or not _private_root_usable(current):
+            return None
+    return root
 
 
 # --- minimal YAML reader for the documented uses: subset ---------------------
@@ -301,8 +298,15 @@ def _set_key(entry: dict, key: str, raw_val: str, loc: str, errors: list, block:
 # --- git ---------------------------------------------------------------------
 
 @functools.lru_cache(maxsize=None)
-def _git_env() -> dict:
-    env = dict(os.environ)
+def _transport_env() -> dict:
+    repo_vars = {
+        "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_PARAMETERS", "GIT_SHALLOW_FILE", "GIT_QUARANTINE_PATH",
+    }
+    env = {key: value for key, value in os.environ.items()
+           if key not in repo_vars and not key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))}
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_ASKPASS"] = env.get("GIT_ASKPASS") or "true"
     ssh = env.get("GIT_SSH_COMMAND") or "ssh"
@@ -311,19 +315,23 @@ def _git_env() -> dict:
     return env
 
 
-def _run_git(args: list, cwd: str | None = None):
+def _run_jj(args: list, cwd: str):
+    env = _transport_env().copy()
+    if args[0] == "git":
+        # Transport is invoked only in the workspace-local staging checkout.
+        env.update(TMPDIR=cwd, TMP=cwd, TEMP=cwd)
     return subprocess.run(
-        ["git", *args], cwd=cwd, env=_git_env(), timeout=GIT_TIMEOUT,
+        ["jj", "--no-pager", *args], cwd=cwd, env=env, timeout=GIT_TIMEOUT,
         capture_output=True, text=True,
     )
 
 
-def resolve_git_source(url: str, ref: str, warnings: list, label: str) -> str | None:
+def resolve_git_source(url: str, ref: str, repo_root: str, warnings: list, label: str) -> str | None:
     """Return the cached checkout dir for url@ref, cloning on miss. None = warn+skip."""
-    if shutil.which("git") is None:
-        warnings.append(f"{label}: git binary not found; source skipped")
+    if shutil.which("jj") is None:
+        warnings.append(f"{label}: jj binary not found; source skipped")
         return None
-    base = cache_base()
+    base = cache_base(repo_root)
     if base is None:
         warnings.append(f"{label}: no writable cache root for git sources; source skipped")
         return None
@@ -347,25 +355,34 @@ def resolve_git_source(url: str, ref: str, warnings: list, label: str) -> str | 
     tmp = tempfile.mkdtemp(prefix=f"{key}.part-", dir=base)
     try:
         try:
-            proc = _run_git(["clone", "--quiet", "--depth", "1", "--no-recurse-submodules",
-                             "--branch", ref, "--end-of-options", url, tmp])
-        except subprocess.TimeoutExpired:
-            warnings.append(f"{label}: git clone timed out after {int(GIT_TIMEOUT)}s; source skipped")
-            return None
-        if proc.returncode != 0:
-            # tag/branch clone failed -- retry treating ref as a commit sha
-            try:
-                fetched = (
-                    _run_git(["init", "--quiet", tmp]).returncode == 0
-                    and _run_git(["fetch", "--quiet", "--depth", "1", "--end-of-options", url, ref], cwd=tmp).returncode == 0
-                    and _run_git(["checkout", "--quiet", "FETCH_HEAD"], cwd=tmp).returncode == 0
-                )
-                if not fetched:
-                    warnings.append(f"{label}: cannot fetch `{ref}` from {url}; source skipped")
-                    return None
-            except subprocess.TimeoutExpired:
-                warnings.append(f"{label}: git fetch timed out after {int(GIT_TIMEOUT)}s; source skipped")
+            if (_run_jj(["git", "init", "--no-colocate"], tmp).returncode != 0
+                    or _run_jj(["git", "remote", "add", "origin", url], tmp).returncode != 0):
+                warnings.append(f"{label}: cannot initialize source {url} for `{ref}`; source skipped")
                 return None
+            exact = "exact:" + json.dumps(ref, ensure_ascii=False)
+            revision = None
+            candidates = [
+                ("--branch", exact, f'remote_bookmarks({exact}, "origin")'),
+                ("--tag", exact, f'remote_tags({exact}, "origin")'),
+            ]
+            for kind, pattern, revset in candidates:
+                fetched = _run_jj(["git", "fetch", "--remote", "origin", kind, pattern], tmp)
+                if fetched.returncode == 0:
+                    revision = _unique_revision(tmp, revset)
+                    if revision is not None:
+                        break
+            if revision is None and re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", ref):
+                # Discover commits reachable from advertised refs; only the exact
+                # requested object may become the source tree.
+                fetched = _run_jj(["git", "fetch", "--remote", "origin", "--branch", "*", "--tag", "*"], tmp)
+                if fetched.returncode == 0:
+                    revision = _unique_revision(tmp, f"commit_id({ref.lower()})")
+            if revision is None or _run_jj(["new", revision], tmp).returncode != 0:
+                warnings.append(f"{label}: cannot fetch `{ref}` from {url}; source skipped")
+                return None
+        except subprocess.TimeoutExpired:
+            warnings.append(f"{label}: fetching `{ref}` from {url} timed out after {int(GIT_TIMEOUT)}s; source skipped")
+            return None
         if not os.path.lexists(dest):
             try:
                 os.replace(tmp, dest)
@@ -384,6 +401,12 @@ def resolve_git_source(url: str, ref: str, warnings: list, label: str) -> str | 
     finally:
         if os.path.isdir(tmp):
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _unique_revision(workspace: str, revset: str) -> str | None:
+    proc = _run_jj(["log", "--no-graph", "-r", revset, "-T", 'commit_id ++ "\n"'], workspace)
+    revisions = proc.stdout.splitlines()
+    return revisions[0] if proc.returncode == 0 and len(revisions) == 1 else None
 
 
 # --- pack enumeration --------------------------------------------------------
@@ -525,7 +548,7 @@ def nested_rules_warning(pack_id: str, pack_dir: str, boundary: str) -> str | No
     where = ", ".join(f"`{name}/`" for name in hits)
     return (
         f"pack `{pack_id}` has {total} rule-shaped file(s) under {where} that discovery"
-        " never reads -- move rules to the pack's top level (see https://everyinc.github.io/compound-engineering-plugin/guides/packs/, Pack layout)"
+        " never reads -- move rules to the pack's top level"
     )
 
 
@@ -714,7 +737,7 @@ def resolve_entry(entry: dict, repo_root: str, roots: list, warnings: list, erro
         if ref.startswith("-") or source.startswith("-"):
             errors.append(f"{label}: git source/ref may not begin with `-`")
             return
-        checkout = resolve_git_source(source, ref, warnings, label)
+        checkout = resolve_git_source(source, ref, repo_root, warnings, label)
         if checkout is None:
             if tree:
                 warnings.append(
@@ -842,18 +865,14 @@ def _emit(declared_only: bool, entries: list, roots: list, warnings: list, error
 
 
 def _repo_root() -> str | None:
-    """The enclosing checkout's top level: git's answer when git is on PATH,
-    otherwise the nearest ancestor of the working directory holding a `.git`
-    entry (a directory, or the file a worktree or submodule leaves). None when
-    the working directory is not inside a checkout."""
-    if shutil.which("git") is not None:
-        proc = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        return proc.stdout.strip() if proc.returncode == 0 else None
-    current = os.getcwd()
+    """Find the enclosing JJ workspace without changing the caller's cwd."""
+    current = os.path.realpath(os.getcwd())
     while True:
-        if os.path.lexists(os.path.join(current, ".git")):
-            return current
+        if os.path.isdir(os.path.join(current, ".jj")):
+            if shutil.which("jj") is None:
+                return current
+            proc = _run_jj(["workspace", "root"], current)
+            return proc.stdout.strip() if proc.returncode == 0 else None
         parent = os.path.dirname(current)
         if parent == current:
             return None
@@ -869,20 +888,24 @@ def _main(argv: list) -> int:
     args = parser.parse_args(argv)
     warnings, errors, roots, entries = [], [], [], []
 
-    repo_root = _repo_root()
+    try:
+        repo_root = _repo_root()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        warnings.append(f"cannot locate JJ workspace: {exc}")
+        return _emit(args.declared_only, entries, roots, warnings, errors)
     if repo_root is None:
-        warnings.append(f"not inside a git repository; no {SHARED_FILE} to read")
+        warnings.append(f"not inside a JJ workspace; no {SHARED_FILE} to read")
         return _emit(args.declared_only, entries, roots, warnings, errors)
     entries.extend(
         e for e in parse_entries_block(os.path.join(repo_root, SHARED_FILE), errors, USES_KEY)
         if not _is_stack_entry(e)
     )
-    cfg_dir = os.path.join(repo_root, ".compound-engineering")
+    cfg_dir = os.path.join(repo_root, ".rocketclaw")
     for name in RETIRED_FILES:
         old_errors: list = []
         if parse_entries_block(os.path.join(cfg_dir, name), old_errors, RETIRED_KEY) or old_errors:
             errors.append(
-                f".compound-engineering/{name}: `{RETIRED_KEY}:` is no longer read"
+                f".rocketclaw/{name}: `{RETIRED_KEY}:` is no longer read"
                 f" -- move its entries to `{USES_KEY}:` in {SHARED_FILE} at the repository root"
             )
 

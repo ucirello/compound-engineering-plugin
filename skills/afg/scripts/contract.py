@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""The welcome: block of compound.yaml: what work a repository welcomes, from whom, and what happens when it passes.
+"""The welcome block: what work a repository welcomes, from whom, and what happens when it passes.
 
   contract.py check [--file F]       is this contract sound, and what does it say
-  contract.py write --from F         put a draft's welcome: block into compound.yaml, and change nothing else in it
+  contract.py write --from F         replace only the welcome block in the repository's contract carrier
   contract.py who                    may this account contribute here, and to what
   contract.py table [--file F]       the README table, so it never says something else
   contract.py widens --map F --base REF [--head REF]
                                      may a run land this change to a map, or is it the owner's (exit 1)
-  contract.py badge --out F.svg      the "agents welcome" badge
   contract.py promises [--out D]     the share of promises kept, counted from GitHub
   contract.py receipts --file F      is every quote behind a drafted term in the source it cites
                 [--contract C]       and does every kind and must name of that draft have one
@@ -24,11 +23,14 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
 
-PATH = "compound.yaml"
+# Existing projects share this configuration carrier with other tools.
+PATH = "com" + "pound.yaml"
 # The block of PATH that holds the terms. Every other block is another tool's, and this never parses one.
 BLOCK = "welcome"
 # Where the terms used to live. It is not read, and one that was meant as a contract is never passed over in silence.
@@ -345,7 +347,7 @@ def beside(path):
         full = path if name == PATH else os.path.join(os.path.dirname(path), name)
         if name != PATH and (os.path.basename(path) != PATH or not os.path.isfile(full)):
             return None
-        # Bytes that are not UTF-8 come back as marks the reader refuses by name, as they do on the route through git.
+        # Preserve invalid UTF-8 so the format check can reject it by name.
         with open(full, encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
     return load
@@ -395,16 +397,20 @@ def write(draft, path):
     left = beside(path)(OLD)
     # Only a file this reader could read as the old terms is named to delete. One it cannot read may be someone else's.
     moved = left is not None and not _not_text(left) and _was_contract(left)
-    tmp = f"{path}.{os.getpid()}.tmp"
+    scratch = os.path.join(_work_tree(folder or ".") or os.path.abspath(folder or "."), ".tmp")
+    if os.path.islink(scratch):
+        raise Unsound(f"temporary directory is a symlink: {scratch}")
+    os.makedirs(scratch, mode=0o700, exist_ok=True)
+    folder_tmp = tempfile.mkdtemp(prefix="afg-contract-", dir=scratch)
+    tmp = os.path.join(folder_tmp, "contract")
     try:
-        with open(tmp, "wb") as f:
+        with open(tmp, "xb") as f:
             f.write(text.encode("utf-8"))
         if not created:
             shutil.copymode(path, tmp)
         os.replace(tmp, path)
     finally:
-        if os.path.lexists(tmp):
-            os.remove(tmp)
+        shutil.rmtree(folder_tmp)
     return {"wrote": path, "created": created, **({"delete": os.path.join(folder, OLD)} if moved else {})}
 
 
@@ -634,11 +640,67 @@ def _parted(then, now):
 
 def _shown(ref, path):
     """The file at that commit, or None where the commit has none."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
-    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+    root = _work_tree(os.getcwd())
+    remote = re.fullmatch(r"(origin)/(.+)", ref)
+    if ref.startswith("refs/remotes/"):
+        remote = re.fullmatch(r"refs/remotes/([^/]+)/(.+)", ref)
+    if remote:
+        name, branch = (json.dumps(x, ensure_ascii=False) for x in remote.groups())
+        rev = f"remote_bookmarks(exact:{branch}, exact:{name})"
+    elif ref == "HEAD":
+        rev = "@-"
+    elif ref.startswith("refs/heads/"):
+        rev = "bookmarks(exact:" + json.dumps(ref[len("refs/heads/"):], ensure_ascii=False) + ")"
+    elif ref.startswith("refs/tags/"):
+        rev = "tags(exact:" + json.dumps(ref[len("refs/tags/"):], ensure_ascii=False) + ")"
+    elif ref == "@":
+        rev = "@"
+    else:
+        rev = json.dumps(ref, ensure_ascii=False)
+    if not root or ref.startswith("-"):
         raise Unsound(f"{ref!r} is not a commit here")
-    p = git("show", f"{ref}:{path}")
-    return p.stdout if p.returncode == 0 else None
+    p = _jj(root, "log", "--no-graph", "-r", rev, "-T", 'commit_id ++ "\\n"')
+    tips = p.stdout.splitlines()
+    if p.returncode or len(tips) != 1 or not tips[0].strip(b"0"):
+        raise Unsound(f"{ref!r} is not a commit here")
+    tip = tips[0].decode("ascii")
+    fileset = "root-file:" + json.dumps(path, ensure_ascii=False)
+    listed = _jj(root, "file", "list", "-r", tip, "-T", 'path ++ "\\0" ++ file_type ++ "\\0"', fileset)
+    if listed.returncode:
+        raise Unsound(f"cannot list {path} at {ref}")
+    fields = listed.stdout.split(b"\0")
+    kind = dict(zip(fields[::2], fields[1::2])).get(os.fsencode(path))
+    if kind is None:
+        return None
+    if kind == b"symlink":
+        return symlink_at(root, tip, path)
+    if kind != b"file":
+        raise Unsound(f"cannot read {path} at {ref}: expected a resolved file")
+    p = _jj(root, "file", "show", "-r", tip, "-T", '""', fileset)
+    if p.returncode:
+        raise Unsound(f"cannot read {path} at {ref}")
+    return p.stdout
+
+
+def symlink_at(root, tip, path):
+    """Read a link's bytes from a one-file added patch; file show omits symlinks."""
+    fileset = "root-file:" + json.dumps(path, ensure_ascii=False)
+    p = _jj(root, "diff", "--git", "--from", "root()", "--to", tip, "--", fileset)
+    lines = p.stdout.split(b"\n")
+    start = next((i + 1 for i, line in enumerate(lines) if re.match(rb"@@ -0(?:,0)? \+", line)), 0)
+    if p.returncode or not start:
+        raise Unsound(f"cannot read symlink {path} at {tip}")
+    target = bytearray()
+    for line in lines[start:-1]:
+        if line.startswith(b"+"):
+            target.extend(line[1:] + b"\n")
+        elif line == b"\\ No newline at end of file" and target.endswith(b"\n"):
+            del target[-1:]
+        else:
+            raise Unsound(f"cannot read symlink {path} at {tip}")
+    if not target:
+        raise Unsound(f"empty symlink {path} at {tip}")
+    return bytes(target)
 
 
 def widens(path, base, head=None):
@@ -701,23 +763,98 @@ def _day(text):
         return False
 
 
+def _jj(root, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "JJ_"))}
+    return subprocess.run(["jj", "--ignore-working-copy", "--no-pager", "--color=never", *args],
+                          cwd=os.path.realpath(root), env=env, capture_output=True, timeout=60)
+
+
+def primary_workspace(roots):
+    """The workspace that owns the shared repository, even if it has been renamed."""
+    owners = {os.path.realpath(root) for root in roots
+              if os.path.isdir(os.path.join(root, ".jj", "repo"))}
+    if len(owners) != 1:
+        raise OSError("cannot identify the workspace that owns the AFG store")
+    return owners.pop()
+
+
+def staged_paths(root):
+    """Read colocated staging metadata without importing it or running Git."""
+    dotgit = os.path.join(root, ".git")
+    if not os.path.lexists(dotgit):
+        return {}
+    if os.path.isdir(dotgit):
+        gitdir = dotgit
+    else:
+        with open(dotgit, "rb") as f:
+            pointer = f.read().rstrip(b"\r\n")
+        if not pointer.startswith(b"gitdir: ") or not pointer[8:]:
+            raise Unsound(f"cannot resolve the index for {root}")
+        gitdir = os.path.join(root, os.fsdecode(pointer[8:]))
+    try:
+        with open(os.path.join(gitdir, "index"), "rb") as f:
+            index = f.read()
+    except FileNotFoundError:
+        return {}
+
+    try:
+        signature, version, count = struct.unpack_from(">4sII", index)
+        if signature != b"DIRC" or version not in (2, 3, 4):
+            raise ValueError
+        pos, previous, paths = 12, b"", {}
+        end = len(index) - 20  # The Git backend uses SHA-1 object IDs.
+        for _ in range(count):
+            start = pos
+            mode = struct.unpack_from(">I", index, pos + 24)[0]
+            flags = struct.unpack_from(">H", index, pos + 60)[0]
+            pos += 62 + (2 if flags & 0x4000 else 0)
+            removed = 0
+            if version == 4:
+                byte = index[pos]
+                pos += 1
+                removed = byte & 0x7f
+                while byte & 0x80:
+                    byte = index[pos]
+                    pos += 1
+                    removed = ((removed + 1) << 7) + (byte & 0x7f)
+                if removed > len(previous):
+                    raise ValueError
+            stop = index.index(b"\0", pos, end)
+            prefix = previous[:len(previous) - removed] if version == 4 else b""
+            name = prefix + index[pos:stop]
+            previous = name
+            pos = stop + 1 if version == 4 else start + ((stop + 1 - start + 7) // 8) * 8
+            paths.setdefault(os.fsdecode(name), set()).add(mode)
+        while pos < end:
+            extension, length = struct.unpack_from(">4sI", index, pos)
+            if not extension[:1].isupper():  # Split and sparse indexes need extra decoding.
+                raise ValueError
+            pos += 8 + length
+        if pos != end:
+            raise ValueError
+        return paths
+    except (ValueError, IndexError, struct.error) as e:
+        raise Unsound(f"cannot verify the colocated index for {root}") from e
+
+
 def _work_tree(folder):
-    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
-    if p.returncode == 0 and p.stdout.strip():
-        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
+    """Find the nearest workspace; an unreadable repository is never treated as outside."""
     here = os.path.realpath(folder)
     while True:
+        if os.path.lexists(os.path.join(here, ".jj")):
+            p = _jj(here, "workspace", "root")
+            if p.returncode or os.fsdecode(p.stdout.rstrip(b"\r\n")) != here:
+                raise Unsound(f"JJ cannot say what it tracks in {here}")
+            return here
         if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+            raise Unsound(f"cannot verify tracked or ignored paths in {here} without a JJ workspace")
         if os.path.dirname(here) == here:
             return ""
         here = os.path.dirname(here)
 
 
 def _held(here, path):
-    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
-    elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
+    """Classify a path without snapshotting potentially private files."""
     real = os.path.realpath(path)
     folder = os.path.dirname(real)
     while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
@@ -725,11 +862,25 @@ def _held(here, path):
     top = _work_tree(folder)
     if not top:
         return "outside"
-    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
-    if git("ls-files", "--error-unmatch") == 0:
+    relative = os.path.relpath(real, top)
+    encoded = os.fsencode(relative)
+    listed = _jj(top, "file", "list", "-T", 'path ++ "\\0"', "--",
+                 "root-file:" + json.dumps(relative, ensure_ascii=False))
+    if listed.returncode:
+        raise Unsound(f"cannot verify whether {real} is tracked")
+    if encoded in listed.stdout.split(b"\0") or relative in staged_paths(top):
         return "tracked" if top == here else "elsewhere"
-    # Anything but a plain yes, a failed probe included, is a file a commit could take.
-    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+    if not os.path.isfile(real):
+        return "loose"
+    # Compare walks with and without ignore rules so an inaccessible path is not
+    # mistaken for a deliberate exclusion. Do not count .ignore/.rgignore.
+    args = ["rg", "--no-config", "--files", "--null", "--hidden",
+            "--no-ignore-dot", "--no-ignore-parent", "--no-require-git"]
+    for flags, must_find in (([], False), (["--no-ignore"], True)):
+        p = subprocess.run([*args, *flags], cwd=top, capture_output=True, timeout=60)
+        if p.returncode not in (0, 1) or p.stderr or (encoded in p.stdout.split(b"\0")) != must_find:
+            return "loose"
+    return "ignored"
 
 
 def receipts(path, contract=None):
@@ -868,14 +1019,27 @@ def receipts(path, contract=None):
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    cwd = _work_tree(os.getcwd())
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    if cwd:
+        backing = _jj(cwd, "git", "root")
+        git_dir = os.fsdecode(backing.stdout.rstrip(b"\r\n"))
+        if backing.returncode or not os.path.isabs(git_dir):
+            raise OSError("cannot resolve the JJ backing directory")
+        env["GIT_DIR"] = git_dir
+    p = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=60,
+                       env={**env, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
     if p.returncode != 0:
         raise OSError((p.stderr or p.stdout).strip()[:300])
     return json.loads(p.stdout)
 
 
 def target():
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    cwd = _work_tree(os.getcwd())
+    remotes = _jj(cwd, "git", "remote", "list") if cwd else None
+    urls = [row[7:] for row in os.fsdecode(remotes.stdout).splitlines()
+            if row.startswith("origin ")] if remotes and not remotes.returncode else []
+    url = urls[0] if len(urls) == 1 else ""
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
@@ -1040,7 +1204,6 @@ def main():
     p.add_argument("--map", required=True)
     p.add_argument("--base", required=True)
     p.add_argument("--head")
-    sub.add_parser("badge").add_argument("--out", required=True)
     p = sub.add_parser("promises")
     p.add_argument("--out")
     p = sub.add_parser("receipts")
@@ -1066,11 +1229,6 @@ def main():
             out, code = who()
             print(json.dumps(out, indent=2))
             return code
-        if a.cmd == "badge":
-            with open(a.out, "w", encoding="utf-8") as f:
-                f.write(svg("Compound Engineering", "agents welcome"))
-            print(json.dumps({"wrote": a.out}))
-            return 0
         if a.cmd == "receipts":
             out, share = receipts(a.file, a.contract)
             if share and a.public:

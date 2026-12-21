@@ -17,7 +17,7 @@ A defined goal with undeveloped alternatives belongs here, including supplied ro
 
 Produce non-executable artifacts at the requested fidelity: approach briefs, architectural sketches, product mechanisms, or directional pseudocode. Concrete means the mechanism and its consequential tradeoffs can be assessed. Runtime claims require experiments, which `ce-optimize` runs; experience-dependent choices need `ce-prototype`. Identify those evidence needs rather than claim sketches prove them.
 
-Invocation authorizes scoped reading, candidate and judge delegation through available authorized model access, private scratch writes, and artifact verification. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. The caller supplies candidate model preferences and constraints; Bake-off dispatches the candidates as `references/candidates.md` describes. Judge dispatch follows `references/judging.md`. A requested oracle panel is still run by `ce-pov`, not here.
+Invocation authorizes scoped reading, candidate and judge delegation through available authorized model access, private scratch writes, and artifact verification. It does not authorize production implementation, publishing, or new external recipients. Inherit the caller's authority and budget without expanding them. Bake-off explicitly requests native OpenCode subagents for candidates and judging, subject to host permissions and nesting limits. Preserve the caller's model preferences and constraints; resolve unsupplied preferences and dispatch as `references/candidates.md` and `references/judging.md` describe. A requested oracle panel is still run by `ce-pov`, not here.
 
 ## Announce and develop
 

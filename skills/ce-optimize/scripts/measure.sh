@@ -39,11 +39,15 @@ for arg in "$@"; do
   fi
 done
 
-# Change to working directory
-cd "$WORKDIR" || {
+# Keep runner state at the workspace root even when the benchmark runs
+# from a subdirectory. Resolve the measurement directory before asking JJ.
+MEASURE_DIR=$(cd "$WORKDIR" && pwd -P) || {
   echo "Error: cannot cd to $WORKDIR" >&2
   exit 1
 }
+
+# Change to working directory
+cd "$MEASURE_DIR"
 
 run_timed_command() {
   local timeout_bin="$1"
@@ -117,7 +121,20 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  TEMP_ROOT="$MEASURE_DIR"
+  while [[ "$TEMP_ROOT" != "/" && ! -e "$TEMP_ROOT/.jj" ]]; do
+    TEMP_ROOT=$(dirname "$TEMP_ROOT")
+  done
+  if [[ ! -e "$TEMP_ROOT/.jj" ]]; then
+    TEMP_ROOT="$MEASURE_DIR"
+  fi
+  TEMP_DIR="$TEMP_ROOT/.tmp"
+  if [[ -L "$TEMP_DIR" ]]; then
+    echo "Error: workspace temporary directory is a symlink: $TEMP_DIR" >&2
+    exit 1
+  fi
+  mkdir -p "$TEMP_DIR"
+  CENSOR_STATUS_FILE=$(mktemp "$TEMP_DIR/ce-optimize-censor-XXXXXX")
 fi
 
 # Run the measurement command with timeout

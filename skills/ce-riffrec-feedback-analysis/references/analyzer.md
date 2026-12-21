@@ -1,6 +1,6 @@
 # Analyzer contract
 
-All non-setup paths use the bundled analyzer through this one invocation shape. The path reference supplies a concrete `INPUT_PATH`. Set `OUTPUT_DIR` only when that path owns an override; otherwise leave it empty so the script owns its default.
+All non-setup paths use the bundled analyzer through this one invocation shape. Run it from the absolute target workspace root, or from the local working directory without JJ. The path reference supplies a concrete `INPUT_PATH`. Set `OUTPUT_DIR` only when that path owns an override; otherwise leave it empty so the script owns its default. Snapshots stage and recover under that directory's `.tmp/`. The output must be on the same filesystem as `.tmp/` for atomic snapshot renames. When analyzing an unpacked capture, run from a workspace outside the capture.
 
 Set `SKILL_DIR` to the absolute directory containing the loaded `ce-riffrec-feedback-analysis` `SKILL.md`. Resolve Python by executing each candidate so a Windows Store stub is not mistaken for a working interpreter:
 

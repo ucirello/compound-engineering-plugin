@@ -16,6 +16,8 @@ Adapt depth and presentation to the intended readers and use. A person may need 
 
 Resolve discoverable facts before asking. Ask only when missing information materially changes the answer and cannot be resolved from the request or evidence. If interaction is unavailable, return the unresolved question and its consequence rather than waiting or inventing an answer. A result may explain verified behavior while reporting that its historical rationale is unknown.
 
+For repository evidence, resolve the absolute target workspace root with `jj workspace root` from the selected project directory. Run JJ from that root. For repository-scoped `gh` lookups, resolve `GIT_DIR` with `jj git root` from the same root before invoking `gh`.
+
 **When a request takes the full path below, read `references/orchestration.md` before grounding, the first blocking question, or subagent dispatch.** It defines evidence gathering, tool use, model tiers, and their fallbacks.
 
 ## Plain why and how questions

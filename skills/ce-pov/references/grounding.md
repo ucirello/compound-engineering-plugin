@@ -10,31 +10,29 @@ Dispatch is tiered by task shape, never hardcoded to a model name:
 - **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
 - **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Resolve model intent from the live prompt and active instructions, then role configuration, then the default tier above. Resolve authorized overrides against the active OpenCode model catalog (`opencode.models`); use its exact `provider/model` ID and variant where supported. The catalog does not grant permission to pass a model override.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+**Dispatch scouts with native OpenCode subagents.** The explicit dispatch in this reference qualifies when the host allows user- or skill-requested delegation. An unconditional prohibition or actual denial still applies. If the host prohibits overrides without an explicit user model request, omit the optional `model` argument even for a configured tier or role. Use a suitable inherited model and retain the read budget; disclose any required model or tier it cannot satisfy.
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+Check the active OpenCode configuration sources for `experimental.subagent_depth` and account for the current nesting level; the installed package's default does not establish effective depth. Use the actual tool error to distinguish nesting exhaustion from a missing tool, an actual denial, a model-argument rejection, and temporary capacity. First check whether an agent launched; correct a recoverable pre-launch argument error once, using a permitted inherited model when suitable. Leave temporary capacity queued within the run's budget. If delegation remains unavailable, gather the scout's bounded evidence inline where the interfaces are reachable, disclose the missing pass, and lower the verdict's stated confidence. Never retry a denial or use shell or another harness to bypass it or the nesting limit. Inline evidence does not count as an independent peer review.
 
 Create the scratch dir once, and reuse the echoed path for every scout this run:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+workspace_root="<verified absolute JJ workspace root, or local project root outside JJ>"
+scratch_parent="$workspace_root/.tmp"
+umask 077
+[ ! -L "$scratch_parent" ] && mkdir -p "$scratch_parent" &&
+  [ -O "$scratch_parent" ] && [ -w "$scratch_parent" ] || exit 1
+SCRATCH_DIR=$(mktemp -d "$scratch_parent/ce-pov.XXXXXXXX") || exit 1
+printf '%s\n' "$SCRATCH_DIR"
 ```
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 
 **Every scout prompt carries the same context.** A fresh subagent does not inherit this conversation, so fill the persona files' `{subject}` / `{scratch-dir}` placeholders at dispatch. Pass each scout the framed question (subject + intent), the named incumbent and the reversibility tier, and the resolved `<scratch-dir>` path, plus any user-supplied links for the external researcher. A scout seeded with only its generic persona grounds "some external thing" and can produce an empty or unfocused dossier.
 
-A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
+A generic subagent is one whose whole brief is the prompt you send it. Use the plain general-purpose agent advertised by the native OpenCode subagent tool. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
 **Which scouts run depends on the tier.** For **Tier 1** (reversible), run a single combined grounding pass: seed one subagent with `references/agents/project-grounding-scout.md` covering the candidate-specific project facts (incumbent, call-sites) at a tight read budget, and one with `references/agents/external-evidence-researcher.md`. Skip the standalone precedent scout; on this tier the project-grounding scout's **prior-decision scan** (`<root>/solutions/`, ADRs, design docs) is the precedent check, so it must run. For **Tier 2/3**, dispatch all three scouts in parallel:
 

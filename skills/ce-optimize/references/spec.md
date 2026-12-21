@@ -13,7 +13,7 @@ Check whether the input is:
 ### 0.2 Load or Create Spec
 
 **If spec file provided:**
-1. Read the YAML spec file. The orchestrating agent parses YAML natively -- no shell script parsing.
+1. Read the YAML spec file. The orchestrating agent parses YAML natively -- no shell script parsing. For a legacy saved spec with `execution.backend: codex`, resolve its isolation intent to the native `worktree` route, enforcing its workspace concurrency cap; `codex_security` grants no OpenCode permissions. Record the effective route and any cap adjustment without rewriting historical spec bytes or their digest. Disclose changed execution assumptions at the approval gate; if already approved under the old route, obtain approval for the changed route before dispatch.
 2. Validate the spec against **every** rule in the `validation_rules` section of `references/optimize-spec-schema.yaml`. That section is the single source of truth for what a valid spec requires. Do not rely on a remembered subset; conditional rules such as the singleton-rubric and exclusive-resources requirements live only there.
 3. If any rule fails, report the specific failures and ask the user to fix them before proceeding
 

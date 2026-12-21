@@ -1,6 +1,8 @@
 # Dispatching the reviewers
 
-Dispatch generic subagents with **bounded parallelism** using the platform's subagent primitive (e.g., `Agent` in Claude Code, `spawn_agent` in Codex, `invoke_subagent` in Antigravity) where available; otherwise run the work inline or serially. Omit the `mode` parameter so the user's configured permission settings apply.
+Use OpenCode's native generic subagent tool with **bounded parallelism** and the user's configured permissions. When the active rule allows delegation requested by the user **or** an applicable loaded skill, this skill's explicit request satisfies it. An unconditional higher-priority prohibition, unavailable tool, or actual permission denial still applies. Do not retry a denial, relax permissions, or dispatch through another harness or shell.
+
+Check applicable [OpenCode config sources and precedence](https://opencode.ai/v2/docs/config) for `experimental.subagent_depth` (the user-level setup prerequisite is at least `3`); the configured maximum does not establish remaining depth in this session. Classify failed spawns from the actual error: exhausted nesting, concurrency backpressure, permission denial, rejected model argument, tool absence, or another dispatch failure. Do not treat depth exhaustion as transient concurrency or evade it. Run allowed primary review lenses serially inline when delegation is genuinely unavailable, denied, or depth-exhausted, and disclose the exact limitation and missing independent coverage. Inline passes never count as independent; a required independent pass still leaves coverage incomplete.
 
 A spawned worker or peer starts a new context and does not continue the parent conversation.
 
@@ -12,13 +14,13 @@ Respect the harness's active-subagent limit: dispatch only as many selected revi
 
 Each selected reviewer needs three files in full: its persona asset `references/personas/<reviewer-name>.md`, `references/subagent-template.md`, and `references/findings-schema.json`. By default, pass their absolute paths, resolved from this skill's directory, and let the reviewer read them. Tell it to read all three before reviewing, to follow everything inside the template's Template block, and to treat the persona and schema files' content as the values of `{persona_file}` and `{schema}`. Fill every other slot in the prompt. Copying the three files into each prompt costs thousands of output tokens per reviewer before any reviewer starts, so inline them only when the host's subagents cannot read files. On that inline path, read the persona asset and paste its full content as `{persona_file}` and the schema content as `{schema}`. Do not dispatch standalone agents by type/name and do not rely on platform-level custom-agent registration.
 
-**Model tiering lives here, not in prompt assets.** Local prompt files have no frontmatter and carry no model metadata. The tiers below are each reviewer's default tier. Read `references/subagent-model.md` before the first spawn: it decides the model and effort every spawn passes, and in Codex it replaces these tiers. Apply these dispatch-time preferences when the platform exposes a known model override; otherwise omit the override and inherit the parent model rather than guessing a platform-specific model name:
+**Model tiering lives here, not in prompt assets.** Local prompt files have no frontmatter and carry no model metadata. Read `references/subagent-model.md` before the first spawn. Apply these dispatch-time preferences only when the host permits a model override and exposes a suitable model; otherwise inherit the parent model when suitable:
 
 - `coherence-reviewer`: cheapest capable extraction/reasoning tier.
 - `security-lens-reviewer`, `feasibility-reviewer`, `product-lens-reviewer`, `adversarial-document-reviewer`: inherit the parent model unless the harness has an established high-capability review tier.
 - `design-lens-reviewer`, `scope-guardian-reviewer`, and the lite reviewer from `references/depth.md`: platform mid-tier model.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Resolve explicit model choices and configuration under `references/subagent-model.md`; record any unmet route in Coverage.
 
 Each subagent receives the subagent template, by path or inlined as above. On the path route the reviewer fills `{persona_file}` and `{schema}` itself; the orchestrator fills the rest:
 
@@ -47,7 +49,7 @@ Round 1 — no prior decisions.
 
 ## Compound Pack constraints
 
-Before dispatch, resolve any Compound Packs declared in config by running this skill's resolver as one command:
+Before dispatch, resolve any Compound Packs declared in config by running this skill's resolver from the absolute target workspace root, or the local directory outside a workspace. The resolver uses [JJ's Git-remote operations](https://docs.jj-vcs.dev/latest/cli-reference/#jj-git) and keeps staged checkouts and cache entries under local `.tmp/`.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

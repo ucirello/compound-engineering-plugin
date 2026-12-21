@@ -22,6 +22,8 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 "$PY" "$SKILL_DIR/scripts/autonomous.py" policy
 ```
 
+Run repository-scoped calls from the absolute target root returned by `jj workspace root`. For repository-scoped GitHub CLI commands, resolve `GIT_DIR=$(jj git root)` there before calling `gh`, and pass the exact repository explicitly.
+
 With `landing: upstream`, read `references/upstream.md` before any branch below. It replaces Landing route and Motions, the board, and whatever another reference would publish.
 
 - **`setup`** (the payer's budget and schedule): read `references/setup.md`. **`next`**: read `references/next.md`. **`pause`, `resume`:** that `allocate.py` command. None needs a policy here.
@@ -54,6 +56,8 @@ The `welcome:` block of `compound.yaml` on the default branch says which kinds o
 A repository lands through pull requests or straight to its default branch; the policy says which, with its checks, merge method and landing steps. Follow those steps while doing the work: each is confirmed at the exact commit, like a rule, before it lands. The project's active instructions are the evidence for what it should say, and recent history shows what people do. An instruction to land without pull requests is the route to use, not a conflict with this skill: preview and set up `direct` for it. When saved policy and instructions disagree, change neither; park finished work naming the setting that differs.
 
 On `direct`, no worker opens a PR and no PR is merged. Work ends as one commit on a branch, made on the current tip (or its merge, when the merge method is `merge`), passing the project's required checks on this machine, and lands by the script. Hosted CI gates it only when `autonomous_ci` is `required`. An open PR is a source: remake its change as a commit, land that, and close the PR citing it.
+
+For every commit message, including setup, local-only handoffs and squashes, use `references/commit-messages.md`.
 
 ## Answer questions here
 

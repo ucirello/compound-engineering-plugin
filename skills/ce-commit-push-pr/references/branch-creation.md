@@ -1,47 +1,9 @@
-# Branch creation from default branch
+# Feature bookmark from the default bookmark
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+Resolve the base repository, remote and default bookmark using [Context](context.md). Run each JJ command from the target workspace's absolute root.
 
-## Decision flow
+1. Fetch only the verified default bookmark (`jj git fetch --remote <base-remote> --branch 'exact:<base>'`). Compare the local default and the working change's parent with the fetched `<base>@<base-remote>` using `jj log`. Record the exact commit IDs. Inspect `<base>@<base-remote>..<local-default-tip>` for unpushed commits, including those underneath the task when `@` is empty.
+2. If there are unpushed commits on the local default, show them and ask whether to carry them into the feature or leave them on the local default. Pipeline mode reports the blocker without asking. Carrying them uses the verified local parent; leaving them uses the verified remote default. Never silently include foreign commits. If the fetch fails, use the current local parent only when its identity and ownership are verified and project instructions permit using an unverified-freshness base. Report the fetch failure and that freshness was not verified. Do not infer that local commits were already pushed.
+3. Keep the default bookmark unchanged. If the owned work is already based on the chosen parent, commit the owned paths there, then put the new bookmark at the resulting commit with `jj bookmark create <feature> -r <verified-feature-tip>`. When the parent differs, first preserve the original revision under a recovery bookmark. Move or copy only verified task-owned changes using JJ (for example, `jj rebase -r <isolated-owned-change> -d <verified-base>` when that unpublished change contains no unrelated work); leave unrelated changes where they are. Compare content and check conflicts before placing the feature bookmark. If the local default itself points at an owned change, do not rewrite that bookmark's commit to extract the feature; copy the owned changes onto the chosen feature parent.
 
-### 1. Fetch fresh remote base
-
-```bash
-git fetch --no-tags origin <base>
-```
-
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
-
-### 2. Check for unpushed local commits on `<base>`
-
-```bash
-git log origin/<base>..HEAD --oneline
-```
-
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+Before changing the working copy, check for tracked, untracked and ignored paths that could collide. Stop on conflicts, collision or ownership ambiguity; pipeline mode reports the blocker without asking. No stash, reset, or removal of colliding files.

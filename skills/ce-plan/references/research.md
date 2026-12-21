@@ -39,17 +39,7 @@ Pass the project's active instructions and the planning context summary to `repo
 
 When this phase dispatches a researcher, create one scratch directory first and reuse that absolute path for every researcher this run. Pass each researcher the absolute path of its own file. It writes its document there and returns a gist plus that path. Read a dossier when its gist can change a decision. Do not load every dossier into context. Later dispatches in this phase reuse the directory. If a later dispatch is the first one, create the directory then.
 
-```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-plan-research/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
-```
+Create it using `references/native-delegation.md` and retain the returned absolute path as `SCRATCH_DIR`. Run pack discovery from the same absolute workspace root.
 
 Run these agents in parallel:
 
@@ -145,7 +135,7 @@ Announce the decision and the intent briefly before continuing. Examples:
 
 #### 1.3 External Research (Conditional)
 
-If Step 1.2 indicates external research is useful, dispatch by the **intent** classified in Stage 2, using the platform's subagent primitive (`Agent`/`Task` in Claude Code, `spawn_agent` in Codex, `invoke_subagent` in Antigravity) where available; otherwise run the work inline or serially. Read the selected prompt asset from `references/agents/` and seed a generic subagent with it. For `web-researcher.md`, pass a focus hint plus the planning context summary and do **not** pass codebase content — it operates externally.
+If Step 1.2 indicates external research is useful, dispatch by the **intent** classified in Stage 2, using the native OpenCode subagent tool and `references/native-delegation.md`. Read the selected prompt asset from `references/agents/` and seed a generic subagent with it. For `web-researcher.md`, pass a focus hint plus the planning context summary and do **not** pass codebase content — it operates externally.
 
 - **Implementation-guidance** — run in parallel:
   - `references/agents/best-practices-researcher.md` with the planning context summary and `$SCRATCH_DIR/best-practices.md`.
@@ -199,7 +189,7 @@ When `ce-explain` cannot be invoked, run one extraction pass that answers the sa
 
 For **Standard** or **Deep** plans, or when user flow completeness is still unclear, run:
 
-- `references/agents/spec-flow-analyzer.md` with the planning context summary, the research findings, the behavior trace when one exists, and `$SCRATCH_DIR/spec-flow.md`. Create the scratch directory with the Phase 1.1 command first when this run does not already have one.
+- `references/agents/spec-flow-analyzer.md` with the planning context summary, the research findings, the behavior trace when one exists, and `$SCRATCH_DIR/spec-flow.md`. Follow Phase 1.1's scratch instructions first when this run does not already have a directory.
 
 Use the output to:
 - Identify missing edge cases, state transitions, or handoff gaps

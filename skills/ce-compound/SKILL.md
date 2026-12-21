@@ -26,7 +26,7 @@ Otherwise run capture. A non-interactive run without `mode:refresh` is always ca
 
 ## Preconditions
 
-Document only a problem that is solved and verified.
+Document only a problem that is solved and verified. For a delegated Full capture, apply this gate after reading the primary source session as specified in `references/session-history.md`. An interactive parent under context pressure may defer this judgment to that Full capture.
 
 <!-- ce-durable-bar:start -->
 A lesson earns a durable form only when it holds durable project reasoning that is not readily recoverable from the current code, tests, checks, coding standards, comments, or documentation, and losing it would plausibly cause recurrence, material risk, or substantial rediscovery. Apply this counterfactual: without a record of this lesson, would a future engineer working from the current tree still be likely to repeat the mistake or redo substantial investigation? Completion, effort, and diff size do not establish eligibility.
@@ -42,6 +42,8 @@ Enter non-interactive mode when **either** holds: the arguments you were invoked
 
 `references/modes.md` decides depth, including what a `depth:` token does, as in `mode:non-interactive depth:lightweight` or `mode:non-interactive depth:full`. **Read it before step 1.**
 
+Under interactive context pressure, explicitly delegate one fresh native OpenCode subagent to run `ce-compound mode:non-interactive depth:full` with the source-session handoff in `references/modes.md`. The child owns the capture write; the parent relays the report and handles the consent steps in `references/report.md`. Only use Lightweight if native delegation is unavailable as defined in `references/modes.md`.
+
 **Non-interactive mode asks nothing.** It asks no blocking question of any kind, in any phase, because a caller reaching this path has no human to answer one. Every non-interactive exit, including one taken before any phase runs, ends on a terminal signal a caller parses: `Documentation complete`, or `Documentation skipped` with the reason when the run wrote nothing. Interactive mode asks only where a step's own reference says to.
 
 ## Artifact Root
@@ -49,22 +51,22 @@ Enter non-interactive mode when **either** holds: the arguments you were invoked
 Resolve `<root>` when you first compose a `<root>/solutions/` path, and pass a subagent the resolved path rather than the config.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = absolute `jj workspace root`; use the absolute current directory outside JJ). Run subsequent JJ commands from that workspace root. Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
 ## Write boundary
 
-**Only the orchestrator writes product files.** Phase 1 subagents write to per-run scratch only, and never touch `<root>/`, project instruction files, or any other tracked path.
+**Only the capture orchestrator writes durable files.** In a delegated Full capture, the child is that orchestrator. Phase 1 research subagents write to per-run scratch only, and never touch `<root>/`, project instruction files, or any other tracked path.
 
 The orchestrator writes what `references/form.md` chooses, in every mode and without asking: at most one added test, added or tightened lint rule with any baseline entries it needs, or condition in an existing `CODING_STANDARDS.md`, and at most one learning under `<root>/solutions/`. A Full run whose lesson came back may also write a rule into a declared pack this checkout owns, and it cuts down or deletes the old learning only after a validated stronger form replaces it. It never changes product code. It also writes two maintenance side effects that their own step describes: `CONCEPTS.md` during vocabulary capture, and — **only in interactive Full mode after consent** — a small discoverability line in a project instruction file. Any other rule file inside a writable declared Compound Pack, and the `uses:` entry appended to the root `compound.yaml`, are written **only in interactive Full mode when the user selects them at the assembly destination step**. An instruction file is only ever edited, never created. Nothing else in the tree is written. Edits to *other* docs belong to a refresh, which a capture recommends or runs with a narrow scope.
 
 ## Full Mode
 
-Run these in order. Each reference is a required read at the step that names it.
+Run these in order. Each reference is a required read at the step that names it. With a delegated source-session handoff, first follow **Delegated Full: read the primary source before capture** in `references/session-history.md`; then apply Preconditions to that evidence before step 1.
 
 1. **Research** — read `references/research.md`.
 2. **Session history** — read `references/session-history.md`, and start it *after* dispatching the Related Docs Finder so it overlaps your drafting rather than serializing.

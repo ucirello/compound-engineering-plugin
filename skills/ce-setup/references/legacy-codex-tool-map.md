@@ -4,7 +4,7 @@ The Bun-era `convert` / `install --to codex` path inserted a managed block into 
 
 `<!-- BEGIN COMPOUND CODEX TOOL MAP -->` … `<!-- END COMPOUND CODEX TOOL MAP -->`
 
-in `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`. That Claude-compat map is obsolete — CE skills name Codex tools inline — and one of its lines told Codex to collapse subagent dispatch onto the main thread. Native plugin install does not add it, and re-running the Bun CLI for Codex strips it.
+in `${CODEX_HOME:-$HOME/.codex}/AGENTS.md`. One of its lines told Codex to collapse subagent dispatch onto the main thread. OpenCode V2 uses native tools and does not read or install this map. This reference documents legacy cleanup for Codex users; the OpenCode setup run does not edit that host file.
 
 ## Removal
 

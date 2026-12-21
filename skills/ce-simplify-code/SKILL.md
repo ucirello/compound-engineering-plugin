@@ -18,7 +18,7 @@ Strip a `mode:pipeline` token, a `size-cutoff:<N>` token, and every `proof-test:
 Resolve the scope in this order:
 
 1. **User-named scope** is authoritative; do not widen it. In standalone mode it may be the whole repo, an area, or a path.
-2. **Otherwise, in git**, use the current branch versus its base. Without a usable base, use staged and unstaged changes (`git diff HEAD`).
+2. **Otherwise, in JJ**, resolve the current task head and its verified base. From the workspace's absolute root, run `jj diff --from <base> --to <head>`. Without a usable base, inspect the working-copy change with `jj diff -r @`.
 3. **Outside git or without a diff**, use files the user named or that were edited earlier in the conversation.
 
 In pipeline mode the scope is what the caller passed, else the branch diff. Within it, prune only tests and comments the current work added or changed.

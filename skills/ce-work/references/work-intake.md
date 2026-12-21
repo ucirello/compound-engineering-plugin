@@ -1,6 +1,6 @@
 # Work Intake
 
-Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before reading a plan or building the task list. Phase 0 (Input Triage) classifies the input, and `SKILL.md` resolves the engine before the first write; this file supplies what those steps read.
+Read this when Phase 0 classifies a bare prompt, and again at Phase 1 before reading a plan or building the task list. Phase 0 (Input Triage) classifies the input, and `SKILL.md` resolves the model route before the first write; this file supplies what those steps read.
 
 ## Bare-prompt scan and routing
 
@@ -40,7 +40,7 @@ Compound Packs declared in the repository's `compound.yaml` are rules that work 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/packs-resolve.py"
+(cd "$workspace_root" && "$PY" "$SKILL_DIR/scripts/packs-resolve.py")
 ```
 
 The JSON result carries `roots` (pack `id` + absolute `dir`), `warnings`, and `errors`. With no packs declared the result is empty and nothing else changes. For each root, read the frontmatter of every top-level markdown file except the pack's `README.md`, and read the full text of each file whose `applies_when` (or title and tags, when it has no `applies_when`) fits the files and behavior this work changes. A rule the plan cites as `(pack: <id>, <path within the pack>)` is already matched. Plans cite rule text without restating it, so read the cited file unless its text is already in your context.

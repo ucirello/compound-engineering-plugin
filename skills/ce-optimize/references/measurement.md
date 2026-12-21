@@ -10,23 +10,21 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 
 ### 0.4 Run Identity Detection
 
-Check if `optimize/<spec-name>` branch already exists:
+Check for the exact local `optimize/<spec-name>` bookmark:
 
 ```bash
-git rev-parse --verify "optimize/<spec-name>" 2>/dev/null
+(cd "$workspace_root" && jj bookmark list 'exact:optimize/<spec-name>')
 ```
 
-Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/compound-engineering/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
+Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
 
 When an existing run's `run_state.status` is `waiting` and this entry is a wake, a scheduler fire, or a resume invocation of that same run, it is a resume: do not ask. Otherwise present the user with a choice via the platform question tool:
 - **Resume**: read ALL state from the experiment log on disk (do not rely on any in-memory context from a prior session). Recover any measured-but-unlogged experiments by scanning worktree directories for `result.yaml` markers. Then apply the SKILL.md body's resume rule to decide what is skipped and which approval checks run again.
-- **Fresh start**: archive the old branch to `optimize-archive/<spec-name>/archived-<timestamp>`, clear the experiment log, start from scratch
+- **Fresh start**: verify the old tip and archive the old ledger for recovery. Rename only the verified local run-owned optimization bookmark to an unused `optimize-archive/<spec-name>/archived-<timestamp>` name, then verify the archived tip before initializing a new bookmark and ledger. Leave remote and source/PR bookmarks alone; stop if ownership or tracking makes that separation ambiguous.
 
-### 0.5 Create Optimization Branch and State Root
+### 0.5 Establish Optimization Bookmark and State Root
 
-```bash
-git checkout -b "optimize/<spec-name>"  # or switch to existing if resuming
-```
+Capture the intended source revision in the absolute source workspace. If `@` is empty, use its verified parent when that carries the intended source; preserve unrelated work and stop on unresolved scope changes or an ambiguous base. Create the run bookmark with `(cd "$workspace_root" && jj bookmark create "optimize/<spec-name>" -r "$verified_base")`. On resume, resolve the existing bookmark to one commit and reconcile it with the ledger before starting work; never move it on a mismatch. Use the isolation and lifecycle rules in `references/loop.md` for any separate integration workspace; never switch or discard the user's working copy.
 
 Create `<state-root>` if it does not exist:
 ```bash
@@ -39,7 +37,7 @@ mkdir -p "<state-root>"
 
 **This phase stops the run until the user approves the baseline and parallel readiness. Phase 2 does not start before that.**
 
-**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`, `experiment-worktree.sh`). The Bash tool's working directory is the user's project, not the skill directory, so a bare `scripts/<name>` path will not resolve. Invoke each by the skill's own absolute path. Every runnable block below already sets `SKILL_DIR` inline (shell state does not persist between Bash tool calls, so each block must carry it). Replace the `<absolute path …>` placeholder with the directory you loaded this `ce-optimize` SKILL.md from before running. The shape:
+**Bundled scripts.** Phases 1 and 3 use `measure.sh`, `decide.mjs`, and `parallel-probe.sh` from the skill's `scripts/` directory. Invoke each by its absolute skill path. Replace `<absolute path …>` with the directory you loaded this `ce-optimize` SKILL.md from. The shape:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -48,7 +46,7 @@ bash "$SKILL_DIR/scripts/<name>"
 
 ### 1.1 Clean-Tree Gate
 
-The SKILL.md body states this gate. Run `git status --porcelain`, filter the output against `scope.mutable` and `scope.immutable`, and apply the body's rule to the result. Name the dirty in-scope files, ask the user to commit or stash them, and do not continue until they are clean.
+Run `(cd "$workspace_root" && jj status)` and inspect working-copy changes and conflicts against `scope.mutable` and `scope.immutable`; inspect the filesystem for in-scope ignored or untracked inputs that could affect isolation or measurements. Name dirty in-scope files, ask the user to finalize or move that work into a separate change/workspace, and do not continue until the gate passes.
 
 ### 1.2 Build or Validate Measurement Harness
 
@@ -81,7 +79,7 @@ The SKILL.md body states this gate. Run `git status --porcelain`, filter the out
 
 The baseline does two jobs. It is the value later comparisons score against, and it measures how far this harness moves when nothing has changed. A gain no larger than that movement is not evidence, so the second job is done under every stability mode.
 
-Run the unchanged code through the harness and keep each run's value as one sample per required objective; the validation run in 1.2 counts as the first. For a judge primary every run includes a fresh scoring pass, because a score reused from an earlier run of the same code would make the runs agree by construction (`references/loop.md`, Judge cache). Then ask `scripts/decide.mjs` what the runs show:
+Run the exact recorded baseline through the harness and keep each run's value as one sample per required objective; the validation run in 1.2 counts as the first if it measured that snapshot. For a judge primary every run includes a fresh independent scoring pass, because a score reused from an earlier run of the same code would make the runs agree by construction (`references/loop.md`, Judge cache). Use that reference's delegation and model checks for validity, calibration and baseline scoring too. If required independent scoring is unavailable, report the missing evidence and do not approve an unscored baseline. Then ask `scripts/decide.mjs` what the runs show:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -132,7 +130,7 @@ A judge run that will continue unattended is the one case where this is an ask r
 
 ### 1.4 Parallelism Readiness Probe
 
-1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree` or `codex`, or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
+1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree`, or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
 
 Run the parallelism probe script:
 ```bash
@@ -144,10 +142,9 @@ Read the JSON output. Present any blockers to the user with suggested mitigation
 
 ### 1.5 Worktree Budget Check
 
-Count existing worktrees:
+Count existing linked workspace registrations, excluding the main workspace, from:
 ```bash
-SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-bash "$SKILL_DIR/scripts/experiment-worktree.sh" count
+(cd "$workspace_root" && jj workspace list)
 ```
 
 If count + `execution.max_concurrent` would exceed 12:

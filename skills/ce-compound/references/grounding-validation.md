@@ -6,10 +6,10 @@ Read this when Phase 2.45 runs. The doc just written becomes permanent, trusted 
 
 Two claim categories verify against different trees:
 
-- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**: the branch it ships on, including this session's work. On an ordinary branch that is the local working tree. When the working tree also holds changes that will not merge with the learning, such as other unmerged branches applied in a GitButler workspace, read from that branch's ref instead (`git show <ref>:<path>`), and name the tree used in the run report.
-- **Merge-state claims** ("fixed in #1608", "landed", "shipped") verify against **remote truth**. The checkout may predate a merge, so `gh pr view` (or the tracker equivalent) is primary and local git reachability is only the fallback. The script's `INFO: worktree is N commits behind …` line tells you how much to distrust the local tree for this category.
+- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**: the revision it ships on, including this session's work. Normally use the local working tree. If that tree includes changes that will not ship with the learning, read the intended revision with `jj file show -r <revision> <path>` and name it in the report.
+- **Merge-state claims** ("fixed in #1608", "landed", "shipped") verify against **remote truth**. The checkout may predate a merge, so `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view ...)` (or the tracker equivalent) is primary and local JJ reachability is the fallback. The script's `INFO: worktree is N commits behind …` line tells you how much to distrust the local tree for this category.
 
-Before running the script, optionally run `git fetch --quiet` (best-effort; skip silently on failure or offline, because the network is never a correctness dependency). When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
+Run JJ from the verified absolute workspace root. Optionally refresh the verified remote there with `jj git fetch --quiet --remote <remote>` (best-effort; skip on failure or offline). When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
 
 ## Step 1: Adjudicate the mechanical flags
 
@@ -35,21 +35,20 @@ After any body edit from this step or Step 2, re-run the script until it reports
 
 ## Step 2: Semantic validator subagent (Full and non-interactive; skipped in lightweight)
 
-Dispatch **one generic read-only subagent** covering the written solution doc plus any `CONCEPTS.md` entries added or edited this run. Phase 2.4's entries are claims too; a glossary entry written from a session-level summary is exactly how wrong semantics enter the vocabulary. Use the same mid-tier model class as other reviewer subagents when the platform exposes one.
-
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Dispatch **one native generic read-only subagent** covering the written solution doc plus any `CONCEPTS.md` entries added or edited this run. Phase 2.4's entries are claims too. Preserve the requested or configured route (default intent: the same mid-tier class as other reviewers) subject to `references/modes.md`'s permission, model and depth rules. If independent dispatch is unavailable, apply the same claim checks inline where possible and report semantic independence as unavailable.
 
 Build its prompt from this template:
 
 ```
 You are a grounding validator for documentation about to enter a permanent
 knowledge store. You are read-only: never edit files. Inspect with Read,
-Grep, Glob, git (non-mutating), and gh when available.
+Grep, Glob, read-only JJ, and gh when available. Run commands from the
+verified absolute workspace root, given with the inputs.
 
 Inputs: the doc content below, the CONCEPTS.md entries below (if any), and
 this staleness context: <INFO line from the mechanical script, or "none">,
-and the tree to verify code against: <"working tree", or a git ref to
-read with git show <ref>:<path>>.
+and the tree to verify code against: <"working tree", or a revision to
+read with jj file show -r <revision> <path>>.
 
 Check every factual claim in three categories:
 
@@ -61,8 +60,9 @@ Check every factual claim in three categories:
    (defining source not found).
 
 2. MERGE-STATE CLAIMS — assertions that a change landed ("fixed in",
-   "merged", "shipped in", "resolved by #N"). Primary check: gh pr view
-   <n> --json state,mergedAt,baseRefName (remote truth). Fallback: git
+   "merged", "shipped in", "resolved by #N"). Primary check:
+   (cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view <n>
+   --json state,mergedAt,baseRefName) (remote truth). Fallback: JJ
    reachability from the upstream default branch. Verdict: verified,
    contradicted (e.g. PR open, not merged), or unverifiable (offline / no
    gh) — mark unverifiable as "degraded", do not guess.

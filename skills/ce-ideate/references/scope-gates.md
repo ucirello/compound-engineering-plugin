@@ -49,7 +49,7 @@ Routing:
 
 | Phase | Delta |
 |---|---|
-| 0.3 mode | **Deterministic — skip Decisions 1-3; a surprise-me run is never greenfield.** CWD inside a git repo → repo-grounded; otherwise elsewhere-software. Never elsewhere-non-software: with no subject there is no naming/narrative/personal intent to infer. No ambiguity-confirmation question. |
+| 0.3 mode | **Deterministic — skip Decisions 1-3; a surprise-me run is never greenfield.** `jj workspace root` succeeds from the absolute working directory → repo-grounded; otherwise elsewhere-software. Never elsewhere-non-software: with no subject there is no naming/narrative/personal intent to infer. No ambiguity-confirmation question. |
 | 0.4 substance | Required, not optional, when routed to elsewhere-software: with no subject *and* no repo, Phase 1 has nothing to discover from. One ask; if the user still has no URL, description, or paste, end cleanly so they can re-invoke with material. |
 | Model tiers | Whole ideation fleet moves to the ceiling tier — subject discovery is judgment-heavy and is the mode's whole value. |
 | 1 grounding | Go deeper, because Phase 2 discovers subjects from what Phase 1 returns. Repo: sample representative files per top-level area and review recent PR/commit activity, bounded — representative, not exhaustive. Elsewhere: extract themes, recurring language, tensions, and omissions rather than restating the user's context; broaden web research to the domain's landscape. |
@@ -62,7 +62,7 @@ The user can correct at any point by interrupting and re-invoking with a named s
 
 Do not resolve or create the artifact root before mode is classified — an elsewhere or no-repo run never needs it.
 
-Classify the **subject of ideation** (settled in 0.2) into one of three modes for dispatch routing. A user inside any repo can ideate about something unrelated to that repo; a user in `/tmp` can ideate about code they hold in their head.
+Classify the **subject of ideation** (settled in 0.2) into one of three modes for dispatch routing. A user inside a workspace can ideate about something unrelated to it; a user working outside a workspace can ideate about code they hold in their head.
 
 **Surprise-me short-circuit.** In surprise-me mode, skip the decisions below and the ambiguity-confirmation step; apply the 0.2 table's `0.3 mode` row. State the chosen mode in one sentence and proceed to 0.4.
 
@@ -136,7 +136,7 @@ Two symmetric depth overrides scale the run. Both are opt-in from the user's own
 
 #### 0.6 Cost Transparency Notice
 
-Before dispatching Phase 1, tell the user in one short line which grounding and ideation agents this run will dispatch, plus the skip phrases (e.g. 'no external research', 'no slack'), so multi-agent cost is not invisible. Derive the line from the dispatch decisions already made; do not carry a memorized total. Leave out the web researcher when the user issued a skip phrase — that much is readable from the prompt right now.
+Before dispatching Phase 1, tell the user in one short line which grounding and ideation agents this run plans to dispatch, plus the skip phrases (e.g. 'no external research', 'no slack'). Derive the line from the dispatch decisions already made, including any known permission or depth limits. Leave out the web researcher when the user issued a skip phrase. Report what actually ran in the deliverable if execution differs.
 
 Say "conditional" for anything this phase cannot yet resolve; do not pre-subtract it. Where a number depends on a decision a later phase makes — web-research cache reuse, the issue cluster call only if that scan returns usable signal, a depth-dependent count — name the leg and say it is conditional. State a total only if you just derived it; reaching for the ordinary five-agent figure to fill a gap is the one answer certain to be wrong.
 

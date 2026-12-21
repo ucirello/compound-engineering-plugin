@@ -12,7 +12,7 @@ Work the tasks in dependency order. Mark a task completed only after each of the
 
 Then mark the task completed in the task tracker and decide whether to commit it (Incremental Commits, below).
 
-When the selected engine is cross-model execution, this loop still decides unit order, the evidence strategy, inspection of what actually changed, authoritative verification, and incremental canonical commits; the worker's authoring follows the serial external-unit protocol in `references/cross-model-execution.md`. A detached worker process finishing proves only that authoring finished; do not mark the task complete until the controller records the host-owned canonical commit. A unit whose workspace was preserved, or whose restoration is blocked, stops this loop before any fallback, retry, or next unit.
+When a native worker authors a unit, this loop still governs evidence and the host's authoritative verification. A finished worker proves only that authoring ended. Record integration, verified checks and the host-owned canonical commit under `references/cross-model-execution.md` before marking the task complete. Unreconciled integration or restoration blocks fallback, retry and the next unit.
 
 **Build what was asked.** The plan's units and scope, or the request itself when there is no plan, define what gets built. Add a mechanism neither asked for, such as a guard, retry, fallback, validation layer, option, mode, abstraction, or support on another interface, only when an existing contract requires it or one of these holds:
 
@@ -60,36 +60,13 @@ After completing each task, decide whether to commit. Never commit while its tes
 
 If the plan has Implementation Units, use them as a starting guide for commit boundaries — but adapt based on what you find during implementation. A unit might need multiple commits if it's larger than expected, or small related units might land together. Use each unit's Goal to inform the commit message.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins.
+Read `references/commit-messages.md` before composing any unit or simplification message. Hand the full resolved description as one data argument, with no shell interpolation of its contents. After verification passes, commit from the canonical root, selecting exact verified owned filesets only (`file:"<repository-relative-path>"` for individual paths, passed as single arguments). Inspect both old and new paths before including a rename.
 
-Preserve the full resolved message as data through the selected engine's canonical commit owner. If that owner cannot accept the full message, stop and report the blocker rather than truncate it or bypass the owner's protocol. Cross-model commits follow the controller integration contract in `references/cross-model-execution.md`.
-
-For native host-owned Git commits, pass the full resolved message to Git on stdin, as below, so the shell never interprets message text.
-
-**Native Git commit workflow:**
-```bash
-# 1. Verify tests pass (use project's test command)
-# Examples: bin/rails test, npm test, pytest, go test, etc.
-
-# 2. Stage only files related to this logical unit (not `git add .`)
-git add <files related to this logical unit>
-
-# 3. Commit with the resolved message, limited to those same paths
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
+```sh
+(cd "$workspace_root" && jj commit -m "$resolved_message" -- <owned-filesets>)
 ```
 
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
-```
-
-**Note:** Incremental commits add no plugin-generated attribution. The final Phase 4 handoff passes `branding:on` so `ce-commit-push-pr` can add generic Compound Engineering branding to the PR.
+Verify the accepted revision and its diff, confirm excluded state stayed in the new working copy, and update the intended feature bookmark as directed in `workspace-setup.md`.
 
 **Workers:** worker commits follow the **No canonical commits** rule in `references/execution-strategy.md`; only the orchestrator makes canonical commits.
 
@@ -107,7 +84,7 @@ In return-to-caller mode, commit the pass's edits once its checks pass, then rec
 
 4. **UI Verification** (if applicable)
 
-For UI work built from a Figma design, read `references/agents/figma-design-sync.md` and dispatch a generic subagent seeded with that local prompt to compare the implementation against the design. Do not dispatch a standalone agent by type/name. Apply the reported fixes that hold up against the project's conventions, then compare again until it reports a match or only differences you judge intentional.
+For UI work built from a Figma design, read `references/agents/figma-design-sync.md` and dispatch a generic OpenCode subagent seeded with that local prompt to compare the implementation against the design. Follow `worker-model.md` for permissions, model constraints and depth. If the required independent comparison cannot run, record its coverage as incomplete. Apply the reported fixes that hold up against the project's conventions, then compare again until it reports a match or only differences you judge intentional.
 
 For other user-visible UI changes, check the changed UI in a browser at desktop and mobile widths when browser tooling is available. If none is available, review the layout code for overflow and responsive breakage and record that browser verification was unavailable.
 

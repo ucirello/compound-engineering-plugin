@@ -8,7 +8,7 @@
   allocate.py pause | resume
   allocate.py clear --path P      remove an allowance that a crash left behind
 
-Reads ~/.compound-engineering/afg/budget.yaml and writes only allocator.json beside it
+Reads ~/.rocketclaw/afg/budget.yaml and writes only allocator.json beside it
 and the allowance of the repository it picks. It never merges, and a repository's own
 settings and contract still decide everything that happens there.
 Prints one JSON object. Exit 1: nothing to run now.
@@ -31,7 +31,7 @@ except ImportError:
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from autonomous import Failure, counted_landings  # noqa: E402
+from autonomous import Failure, counted_landings, jj, store_path, user_home  # noqa: E402
 import contract  # noqa: E402
 import usage  # noqa: E402
 
@@ -41,7 +41,7 @@ KEYS = {"budget", "tokens_per_month", "keep_for_me", "my_hours", "jobs_at_once",
 
 
 def home():
-    return os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
+    return user_home()
 
 
 def now():
@@ -153,21 +153,12 @@ def asked(path, *args):
     return json.loads(p.stdout)
 
 
-def git(path, *args):
-    p = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True, timeout=60)
-    if p.returncode != 0:
-        raise OSError(p.stderr.strip()[:200])
-    return p.stdout.strip()
-
-
 def folders(path):
-    return [x[len("worktree "):] for x in git(path, "worktree", "list", "--porcelain").splitlines() if x.startswith("worktree ")]
+    return jj("workspace", "list", "-T", 'root ++ "\\0"', cwd=path).split("\0")[:-1]
 
 
 def main_checkout(path):
-    if git(path, "rev-parse", "--is-bare-repository") == "true" or "\nbare" in git(path, "worktree", "list", "--porcelain").split("\n\n")[0]:
-        raise OSError("a bare repository keeps its allowance elsewhere")
-    return os.path.realpath(folders(path)[0])
+    return contract.primary_workspace(folders(path))
 
 
 def worked_in(path):
@@ -182,14 +173,7 @@ def worked_in(path):
 
 
 def allowance(path, make=False):
-    d = main_checkout(path)
-    for part in (".context", "compound-engineering", "afg"):
-        d = os.path.join(d, part)
-        if os.path.islink(d):
-            raise OSError(f"{d} is a link")
-        if make:
-            os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "allowance.json")
+    return os.path.join(store_path(main_checkout(path), create=make), "allowance.json")
 
 
 def given(path):
@@ -255,7 +239,7 @@ def waiting(b):
 
 
 def has_ledger(path):
-    return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
+    return os.path.exists(os.path.join(store_path(path), "ledger.jsonl"))
 
 
 def cmd_next(a):
@@ -283,7 +267,7 @@ def cmd_next(a):
         for r in b["repos"]:
             try:
                 reason, work = fits(r, s, only_auto)
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
+            except (Failure, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
                 reason, work = f"unreadable: {e}", None
             if reason:
                 skipped[r["path"]] = reason
@@ -453,7 +437,7 @@ def main():
         return a.fn(a)
     except FileNotFoundError as e:
         return emit({"run": False, "why": "no-budget" if str(e.filename).endswith("budget.yaml") else "unreadable", "error": str(e)}, 1)
-    except (contract.Unsound, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as e:
+    except (Failure, contract.Unsound, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as e:
         return emit({"run": False, "why": "unsound", "error": str(e)}, 1)
 
 

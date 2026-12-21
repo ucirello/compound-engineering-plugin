@@ -4,9 +4,13 @@
 
 ## Mine
 
-When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Dispatch one generic subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. While they run, say at most one line as each returns, with how many sessions are read so far. Hold findings until all are back, because partial tallies change. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
+When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Use OpenCode's native subagent tool, one generic subagent per batch, dispatching independent batches together where supported. This instruction explicitly requests delegation where the host permits a user or a loaded skill to request it. Respect actual prohibitions and denials.
 
-When the harness exposes no subagent primitive, mine the batches yourself with the same instructions.
+Check delegation permission, model-selection permission, and remaining nesting depth separately. Resolve configured model preferences against OpenCode's native model inventory (`opencode models`); pass an override only if the runtime supports it and the host permits it for this request. If the inherited model satisfies the batch, use it. Check the effective OpenCode `experimental.subagent_depth` and the current delegation level; a permitted dispatch can still hit the limit. Classify failures from actual runtime errors and never bypass a denial or depth limit through another harness.
+
+Seed each miner with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. While they run, say at most one line as each returns, with how many sessions are read so far. Hold findings until all are back, because partial tallies change. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
+
+If delegation, the requested model, or depth is unavailable, report the specific reason and mine those batches yourself with the same instructions when possible. Mark any unread batches as incomplete coverage; count direct reads separately from delegated results and report actual model identity only if the runtime exposes it.
 
 ## Combine across sessions
 
@@ -30,7 +34,7 @@ The repo's history holds decisions too. When a commit deliberately removed the t
 
 Hold each candidate to the bar in SKILL.md. The parts that need a procedure:
 
-- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `git log`, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
+- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a path-scoped `jj log` anchored to the verified tree's ancestry from the absolute workspace root, or a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
 - **The cause on the current tree.** When the cause can be checked mechanically, check it: the path a doc names does not exist, the command an instruction gives fails, nothing points to the file agents keep searching for, the check is not wired up. When it cannot be replayed, such as an instruction that caused a correction, confirm the cause is still there. When it is gone, something already fixed it.
 - **A mistake agents recovered from** weighs more when nothing reliable caught it (the user, a late full test run, or luck) than when an immediate check did.
 

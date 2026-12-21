@@ -15,12 +15,14 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 ## Phase 1 — Figure out what shipped
 
-A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
+A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source. Run repository commands from the target's absolute JJ workspace root (`$workspace_root`). If a source can't be verified, move on to the next one.
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+- **Merged/active PR** — for a verified PR number, URL, or head bookmark, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json title,body,url)`. Check that the PR describes the shipped feature; its title and body usually state the user-facing value.
+- **The diff** — identify the verified shipped head and comparison base from the release or PR. For a PR branch comparison, use the unique common ancestor of the verified base and head (from `heads(::BASE & ::HEAD)`); use the exact base directly if the release specifies one. If the comparison is ambiguous, skip it. Run `(cd "$workspace_root" && jj --ignore-working-copy diff --from "$base" --to "$head" --stat)` and skim notable changes in the same range so claims reflect what shipped.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent commits** — `(cd "$workspace_root" && jj --ignore-working-copy log --no-graph -r "::$head" -n 15 -T 'description.first_line() ++ "\n"')`, with `$head` set to the verified shipped commit ID, for the arc of the change. The current `@` may contain unshipped work or be an empty child; don't assume it is the shipped head.
+
+Use the target workspace's ignored `.tmp/` for any scratch files, including on failure, or the project's local `.tmp/` when there is no JJ workspace.
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

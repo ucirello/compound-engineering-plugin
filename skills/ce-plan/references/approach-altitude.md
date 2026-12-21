@@ -42,7 +42,7 @@ Hold at the approach. Use the host's blocking question tool already in the curre
 
 1. Write the marker `execution: knowledge-work` into the plan frontmatter.
 2. **Persist** the marked plan to `<root>/plans/` (the marker needs a file to live in so it can travel — R7's file-optional rule covers the user keeping a chat-only copy, but non-code *execution* requires a saved file).
-3. Invoke the `ce-work` skill with the plan path using the host's normal skill-invocation mechanism. Do not substitute a generic Task, Agent, or subagent. If `ce-work` cannot be invoked, say execution did not start and print a copyable handoff prompt instructing the next agent to invoke `ce-work` with the plan path.
+3. Invoke the `ce-work` skill with the plan path using the native skill mechanism. If `ce-work` cannot be invoked, say execution did not start and print a copyable handoff prompt instructing the next agent to invoke `ce-work` with the plan path.
 
 `ce-plan` itself does not execute the deliverable in any path — it produces the approach-plan and hands off. The portable plan is also runnable by any other agent without `ce-work`.
 

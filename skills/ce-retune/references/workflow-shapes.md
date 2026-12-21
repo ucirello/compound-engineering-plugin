@@ -2,12 +2,13 @@
 
 Which orchestration shape fits each phase, and what breaks when you pick the wrong one.
 
-Two primitives are assumed, both platform-neutral:
+Use OpenCode-native dispatch:
 
-- **A dispatch primitive** that launches an independent agent with its own context window and returns a result to the orchestrator (in one host it is a subagent-spawning tool; in another a job runner). Only two properties matter: fresh context per agent, and a result the orchestrator can read.
-- **A concurrency cap** the host enforces on how many agents run at once (often around 10). Dispatches above the cap queue rather than fail, so a 31-unit fan-out is three waves, not one. Plan the wave count; do not assume flat cost.
+- **Delegation permission.** Use native subagents for required fresh contexts and collect their results in the parent. When policy allows the user or a loaded skill to request delegation, this skill's explicit dispatch requirements suffice. Respect an unconditional prohibition, actual denial, or unavailable tool. Use shell for deterministic archive work and harness measurements, never as an alternate agent dispatcher.
+- **Model selection.** Treat configured routes and tiers as intent. Inspect available models with OpenCode's native model inventory (`opencode.models`, or `opencode models` through shell) when selection is needed. Pass a model override only when permitted by host policy, including any requirement for an explicit user model request. Otherwise inherit the parent model if it meets the phase's requirements. Separate same-model contexts satisfy context independence, but do not satisfy a required different-model route.
+- **Depth and capacity.** Check the effective `experimental.subagent_depth` from the applicable OpenCode configuration and account for the current nesting level. Separately plan waves against the actual concurrency cap; work that can queue stays queued.
 
-Classify a rejected dispatch by whether an agent launched. Correct a pre-launch argument rejection once, and leave capacity-limited work queued. Any other launch failure follows the phase's own failure direction. In the corpus audit, the proposal and defense contexts must be independent for the audit to mean anything, so a launch failure there is a blocker: stop the audit rather than running the missing side inline.
+Classify a rejection from the actual error: model or other pre-launch argument, depth, capacity, permission, or missing tool. Correct a pre-launch argument rejection once if a permitted, suitable request is possible. Do not retry a denial or route around a depth limit. Only use an inline fallback where the phase permits it. In the corpus audit, missing an independent proposal or defense, a required model route, or adequate defender capability blocks Phase 4. Report the uncovered units and requirements instead of filling in the missing side inline or reporting the audit complete.
 
 ## The shapes
 
@@ -64,7 +65,7 @@ Run the mechanical suite once, as one check, not once per agent. Keep the cohere
 
 **Pass large context by path plus a short gist.** Give an agent the file paths it must read and two or three sentences of why, not the inlined contents. Inlining spends the orchestrator's context to fill an agent's, which is backwards. The fresh context window is the reason you dispatched.
 
-**Every artifact of this method needs a path decided before the phase that writes it.** The registration and the scored run table (`references/noise-floor.md`), the phase-marker map and the extractor (`references/baseline-mining.md`), the ruled finding set (`references/corpus-audit.md`), the file-assignment manifest and the rewrite contract (`references/cut-passes.md`). Pick one directory for the whole engagement and keep them together. The registration must be re-readable by a skeptic after results exist. The extractor and map must be re-runnable when the taxonomy changes. A contract or manifest passed only through a dispatch prompt cannot be checked afterward against what the agents actually did. The durable ones (registration, final scored table, write-up) belong in the repo's own docs location; per-run scratch does not.
+**Every artifact of this method needs a path decided before the phase that writes it.** The registration and the scored run table (`references/noise-floor.md`), the phase-marker map and the extractor (`references/baseline-mining.md`), the ruled finding set (`references/corpus-audit.md`), the file-assignment manifest and the rewrite contract (`references/cut-passes.md`). Keep working artifacts together under the target workspace's ignored `.tmp/`, including harness scratch, fallback files, and error artifacts. Use local `.tmp/` when there is no JJ workspace. The registration must be re-readable by a skeptic after results exist. The extractor and map must be re-runnable when the taxonomy changes. A contract or manifest passed only through a dispatch prompt cannot be checked afterward against what the agents actually did. The durable ones (registration, final scored table, write-up) belong in the repo's own docs location.
 
 **Give a schema to anything you will aggregate.** If the orchestrator will count, sort, dedup, or compare results, specify the fields and the enum values in the dispatch prompt. Parsing prose across dozens of returns is where item counts quietly stop matching.
 

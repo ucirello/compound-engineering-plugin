@@ -1,7 +1,7 @@
 ---
 name: ce-work
 description: Execute a plan or concrete work prompt end-to-end. Use when implementing from a plan document, a spec path, or a clear build request; use ce-debug for open-ended bugs. Use when an outer orchestrator needs implementation and local verification only, without the shipping tail.
-argument-hint: "[Plan path, work description, or recovery request with run id; blank uses latest] | [mode:return-to-caller [implementation_engine:<compact-json>] [implementation_run:<safe-id>] <plan path> for outer orchestrators]"
+argument-hint: "[Plan path, work description, or recovery request with run id; blank uses latest] | [mode:return-to-caller [implementation_model:<compact-json>] [implementation_run:<safe-id>] <plan path> for outer orchestrators]"
 ---
 
 # Work Execution Command
@@ -23,7 +23,7 @@ argument-hint: "[Plan path, work description, or recovery request with run id; b
 
 Before any other input decision, read `references/input-triage.md`. It decides the source, control tokens, recovery, read-only discovery, plan readiness, and bare-prompt sizing. Three rules from it hold here:
 
-- A bare prompt that is Trivial — one or two files, no behavioral change — skips the task list but still resolves its execution engine before writing. A purely mechanical diff also ships without a post-PR watch. When either is uncertain, take the fuller route.
+- A bare prompt that is Trivial — one or two files, no behavioral change — skips the task list but still resolves its model route before writing. A purely mechanical diff also ships without a post-PR watch. When either is uncertain, take the fuller route.
 - A bare prompt that `ce-plan` already sized in this session is executed, not planned again. A decision the user would weigh is asked as a question, never as a route back to `ce-plan` or `ce-brainstorm`.
 - If that reference cannot be read, stop; never treat control tokens or a non-executable artifact as code work.
 
@@ -31,21 +31,17 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
 ### Phase 1: Quick Start
 
-1. **Establish the workspace.** Before moving branches, editing, dispatching, or committing, read `references/workspace-setup.md`. It decides the checkout, branch, dirty files, and task setup. Never write without a writable canonical checkout, and never write on the real default branch unless the user explicitly directed that in this session.
+1. **Inspect the workspace and scope.** Read `references/workspace-setup.md`; establish the absolute canonical root, do bounded intake, derive the task set and inspect the baseline without moving or creating a workspace yet. Never write without a writable canonical workspace or on the default bookmark without explicit user authorization.
 
    **Do not commit or publish anything the user did not offer.** When a unit needs a file that was already dirty, standalone mode asks once whether to include or exclude that file. Return-to-Caller Mode neither asks nor edits it; it returns blocked, naming the collision and how to recover.
 
-2. **Resolve the engine, then strategy.** After bounded plan intake and task derivation, but before selecting a unit for execution, writing, dispatching, or committing, read `references/execution-engines.md` and complete its route selection. It applies with or without a typed binding; native execution is eligible only when that reference selects it or exhausts an allowed fallback. The engine choice never changes which reference governs how the run ends.
-
-   If cross-model execution is selected, read `references/cross-model-execution.md` before any content or authority crosses to the other model. It defines controller initialization, the post-init engine lock, bounded egress, transactions, recovery, and receipts.
-
-   On native execution, work that is one unit, or units that each depend on the one before, runs inline in this context without that reference. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any worker, read `references/execution-strategy.md`. It decides scheduling, worker packets, and integration. The host orchestrator keeps authoritative verification and makes the canonical commits.
+2. **Resolve the native model route, then establish the execution workspace.** Read `references/execution-engines.md` for configured intent and `references/worker-model.md` for actual OpenCode capability. Read `references/execution-strategy.md` and `references/cross-model-execution.md`, establish the initial receipt, then finish setup under `references/workspace-setup.md`. Run a single unit or dependency chain inline when the selected route permits it. Use a native subagent when a selected route requires a separate worker, including for Trivial work. The host orchestrator owns authoritative verification and canonical commits in every case.
 
 ### Phase 2: Execute
 
 Before the first implementation write, including on the Trivial route, read `references/implementation-loop.md`. It decides evidence, verification, per-unit commits, and simplification.
 
-The commit rule from this file stays in force throughout: every implementation commit names only that unit's owned files. A bare `git commit` can absorb the user's pre-existing index, so it is forbidden.
+The commit rule from this file stays in force throughout: every incremental `jj commit` selects only the unit's verified owned files from the canonical workspace root. A pathless commit can include unrelated work and is forbidden here.
 
 Keep going until every in-scope unit is done. A progress update does not end the run; stop before that only for a named blocker.
 

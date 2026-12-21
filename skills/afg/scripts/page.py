@@ -38,12 +38,11 @@ def build(core, repo, policy, rows, number, sha, shots):
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
-    files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
-        files.append(name)
+    mb = core.merge_base(base, head)
+    files = sorted(core.changed_paths(mb, head))
+    lines = core.changed_lines(mb, head)
+    add = sum(sign == "+" for sign, _ in lines)
+    cut = sum(sign == "-" for sign, _ in lines)
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
@@ -55,12 +54,21 @@ def build(core, repo, policy, rows, number, sha, shots):
     due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
     terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
+    if not undoable:
+        undo = "This changes data or publishes something, so reverting the code does not undo it."
+    elif policy["autonomous_merge_method"] == "merge":
+        undo = ("In the absolute JJ workspace root, verify the landed merge and its first parent. "
+                "Review the reverse first-parent delta with `jj diff --git --from <landed-merge> "
+                "--to 'first_parent(<landed-merge>)'`. Apply only that reverse delta on the verified "
+                "current tip, preserving later changes and stopping on conflicts.")
+    else:
+        undo = ("In the absolute JJ workspace root, verify both revisions, then run "
+                "`jj revert -r <landed-revision> --onto <verified-current-tip>`.")
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
-            else "This changes data or publishes something, so reverting the code does not undo it."}, []
+             "undo": undo}, []
 
 
 def render(p):

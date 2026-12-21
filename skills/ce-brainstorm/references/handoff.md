@@ -129,9 +129,9 @@ argument so `lfg`'s `ce-plan` step enriches *this* requirements-only artifact in
 place rather than bootstrapping a new plan. `lfg` then runs the full pipeline
 autonomously — plan, implement (`ce-work` in `return-to-caller` mode), simplify,
 independent code review and applied fixes, commit/push/open PR, and CI watch to
-green. Do not also load `ce-work` directly; `lfg` orchestrates it. `lfg` is
-host-agnostic: it works wherever
-skills run (plus `git`/`gh` for the PR and CI steps, which it guards when absent).
+green. Do not also load `ce-work` directly; `lfg` orchestrates it using JJ and
+OpenCode. Its PR and CI steps guard missing `gh` and use
+`(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)` for repository-scoped calls.
 
 Where the host exposes no skill-invocation primitive, print the `lfg <plan-path>`
 invocation for the user to run and note that it will plan, build, review, and

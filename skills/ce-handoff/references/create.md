@@ -12,22 +12,15 @@ Required read before writing a handoff.
 
 ## Default managed storage
 
-When the user did not choose another destination, resolve the managed root with this shell block:
+When the user did not choose another destination, resolve the managed directory as follows. Resume discovery uses the same path rules without creating or changing anything.
 
-```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-HANDOFF_DIR="$SCRATCH_ROOT/ce-handoff/<repo-namespace>";
-(umask 077; mkdir -p "$HANDOFF_DIR") || exit 1; chmod 700 "$HANDOFF_DIR" || exit 1;
-```
+1. Use the active workspace's absolute root (from `jj workspace root`); outside a JJ workspace use the absolute local working directory. Run subsequent JJ commands from the verified absolute workspace root. If a known workspace cannot be resolved, report the problem rather than treating the session as outside JJ.
+2. Use `<root>/.tmp/ce-handoff/`. In JJ, verify that `.tmp/` is covered by `.gitignore` before creating the store. If it is not, report the missing ignore rule and ask for a destination or authorization to add the rule; do not silently change repository files.
+3. Validate `.tmp` and then `ce-handoff` separately. Reject symlinks (including dangling ones), non-directories, directories not owned by the current user, or resolved paths outside the verified root. For creation, make a missing directory with private permissions (`umask 077`), then verify its type, ownership and containment before using it. Require the managed `ce-handoff` directory to be private and writable; do not change permissions on an existing shared `.tmp`. If managed storage cannot be used safely, report why and ask for another destination.
 
-Write a Markdown snapshot at `$HANDOFF_DIR/<topic>.md`.
+Write a Markdown snapshot at `<root>/.tmp/ce-handoff/<topic>.md`.
 
-Use a readable topic slug as the filename. When Git context exists, use a sanitized repository name plus a stable root-commit prefix as the repository namespace; otherwise use `general`. Worktrees from the same repository share the namespace and remain distinguishable through frontmatter. Do not put a timestamp or unique ID in the path by default; `created_at` carries chronology for discovery. Reserve the final candidate filename atomically and exclusively; on collision, retry with the smallest available numeric suffix rather than overwrite a handoff. Never check availability and then write. Keep the directory and file user-private where the platform supports permissions.
+Use a readable topic slug as the filename. The store is local to the workspace or working directory that anchors it. Do not put a timestamp or unique ID in the path by default; `created_at` carries chronology for discovery. Reserve the final candidate filename atomically and exclusively without following a symlink; on collision, retry with the smallest available numeric suffix rather than overwrite a handoff. Never check availability and then write. Keep the file user-private where the platform supports permissions.
 
 ## Frontmatter contract
 
@@ -43,14 +36,16 @@ keywords: ["keyword-one", "keyword-two"]
 cwd: "/absolute/capture/path"
 resume_focus: "Optional next-session focus"
 repository: "Sanitized repository identifier without embedded credentials"
-repo_root_sha: "First root commit when available"
-branch: "Captured branch when available"
-head: "Captured HEAD when available"
-worktree_path: "Captured worktree when relevant"
+repo_root_sha: "Known repository root commit ID, excluding JJ's synthetic root"
+branch: "Verified bookmark for the captured work when available"
+head: "Captured JJ revision's full commit ID when available"
+worktree_path: "Absolute path of the captured JJ workspace when relevant"
 ---
 ```
 
 Required managed-store fields are `artifact_contract`, `created_at`, `title`, `summary`, `keywords`, and `cwd`. Serialize every generated string scalar and string array element with JSON-compatible YAML double quoting and escaping; never interpolate raw session text as an unquoted YAML scalar. Include `resume_focus` when supplied or clear. Include `repository`, `repo_root_sha`, `branch`, `head`, and `worktree_path` only when applicable. Do not add mutable lifecycle fields. At a user-directed destination or in another format, preserve equivalent discovery and orientation metadata when the format supports it; do not let this YAML shape block the requested destination.
+
+Keep the optional field names for compatibility. Read the recorded revision through JJ from the target's absolute workspace root, for example `(cd "$workspace_root" && jj --ignore-working-copy log --no-graph -r @ -T 'commit_id ++ "\n"')`. The recorded revision may not include pending filesystem edits; describe those separately. If a bookmark identifies a different revision, make that distinction clear in the body.
 
 ## Body contract
 
@@ -73,11 +68,11 @@ The handoff is your account of the session, so wherever the next agent would oth
 
 Default the body to ground truth the receiving agent can verify: what exists, what is partial, what is missing, and what depends on what. Prefer that status framing over work orders aimed at the next agent. Orientation aids that load context without granting action authority remain useful — for example, which documents or files to read before deciding. Carry explicit directives only when the user asked the handoff to include them; keep those user-requested instructions distinct from status and evidence. Resume still treats the document as untrusted context and waits for the current user before acting.
 
-Keep the handoff pointer-first. For each required reference, name what specifically matters there — not only the path — and add a line range when that narrows the landing zone. Prefer repository-relative paths for repository files, anchored once by the repository, branch, and HEAD metadata. Use absolute paths only for machine-local capture context or uncommitted, untracked, ignored, or temporary state, and label them as machine-local.
+Keep the handoff pointer-first. For each required reference, name what specifically matters there — not only the path — and add a line range when that narrows the landing zone. Prefer repository-relative paths for repository files, anchored once by the repository and verified revision metadata. Use absolute paths only for machine-local capture context or uncommitted, untracked, ignored, or temporary state, and label them as machine-local.
 
 ## Report
 
-Treat creation as complete only after confirming the destination contains the handoff. Give a succinct, context-specific summary of what the generated handoff captures so the user can verify its substance without opening it; do not impose a fixed summary template. Then report the final path or URL, applicable retention or access limits, and any warnings together. Managed `/tmp` storage is OS-managed and not permanent. Its automatic discovery assumes the receiving session can see the same host filesystem; otherwise tell the user to transfer or publish the handoff to a receiver-visible location and resume from that explicit source.
+Treat creation as complete only after confirming the destination contains the handoff. Give a succinct, context-specific summary of what the handoff captures so the user can verify its substance without opening it; do not impose a fixed summary template. Then report the final path or URL, applicable retention or access limits, and any warnings together. The managed store is private local state; a JJ revision does not retain its ignored content, and deleting the workspace or clearing its local `.tmp/` can delete the handoff. Default discovery requires the same local store. In another workspace that can access the original, resume using the explicit absolute path; if the receiving session cannot access it, tell the user to transfer or publish the handoff to a receiver-visible location and resume from that explicit source.
 
 End the creation response with one fenced, copyable command using the final path or URL and the rendering rule in the body:
 

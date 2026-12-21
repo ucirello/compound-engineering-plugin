@@ -38,6 +38,8 @@ Decide which output contract applies at the start of scoping (Phase 0.6), before
 
 Phases run in order unless a reference routes out or short-circuits. Read a phase's required reference in full when you enter that phase; a read made before that phase does not satisfy it, and a reference named for the final steps is read again at its step even when already in context. If a required reference cannot be read, stop before the action it governs and report the blocker and recovery path; never reconstruct the missing rules from memory. In pipeline mode, every required-reference failure returns `status: blocked`, `phase`, `blocker`, and `recovery_path`; include `artifact_path` and preserve the artifact when one exists. Report blocked even when an artifact exists.
 
+Read `references/native-delegation.md` before any subagent or temporary artifact. Use JJ for repository operations from the target absolute workspace root.
+
 ### Phase 0: Output, Resume, and Scope
 
 1. **Output first.** Read `references/output-mode.md` before interpreting any phase. It defines token parsing, output and confirmation precedence, renderer selection, artifact location, and when a repository may be resolved.

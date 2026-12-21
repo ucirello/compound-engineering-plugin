@@ -40,12 +40,15 @@ Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated | high — moved up a form>
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
+Session history: <relevant prior findings | no relevant prior sessions | degraded — reason>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
 Documentation complete
 ```
+
+For delegated Full only, include an `Interactive handoff:` line naming any proposed discoverability edit and pack destination options that qualify under assembly's prescriptive/writable test. Note any independent validation or configured review route that was unavailable.
 
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
@@ -63,6 +66,8 @@ Documentation skipped
 ```
 
 ### Interactive mode
+
+**Delegated Full:** Relay the child's report and verified doc path first, including any degraded coverage. The child reports applicable unapplied consent steps: the specific instruction-file gap and proposed edit, and pack eligibility/options for a prescriptive capture when a writable destination exists. The parent offers those steps under the normal consent rules in `references/refresh-and-discoverability.md` and `references/assembly.md`. If the user selects a pack, handle that approved destination separately with the validated lesson as input, without rewriting the learning in place. Do not run a second Full pass or re-edit the doc in the parent. If the child wrote nothing, relay the reason and omit offers that require a written learning.
 
 ```
 ✓ Documentation complete

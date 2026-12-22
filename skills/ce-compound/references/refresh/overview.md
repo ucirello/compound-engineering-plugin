@@ -27,7 +27,7 @@ Candidates are the `.md` files under `<root>/solutions/`, excluding `README.md` 
 
 Check each learning against the current codebase, then check the set for overlap, supersession, and contradiction. A contradiction misleads actively, so it outranks individual staleness.
 
-Judge a learning's code citations against the repository's default branch, where the learning lives, not against a working tree that may hold unmerged work. A citation that matches the default branch has not drifted. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number.
+Judge a learning's code citations against the repository's verified default bookmark revision, where the learning lives. Pass its exact revision and the absolute workspace root to investigation and replacement subagents. A citation that matches that revision has not drifted. When a cited line number no longer points at what the learning describes, cite the function, class, or config key that defines it instead of a new line number. If the default cannot be verified, report the gap rather than silently checking against unrelated working-copy changes.
 
 A knowledge-track learning sometimes points at a guidance file it names or links, such as a skill's `SKILL.md`, a runbook, or an instruction file. Compare only guidance the learning names. Never search the guidance layer for one.
 
@@ -59,7 +59,7 @@ Edits apply silently in every mode. The report's `CONCEPTS.md` line records what
 
 ## Commit
 
-Skip if nothing changed. Otherwise stage **only** the files this refresh modified, and commit in the repo's convention. **Read `references/refresh/commit.md`** for the per-mode branch decision and the git-failure fallback.
+Skip if nothing changed. **Read `references/refresh/commit.md`** for the owned-path or hunk selection, message composition, per-mode bookmark decision, and JJ failure fallback.
 
 ## Discoverability Check
 

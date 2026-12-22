@@ -117,7 +117,12 @@ CENSOR_STATUS_FILE=""
 if [[ -n "$CENSOR_AFTER" ]] && awk -v a="$CENSOR_AFTER" -v t="$TIMEOUT" 'BEGIN { exit !(a ~ /^[0-9]+(\.[0-9]+)?$/ && t+0 == t && a+0 > 0 && a+0 < t+0) }'; then
   TIMEOUT="$CENSOR_AFTER"
   CENSORING=1
-  CENSOR_STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/ce-optimize-censor-XXXXXX")
+  temp_root=$(pwd -P)
+  if command -v jj >/dev/null 2>&1; then
+    temp_root=$(cd "$temp_root" && jj workspace root 2>/dev/null) || temp_root=$(pwd -P)
+  fi
+  mkdir -p "$temp_root/.tmp"
+  CENSOR_STATUS_FILE=$(mktemp "$temp_root/.tmp/ce-optimize-censor-XXXXXX")
 fi
 
 # Run the measurement command with timeout

@@ -1,47 +1,9 @@
-# Branch creation from default branch
+# Feature bookmark creation from the default base
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+Work from the absolute workspace root per `references/context.md`. Record the local default bookmark, original working-copy change and actual base remote. Never move or publish the default bookmark.
 
-## Decision flow
+1. Fetch `jj git fetch --remote <base-remote> --branch <base>` using the exact name. Verify `<base>@<base-remote>` resolves to a single commit. Preserve locally authored work; do not proceed if fetch leaves divergent, abandoned, or unresolved work.
+2. Inspect `jj log -r '<verified-remote-base>..<verified-local-base>'` for local-only default commits. If present, show the commits and ask whether to carry them or leave them on the local default. Carry forward from the exact local tip; leave behind by basing only the task changes on the exact remote tip. Pipeline stops with the decision rather than guessing. If there are no local-only commits, use the verified remote base.
+3. If the working change needs a different parent, verify it is owned, mutable and has no unrelated descendants or bookmarks that would move; inspect tracked, ignored and untracked files that could collide. Use `jj rebase -r @ -o <verified-base>` only when it is safe for the entire working change. If ownership, excluded edits, collisions or conflicts prevent a safe move, stop and report the affected paths; do not stash, overwrite or discard them. The publishing step creates the feature bookmark on the committed tip, leaving the default unchanged.
 
-### 1. Fetch fresh remote base
-
-```bash
-git fetch --no-tags origin <base>
-```
-
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
-
-### 2. Check for unpushed local commits on `<base>`
-
-```bash
-git log origin/<base>..HEAD --oneline
-```
-
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+If fetch fails, use the verified local tip only when its identity and intended ancestry are clear, report that base freshness was not verified, and skip the unpushed-default comparison. This fallback does not waive push/PR verification. If the local tip is not provable, stop.

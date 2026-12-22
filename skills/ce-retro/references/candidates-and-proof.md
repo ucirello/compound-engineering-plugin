@@ -30,7 +30,7 @@ The repo's history holds decisions too. When a commit deliberately removed the t
 
 Hold each candidate to the bar in SKILL.md. The parts that need a procedure:
 
-- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `git log`, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
+- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `jj log` from the absolute workspace root, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
 - **The cause on the current tree.** When the cause can be checked mechanically, check it: the path a doc names does not exist, the command an instruction gives fails, nothing points to the file agents keep searching for, the check is not wired up. When it cannot be replayed, such as an instruction that caused a correction, confirm the cause is still there. When it is gone, something already fixed it.
 - **A mistake agents recovered from** weighs more when nothing reliable caught it (the user, a late full test run, or luck) than when an immediate check did.
 

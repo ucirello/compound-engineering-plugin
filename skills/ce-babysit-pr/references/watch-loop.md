@@ -4,7 +4,7 @@ Read this once per babysit session, before acting on the first tick's output. It
 
 ## How the watch sustains itself
 
-Keep monitoring until a stop condition is met. **Choosing the wake source** below decides what brings this agent back; the default is the change detector, `pr-snapshot watch`. It runs the snapshot's fetch→diff on an interval, uses **no agent tokens**, and prints one `BABYSIT_WAKE {reason,url,...}` line *only* when there is work to inspect or a stop condition, then exits. Wait for that line with the harness's tools, run one tick, and re-arm the detector. With the detector as the wake source, keep the session active while waiting, so each wake returns to this agent with the conversation's decisions intact.
+Keep authorized monitoring running until a stop condition is met. Check for a standing monitoring opt-out or stop request before every arm or re-arm. **Choosing the wake source** below decides what brings this agent back; the default is the change detector, `pr-snapshot watch`. It runs the snapshot's fetch→diff on an interval, uses **no agent tokens**, and prints one `BABYSIT_WAKE {reason,url,...}` line *only* when there is work to inspect or a stop condition, then exits. Wait for that line with the harness's tools, run one tick, and re-arm the detector. With the detector as the wake source, keep the session active while waiting, so each wake returns to this agent with the conversation's decisions intact.
 
 The tick decides from the fresh snapshot, not from the wake reason. The reason says why the detector fired and which reference owns the follow-up:
 
@@ -32,6 +32,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 | Harness | Run and wait tools | Durable beyond the session? |
 |---------|--------------------|-----------------------------|
+| OpenCode | Native `shell` background execution with completion notifications; use a host-provided PR wake only if it returns control to this session | No (session-bound) |
 | Claude Code (CLI) | background `Bash` + a `Monitor`/wait; or `ScheduleWakeup` under `/loop` | No (session-bound) — cron for durable |
 | Grok (CLI/TUI) | background `run_terminal_command` + `get_command_or_subagent_output`; `scheduler_create --durable` for a cross-session schedule | Yes via `scheduler_create --durable` (60s min, 7d) |
 | Cursor (CLI) | `Shell` background + `notify_on_output` sentinel (its `/loop` is user-typed, **not** skill-invocable) | No (session-bound) |
@@ -41,7 +42,7 @@ Use the harness's tools to run the detector and wait for its output. A skill dri
 
 **Checkpoint:** Use checkpoint mode only when the user requests it or nothing can wake this agent. Run one tick, persist state, report, and print the exact host-rendered resume invocation. Say monitoring is paused. Never fake a loop with a foreground `sleep` or an unmanaged detached process.
 
-**Durability:** the in-session watch dies with the session. Re-invoking the skill resumes from disk, because `/tmp` persists across ticks. For an unattended multi-day watch, escalate to a durable scheduler: Grok's `scheduler_create --durable`, or cron running `<cli> exec '<host-rendered resume invocation>'`. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
+**Durability:** the in-session watch dies with the session. Re-invoking the skill in the same absolute JJ workspace resumes from its local `.tmp/` journal. For an authorized unattended multi-day watch, use a durable scheduler where available, such as cron running OpenCode from that workspace. A fresh headless run has no memory of this conversation, so persist consequential decisions to disk.
 
 ## Choosing the wake source
 
@@ -108,7 +109,7 @@ A loop can churn without finishing. Three shapes: CI **ping-pong** (fix A surfac
 
 ## On-disk state contract
 
-State lives at `<scratch-root>/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.json`. That path is stable and reusable across invocations, so any later tick (scheduled or hand-run) finds it. The `<host>` segment (from the PR URL; `github.com` on the public host) is required for GitHub Enterprise: without it, two PRs sharing `owner/repo#N` on different hosts would reuse one `state.json` and cross-contaminate dispositions. The `pr-snapshot` script performs all reads and writes under a file lock. Shape:
+State lives at `<workspace-root>/.tmp/rocketclaw/ce-babysit-pr/<host>-<owner>-<repo>-<pr>/state.json`. That path is stable across invocations in the same workspace. The `<host>` segment (from the PR URL; `github.com` on the public host) is required for GitHub Enterprise: without it, two PRs sharing `owner/repo#N` on different hosts would reuse one `state.json` and cross-contaminate dispositions. The `pr-snapshot` script performs all reads and writes under a file lock. Shape:
 
 ```json
 {

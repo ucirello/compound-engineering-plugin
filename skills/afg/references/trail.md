@@ -18,7 +18,7 @@ Once no more work will be adopted, and before the run's last `clean`:
 
 1. `audit --token <t>`. It checks what no earlier audit covered: every choice that no later row replaced, and every adopted head. For each choice it prints whether the evidence `exists`, is `missing`, could not be read (`unchecked`) or was not given (`none`). For each job it prints the skills its adoption named with `--via`, and whether a passing test and a review are recorded for its head. Nothing it finds or cannot read makes it fail; only a lost lease does, as for any command that takes the token. `nothing-new` means there is nothing to read: skip the rest of this list and go on to `clean`.
 2. On `missing`, correct what was wrong once with `--replaces` and run `audit` once more. Whatever it says then, go on. Never get a clean result by replacing a choice with one that names no evidence. The board shows every correction.
-3. Save the output of each audit this run made to a file in its scratch folder and start one reader on those files. The reader is a fresh context that took no part in the work, on a model the owner's limit allows. Give it:
+3. Save the output of each audit this run made under the workspace's local `.tmp/` run directory and start one fresh native reader using the delegation rules in `references/run.md`. The reader took no part in the work and must satisfy the owner's model limits. Give it:
    - the paths of those files and the repository, to read and not to change;
    - the owner's limit on models and providers and the Shared machine section of `references/run.md`, as every reviewer gets them;
    - no word on what this run thinks is important, and never the token;

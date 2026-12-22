@@ -52,6 +52,7 @@ Read the relevant source or assign a subagent to investigate a specific question
 
 The lead agent decides which findings to act on, groups the work, reviews the diffs, runs tests, and checks what remains at the Residual Work Gate. It may investigate a small question directly; delegate broader research rather than loading every cited file. Subagents confirm that the evidence still matches the code before applying fixes within the agreed scope. They return any unresolved decisions with supporting evidence.
 
+Use OpenCode `subagents` and the separate delegation, model-selection and effective-depth checks in `references/execution-strategy.md`. This reference explicitly requests the applicable fixer dispatches when the host allows skill-requested delegation. If overrides are forbidden, use a suitable inherited model; do not claim it satisfies cross-model independence. Classify actual depth/tool/permission failures separately. Where allowed, apply fixes inline; report any unmet independent coverage without using shell or another harness to bypass restrictions.
 
 ### Where each fix runs
 
@@ -69,9 +70,9 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Work through assigned `#` in severity order; at each `file:line`, skip with a one-line reason if evidence no longer matches
 - Follow the review and permission rules above; choose technical fixes from project evidence and return decisions that still need the user
 - Do not re-run `ce-code-review`
-- Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
+- Shared-directory fallback: make no repository-state changes; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** the orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), and makes the canonical path-limited JJ commit using the message procedure in `references/implementation-loop.md`, identifying which findings it addresses. For isolated subagents follow the inspection and integration procedure in `references/execution-strategy.md`. Repeat until all batches complete.
 
 ### Summary (required)
 

@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote, urlencode
 
 PATH = "compound.yaml"
 # The block of PATH that holds the terms. Every other block is another tool's, and this never parses one.
@@ -345,7 +346,7 @@ def beside(path):
         full = path if name == PATH else os.path.join(os.path.dirname(path), name)
         if name != PATH and (os.path.basename(path) != PATH or not os.path.isfile(full)):
             return None
-        # Bytes that are not UTF-8 come back as marks the reader refuses by name, as they do on the route through git.
+        # Bytes that are not UTF-8 come back as marks the reader refuses by name, as on the history path.
         with open(full, encoding="utf-8", errors="surrogateescape") as f:
             return f.read()
     return load
@@ -634,11 +635,18 @@ def _parted(then, now):
 
 def _shown(ref, path):
     """The file at that commit, or None where the commit has none."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
-    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
-        raise Unsound(f"{ref!r} is not a commit here")
-    p = git("show", f"{ref}:{path}")
-    return p.stdout if p.returncode == 0 else None
+    from autonomous import Failure, jj, resolve_revision
+
+    try:
+        revision = resolve_revision(ref)
+        fileset = "root-file:" + json.dumps(path)
+        listed = jj("file", "list", "-r", revision, "--", fileset)
+        if not listed.stdout:
+            return None
+        shown = jj("file", "show", "-r", revision, "--", fileset)
+        return shown.stdout.encode("utf-8", "surrogateescape")
+    except Failure as e:
+        raise Unsound(f"{ref!r} is not a readable revision here: {e}") from e
 
 
 def widens(path, base, head=None):
@@ -648,11 +656,17 @@ def widens(path, base, head=None):
     before = _shown(base, path)
     if head:
         after = _shown(head, path)
-    elif os.path.isfile(path) and not os.path.islink(path):
-        with open(path, "rb") as f:
-            after = f.read()
     else:
+        from autonomous import Failure, workspace_root
+
+        try:
+            working = os.path.join(workspace_root(), path)
+        except Failure as e:
+            raise Unsound(str(e)) from e
         after = None
+        if os.path.realpath(working) == working and os.path.isfile(working):
+            with open(working, "rb") as f:
+                after = f.read()
     if before is None and after is None:
         raise Unsound(f"{path} is not a file at either end")
     closed = []
@@ -702,22 +716,121 @@ def _day(text):
 
 
 def _work_tree(folder):
-    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
-    if p.returncode == 0 and p.stdout.strip():
-        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
+    """Find the nearest workspace without treating an unreadable checkout as outside."""
+    from autonomous import Failure, workspace_root
+
     here = os.path.realpath(folder)
     while True:
+        if os.path.lexists(os.path.join(here, ".jj")):
+            try:
+                root = workspace_root(here)
+            except Failure as e:
+                raise Unsound(f"JJ cannot say what it tracks in {here}: {e}") from e
+            if root != here:
+                raise Unsound(f"JJ did not identify {here} as its workspace root")
+            return root
         if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+            raise Unsound(f"{here} is a checkout without a JJ workspace; its receipt paths cannot be verified")
         if os.path.dirname(here) == here:
             return ""
         here = os.path.dirname(here)
 
 
+_IGNORE_TOKEN = re.compile(rb"\\.|(?:^|/)\*\*/|(?<=/)\*\*$|\*+|\?|.", re.DOTALL)
+
+
+def _ignore_pattern(pattern):
+    """Translate a Git-ignore glob. Unknown syntax cannot prove that a quote is safe."""
+    pieces = []
+    for match in _IGNORE_TOKEN.finditer(pattern):
+        token = match[0]
+        if token in (b"[", b"\\", b"\\/"):
+            raise ValueError("unsupported ignore pattern")
+        if token == b"**/":
+            pieces.append(rb"(?:[^/]+/)*")
+        elif token == b"/**/":
+            pieces.append(rb"/(?:[^/]+/)*")
+        elif token == b"**" and match.end() == len(pattern) and pattern.endswith(b"/**"):
+            pieces.append(rb".*")
+        elif token.startswith(b"*"):
+            pieces.append(rb"[^/]*")
+        elif token == b"?":
+            pieces.append(rb"[^/]")
+        else:
+            pieces.append(re.escape(token.removeprefix(b"\\")))
+    return re.compile(b"".join(pieces), re.DOTALL)
+
+
+def _ignore_rules(path, origin):
+    if os.path.islink(path):
+        raise ValueError("symlinked ignore file")
+    try:
+        with open(path, "rb") as f:
+            lines = f.read().removeprefix(b"\xef\xbb\xbf").split(b"\n")
+    except FileNotFoundError:
+        return
+    for line in lines:
+        line = line.removesuffix(b"\r")
+        while line.endswith(b" "):
+            stem = line[:-1]
+            if (len(stem) - len(stem.rstrip(b"\\"))) % 2:
+                break
+            line = stem
+        if not line or line.startswith(b"#"):
+            continue
+        negative = line.startswith(b"!")
+        glob = line[1:] if negative else line
+        directory = glob.endswith(b"/")
+        glob = glob.removesuffix(b"/")
+        anchored = b"/" in glob
+        glob = glob.removeprefix(b"/")
+        if not glob:
+            continue
+        try:
+            if b"\0" in glob:
+                raise ValueError("ambiguous ignore pattern")
+            pattern = _ignore_pattern(glob)
+        except ValueError:
+            # Skipping an unsupported positive can only make us less willing
+            # to certify a path; an unsupported negation could cancel a match.
+            if negative:
+                raise
+            continue
+        yield origin, anchored, directory, negative, pattern
+
+
+def _ignored(top, relative):
+    """Look for a decisive worktree ignore rule without snapshotting private files."""
+    from autonomous import Failure, jj
+
+    parts = relative.split(os.sep)
+    try:
+        backend = jj("git", "root", cwd=top, check=False)
+        rules = []
+        if backend.returncode == 0 and os.path.isabs(backend.stdout.rstrip("\n")):
+            exclude = os.path.join(backend.stdout.rstrip("\n"), "info", "exclude")
+            rules.extend(_ignore_rules(exclude, 0))
+        for depth, part in enumerate(parts):
+            ignore = os.path.join(top, *parts[:depth], ".gitignore")
+            rules.extend(_ignore_rules(ignore, depth))
+            is_dir = depth < len(parts) - 1 or os.path.isdir(os.path.join(top, relative))
+            for origin, anchored, directory, negative, pattern in reversed(rules):
+                candidate = "/".join(parts[origin:depth + 1]) if anchored else part
+                if (is_dir or not directory) and pattern.fullmatch(os.fsencode(candidate)):
+                    if not negative:
+                        return True
+                    break
+    except (Failure, OSError, ValueError):
+        return False
+    # Global-only excludes are not sufficient evidence here.
+    return False
+
+
 def _held(here, path):
-    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
+    """How JJ holds a path, asked of the workspace the path is in: tracked (in the workspace this runs in),
     elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
+    from autonomous import Failure, jj
+
     real = os.path.realpath(path)
     folder = os.path.dirname(real)
     while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
@@ -725,11 +838,21 @@ def _held(here, path):
     top = _work_tree(folder)
     if not top:
         return "outside"
-    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
-    if git("ls-files", "--error-unmatch") == 0:
-        return "tracked" if top == here else "elsewhere"
-    # Anything but a plain yes, a failed probe included, is a file a commit could take.
-    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+    relative = os.path.relpath(real, top)
+    fileset = "root-file:" + json.dumps(relative.replace(os.sep, "/"), ensure_ascii=False)
+    try:
+        listed = jj("file", "list", "-r", "@", "--", fileset, cwd=top)
+        if listed.stdout:
+            # An automatic snapshot can include a private loose file. Only a
+            # committed source qualifies as a public receipt pointer.
+            parents = jj("log", "--no-graph", "-r", "@-", "-T", r'commit_id ++ "\n"', cwd=top)
+            if any(jj("file", "list", "-r", parent, "--", fileset, cwd=top).stdout
+                   for parent in parents.stdout.splitlines()):
+                return "tracked" if top == here else "elsewhere"
+            return "loose"
+    except Failure as e:
+        raise Unsound(f"JJ cannot say whether it tracks {relative} in {top}: {e}") from e
+    return "ignored" if _ignored(top, relative) else "loose"
 
 
 def receipts(path, contract=None):
@@ -791,9 +914,9 @@ def receipts(path, contract=None):
         if private:
             # The draft is this run's own file. A source another repository already tracks is that repository's own.
             safe = {r["source"]: ("ignored", "outside", "elsewhere"), path: ("ignored", "outside")}
-            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
-            if open_to_git:
-                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them")
+            exposed = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
+            if exposed:
+                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(exposed)}; keep a private quote and the copy it came from where JJ ignores them")
         if not _day(r["when"]):
             flag(name, "bad-date", f"{r['when']!r} is not a day written YYYY-MM-DD")
         if under != "context" and r["who"].strip().casefold() not in may:
@@ -814,7 +937,7 @@ def receipts(path, contract=None):
         found.append({"term": name, "under": under, "source": r["source"], "line": line, "private": private})
         if private:
             return {"where": r["where"], "who": r["who"], "when": r["when"], "private": True}
-        # A path git does not hold exists on this machine alone, so it is not a pointer anyone else can follow.
+        # An untracked path exists on this machine alone, so it is not a pointer anyone else can follow.
         return {k: v for k, v in r.items() if k != "source" or hold(r["source"]) == "tracked"}
 
     filled, ask, share = [], [], []
@@ -868,14 +991,29 @@ def receipts(path, contract=None):
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    from autonomous import Failure, jj, workspace_root
+
+    try:
+        root = workspace_root()
+        git_dir = jj("git", "root", cwd=root).stdout.rstrip("\n")
+    except Failure as e:
+        raise OSError(str(e)) from e
+    env = {**os.environ, "GIT_DIR": git_dir, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"}
+    for key in ("GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GH_REPO"):
+        env.pop(key, None)
+    p = subprocess.run(["gh", *args], cwd=root, capture_output=True, text=True, timeout=60, env=env)
     if p.returncode != 0:
         raise OSError((p.stderr or p.stdout).strip()[:300])
     return json.loads(p.stdout)
 
 
 def target():
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    from autonomous import Failure, origin_url
+
+    try:
+        url = origin_url()
+    except Failure as e:
+        raise OSError(str(e)) from e
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
@@ -895,7 +1033,8 @@ def remote_contract(repo):
 
 
 def remote_text(repo, path):
-    f = gh("api", f"repos/{repo['full_name']}/contents/{path}?ref={repo['default_branch']}")
+    query = urlencode({"ref": "refs/heads/" + repo["default_branch"]})
+    f = gh("api", f"repos/{repo['full_name']}/contents/{quote(path)}?{query}")
     return base64.b64decode(f["content"]).decode("utf-8")
 
 
@@ -1068,7 +1207,7 @@ def main():
             return code
         if a.cmd == "badge":
             with open(a.out, "w", encoding="utf-8") as f:
-                f.write(svg("Compound Engineering", "agents welcome"))
+                f.write(svg("RocketClaw", "agents welcome"))
             print(json.dumps({"wrote": a.out}))
             return 0
         if a.cmd == "receipts":

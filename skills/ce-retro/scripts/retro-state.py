@@ -6,11 +6,11 @@ belong to the repository, where the shared store lives, and what earlier runs
 decided. Every subcommand prints one JSON object to stdout.
 
 Store location:
-  <main checkout>/.context/compound-engineering/ce-retro/
-    The main checkout is the first entry of `git worktree list`, so every
-    linked worktree resolves the same store.
-  <git common dir>/compound-engineering/ce-retro/
-    Used whenever the common repository is bare, even with worktrees attached.
+  <main checkout>/.context/ce-retro/
+    JJ workspace registrations identify the primary checkout, so every
+    linked workspace resolves the same store.
+  <git common dir>/rocketclaw/ce-retro/
+    Used when no primary checkout is registered.
 
 Store files:
   decisions.jsonl          one decision record per line, append-only
@@ -73,36 +73,29 @@ def emit(obj):
     sys.stdout.write(json.dumps(obj, indent=2, sort_keys=True) + "\n")
 
 
-def git(cwd, *args):
+def jj(cwd, *args):
     try:
-        r = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True)
-    except OSError as e:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", f"git could not run: {e}")
-    return r
+        result = subprocess.run(["jj", "--ignore-working-copy", *args], cwd=cwd,
+                                capture_output=True, text=True)
+    except OSError as exc:
+        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", f"jj could not run: {exc}") from exc
+    if result.returncode:
+        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", result.stderr.strip())
+    return result.stdout
 
 
 def roots(cwd):
-    r = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if r.returncode != 0:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", r.stderr.strip() or f"{cwd} is not in a git repository")
-    common = os.path.realpath(r.stdout.strip())
-
-    listing = git(cwd, "worktree", "list", "--porcelain")
-    if listing.returncode != 0:
-        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", listing.stderr.strip())
-    entries = []
-    for block in listing.stdout.strip().split("\n\n"):
-        lines = block.splitlines()
-        if not lines or not lines[0].startswith("worktree "):
-            continue
-        entries.append({"path": os.path.realpath(lines[0][len("worktree "):]), "bare": "bare" in lines})
-
-    bare = bool(entries) and entries[0]["bare"]
-    worktrees = [e["path"] for e in entries if not e["bare"]]
+    workspace = jj(os.path.abspath(cwd), "workspace", "root").strip()
+    common = os.path.realpath(jj(workspace, "git", "root").strip())
+    listing = jj(workspace, "workspace", "list", "-T", 'json(root) ++ "\\n"')
+    worktrees = [os.path.realpath(json.loads(line)) for line in listing.splitlines()]
+    primary = [path for path in worktrees if os.path.isdir(os.path.join(path, ".jj", "repo"))]
+    if len(primary) > 1:
+        raise Failure(EXIT_NOT_GIT, "not-a-git-repo", "cannot identify a unique primary JJ workspace")
     return {
         "common_dir": common,
-        "bare": bare,
-        "main_checkout": None if bare or not worktrees else worktrees[0],
+        "bare": not primary,
+        "main_checkout": primary[0] if primary else None,
         "worktrees": worktrees,
     }
 
@@ -149,12 +142,13 @@ def resolve_store(cwd, create=True):
     info = roots(cwd)
     if info["main_checkout"] is None:
         base = info["common_dir"]
-        chain = ["compound-engineering", "ce-retro"]
+        chain = ["rocketclaw", "ce-retro"]
         gitignored = None
     else:
         base = info["main_checkout"]
-        chain = [".context", "compound-engineering", "ce-retro"]
-        gitignored = git(base, "check-ignore", "-q", ".context/compound-engineering/").returncode == 0
+        chain = [".context", "ce-retro"]
+        # If ignore coverage is not established here, the caller verifies it before writes.
+        gitignored = None
 
     store = guard_chain(base, chain, create, restrict_from=len(chain) - 1)
 

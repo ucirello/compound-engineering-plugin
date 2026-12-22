@@ -2,6 +2,8 @@
 
 This reference covers how residual actionable findings are filed in the project's tracker. Loaded by caller workflows (for example `ce-work` Residual Work Gate, or `lfg` residual handling), not by `ce-code-review`, which stops after the report.
 
+For every repository-scoped GitHub CLI call below, run from the target workspace's absolute root and establish its repository context: `(cd "$workspace_root" && export GIT_DIR="$(jj git root)" && gh …)`. Apply this to issue creation, follow-up, and recovery as well as probes.
+
 ---
 
 ## Execution Modes
@@ -148,3 +150,4 @@ When uncertain, prefer "drop with explicit user-facing notice" over "pass throug
 The question-tool name varies by platform. In Interactive mode, use the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability — do not search for another host's tool name. Fall back to numbered options in the host's chat only when no such tool is in the list, a real question call errors, or the runtime mode does not expose one. Never silently skip the question.
 
 Non-interactive mode is platform-agnostic: it never prompts, so the platform's question tool is not relevant.
+

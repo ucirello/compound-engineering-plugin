@@ -4,6 +4,12 @@
 
 **User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
 
+### Delegated Full handoff
+
+The delegated run emits the Full non-interactive report, including the learning path (or `none`), source-evidence or reviewer coverage gaps, and any discoverability edit or eligible Compound Pack destination it did not apply. Preserve the terminal signal. The interactive parent relays that report and path, then offers the unapplied interactive steps when applicable using the usual consent and destination rules in `references/refresh-and-discoverability.md` and `references/assembly.md`. Do not run Full a second time or re-edit the completed learning in the parent.
+
+If interactive context pressure fell back to Lightweight, report the concrete delegation blocker and render the same-session retry from `references/lightweight.md`.
+
 ### Non-interactive mode
 
 Emit a structured terminal report as the last thing this skill writes. No "What's next?" question, no blocking prompt. The report ends this skill, not the turn. When a caller invoked this skill, its next step follows the report in the same session; otherwise end the turn. End with `Documentation complete` as the terminal signal so callers can detect completion.
@@ -41,6 +47,7 @@ Overlap: <none | low | moderate — see <path> | high — existing doc updated |
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
+Compound Pack destination (delegated Full, if eligible): <eligible destination, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refresh recommendation: <none | /ce-compound refresh <scope>>
 
@@ -118,7 +125,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Phase 1 research subagents write product files into `docs/` or edit tracked paths | Research subagents write only scratch artifacts under `<run-dir>/` and return the path; the Full orchestrator, including a delegated Full runner, writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

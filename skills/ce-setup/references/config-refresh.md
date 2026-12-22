@@ -15,14 +15,15 @@ The person running setup usually cannot judge what an upstream template change m
 ```bash
 SKILL_DIR="<absolute path of the directory containing the ce-setup SKILL.md>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/config-refresh.py" draft --layer tracked
+workspace_root="$(jj workspace root)" || exit 1;
+(cd "$workspace_root" && "$PY" "$SKILL_DIR/scripts/config-refresh.py" draft --repo "$workspace_root" --layer tracked)
 ```
 
-- `draft --layer tracked|local [--changes FILE]` writes a rebuilt copy to a temp directory and prints JSON. The JSON includes the draft and changes paths, the changes it recorded, each retired and unrecognized setting, the team comments it could not tie to a setting, the verification result, and a diff. `action: none` means the file is already current.
+- `draft --layer tracked|local [--changes FILE]` writes a rebuilt copy to a private directory under the JJ workspace's `.tmp/` and prints JSON. The JSON includes the draft and changes paths, the changes it recorded, each retired and unrecognized setting, the team comments it could not tie to a setting, the verification result, and a diff. `action: none` means the file is already current.
 - `verify --layer L --draft D --changes C` re-reads both files and names the first difference the changes do not explain.
 - `apply --layer L --draft D --changes C` verifies again, then replaces the file.
 
-The draft already removes each retired setting the registry marks `remove`, with the registry's reason. Do not edit the draft by hand. Write your decisions to a changes file and run `draft` again with `--changes`; only changes recorded there pass verification.
+The draft already removes each retired setting the registry marks `remove`, with the registry's reason. Do not edit the draft by hand. Write your decisions to a changes file under the workspace's `.tmp/` and run `draft` again with `--changes`; only changes recorded there pass verification.
 
 ## Your decisions
 

@@ -71,7 +71,7 @@ done
 
 # Default to git repo root when no positional path is given.
 if [ -z "$PROJECT_ROOT" ]; then
-  PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
+  PROJECT_ROOT=$(jj workspace root 2>/dev/null)
   if [ -z "$PROJECT_ROOT" ]; then
     echo "ERROR: not in a git repository and no path provided" >&2
     exit 1

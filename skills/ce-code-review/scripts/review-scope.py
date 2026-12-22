@@ -12,6 +12,7 @@ consequence.
 from __future__ import annotations
 
 import argparse
+import ast
 import functools
 import json
 import os
@@ -84,10 +85,10 @@ AGENT_SURFACE_PATTERN = re.compile(
 )
 
 
-def git(*args: str) -> subprocess.CompletedProcess[str]:
-    # surrogateescape keeps paths holding non-UTF-8 bytes (Latin-1 filesystems) from crashing the decode.
+def jj(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["git", *args],
+        ["jj", "--ignore-working-copy", "--no-pager", "--color=never", *args],
+        cwd=repo_root(),
         capture_output=True,
         encoding="utf-8",
         errors="surrogateescape",
@@ -95,18 +96,14 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def valid_commit(ref: str | None) -> bool:
+def resolve_commit(ref: str | None) -> str | None:
     if not ref:
-        return False
-    return git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode == 0
-
-
-def unique_merge_base(base: str, head: str) -> str | None:
-    result = git("merge-base", "--all", base, head)
-    candidates = [line for line in result.stdout.splitlines() if line]
-    if result.returncode != 0 or len(candidates) != 1:
         return None
-    return candidates[0]
+    result = jj("log", "--no-graph", "-r", ref, "-T", 'commit_id ++ "\n"')
+    candidates = result.stdout.splitlines()
+    if result.returncode == 0 and len(candidates) == 1:
+        return candidates[0]
+    return None
 
 
 DEFAULT_DOCS_ROOT = "docs"
@@ -129,17 +126,10 @@ def normalize_docs_root(docs_root: str | None) -> str:
 
 @functools.lru_cache(maxsize=None)
 def repo_root() -> Path:
-    """The repository root, matching how docs_root is resolved everywhere else.
-
-    docs_root is repo-relative (``<repo-root>/<docs_root>``), so the corpus
-    check must resolve against the git toplevel, not the current working
-    directory. ce-code-review can run from a subdirectory (``git diff`` still
-    works there), where ``Path.cwd()`` would join docs_root under the subdir and
-    wrongly report the corpus absent. Fall back to cwd when git can't answer.
-    """
-    # fsdecode, not git()'s UTF-8: the toplevel is reused as a filesystem path and must round-trip to its bytes.
+    """Resolve repository-relative paths from the workspace root."""
     result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"], capture_output=True, check=False
+        ["jj", "--ignore-working-copy", "workspace", "root"],
+        cwd=Path.cwd().resolve(), capture_output=True, check=False,
     )
     toplevel = os.fsdecode(result.stdout.strip())
     if result.returncode == 0 and toplevel:
@@ -234,6 +224,7 @@ def fail_closed(reason: str, signals: dict[str, object]) -> dict[str, object]:
         "unclassified_lines": {},
         "changed_lines": None,
         "uncounted_files": 1,
+        "generated_files": [],
         "changed_files": [],
         "signals": [],
         "hard_block_classes": ["unknown-scope"],
@@ -280,71 +271,128 @@ def matching_classes(
     ]
 
 
-def numstat_path(name: str) -> str:
-    """Return the destination path from a `git diff --numstat` rename display name."""
-    if " => " not in name:
-        return name
-    if "{" in name and "}" in name:
-        prefix, rest = name.split("{", 1)
-        old_new, suffix = rest.split("}", 1)
-        _, new = old_new.split(" => ", 1)
-        # A collapsed segment (`a/{b => }/c`) leaves an empty side, so the
-        # rebuilt path would carry `//` and miss every path-class pattern.
-        return re.sub(r"/{2,}", "/", f"{prefix}{new}{suffix}")
-    _, new = name.split(" => ", 1)
-    return new
+def attribute_pattern(pattern: str) -> re.Pattern[str]:
+    """Compile the pathname glob used by a per-directory .gitattributes file."""
+    anchored = "/" in pattern
+    pattern = pattern.removeprefix("/")
+    tokens = re.findall(r'\\.|(?:^|(?<=/))\*\*/|(?<=/)\*\*$|\*|\?|\[[^]]+\]|.', pattern)
+    parts = [] if anchored else [r"(?:.*/)?"]
+    for token in tokens:
+        if token == "**/":
+            parts.append(r"(?:.*/)?")
+        elif token == "**":
+            parts.append(r".*")
+        elif token == "*":
+            parts.append(r"[^/]*")
+        elif token == "?":
+            parts.append(r"[^/]")
+        elif token.startswith("[") and len(token) > 1:
+            group = token[1:-1]
+            if group.startswith("!"):
+                group = "^" + group[1:]
+            parts.append(r"(?!/)[" + group + "]")
+        else:
+            parts.append(re.escape(token.removeprefix("\\") or token))
+    return re.compile("".join(parts), re.DOTALL)
+
+
+def generated_paths(base: str, paths: list[str]) -> set[str]:
+    listing = jj("file", "list", "-r", base, "-T",
+                 'if(file_type == "file", json(path) ++ "\\n")',
+                 'glob:"**/.gitattributes" | file:".gitattributes"')
+    if listing.returncode:
+        raise ValueError("cannot list comparison-base attributes")
+    present = set(map(json.loads, listing.stdout.splitlines()))
+    rules = {}
+    generated = set()
+    for path in paths:
+        components = path.split("/")
+        marked = False
+        for depth in range(len(components)):
+            attr_path = "/".join([*components[:depth], ".gitattributes"])
+            if attr_path not in present:
+                continue
+            if attr_path not in rules:
+                result = jj("file", "show", "-r", base,
+                            "file:" + json.dumps(attr_path, ensure_ascii=False))
+                if result.returncode:
+                    raise ValueError("cannot read comparison-base attributes")
+                rules[attr_path] = []
+                for line in result.stdout.splitlines():
+                    line = line.lstrip()
+                    if not line or line.startswith("#"):
+                        continue
+                    match = re.match(r'("(?:\\.|[^"\\])*"|(?:\\.|[^\s\\])+)\s+(.*)', line)
+                    if not match:
+                        continue
+                    pattern, attributes = match.groups()
+                    if pattern.startswith('"'):
+                        # Git's quoted path syntax also accepts octal escapes.
+                        pattern = ast.literal_eval(pattern)
+                    if pattern.startswith("!") or pattern.endswith("/"):
+                        continue
+                    for attribute in attributes.split():
+                        key = attribute.split("=", 1)[0].lstrip("-!")
+                        if key == "linguist-generated":
+                            value = attribute in {"linguist-generated", "linguist-generated=true"}
+                            rules[attr_path].append((attribute_pattern(pattern), value))
+            relative = "/".join(components[depth:])
+            for pattern, value in rules[attr_path]:
+                if pattern.fullmatch(relative):
+                    marked = value
+        if marked:
+            generated.add(path)
+    return generated
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
     parser.add_argument("--head")
+    parser.add_argument("--local-scope", action="store_true")
     parser.add_argument("--docs-root", default="docs")
     args = parser.parse_args()
 
     # Remote scope (pr-remote / branch-remote) always passes --head, even when a
     # best-effort fetch left it empty; the local config is not that tree's config.
-    repo = repo_signals(args.docs_root, local_scope=args.head is None)
+    repo = repo_signals(args.docs_root, local_scope=args.local_scope or args.head is None)
 
-    if not valid_commit(args.base):
+    base = resolve_commit(args.base)
+    if base is None:
         print(json.dumps(fail_closed("invalid base endpoint", repo), sort_keys=True))
         return 0
-    if args.head is not None and not valid_commit(args.head):
+    if args.head is None:
+        # Legacy local callers without a captured ID still review the current
+        # working copy; snapshot just once, then pin both endpoints.
+        snapshot = subprocess.run(
+            ["jj", "--no-pager", "--color=never", "status"],
+            cwd=repo_root(), capture_output=True, check=False,
+        )
+        if snapshot.returncode:
+            print(json.dumps(fail_closed("cannot snapshot the working-copy endpoint", repo), sort_keys=True))
+            return 0
+    head = resolve_commit(args.head if args.head is not None else "@")
+    if head is None:
         print(json.dumps(fail_closed("invalid head endpoint", repo), sort_keys=True))
         return 0
 
-    diff_args = [args.base]
-    if args.head:
-        merge_base = unique_merge_base(args.base, args.head)
-        if merge_base is None:
-            print(json.dumps(fail_closed("merge base unavailable or ambiguous", repo), sort_keys=True))
-            return 0
-        diff_args = [merge_base, args.head]
-
-    # Unquoted non-ASCII paths keep extension checks and manifest paths usable.
-    numstat = git("-c", "core.quotePath=false", "diff", "--numstat", *diff_args)
-    raw = git("-c", "core.quotePath=false", "diff", "--raw", *diff_args)
-    if numstat.returncode != 0 or raw.returncode != 0:
-        print(json.dumps(fail_closed("git diff failed", repo), sort_keys=True))
+    diff_args = ["diff", "--from", base, "--to", head]
+    entries = jj(*diff_args, "-T", r'''json({
+      "path" => path, "status" => status,
+      "executable" => if(status == "removed", source.executable(), target.executable()),
+      "conflict" => source.conflict() || target.conflict(),
+      "regular" => target.file_type() == "file"
+    }) ++ "\n"''')
+    patch = jj(*diff_args, "--git", "--context", "0")
+    try:
+        changes = list(map(json.loads, entries.stdout.splitlines()))
+        sections = re.split(r"(?m)^diff --git ", patch.stdout)[1:]
+        if entries.returncode or patch.returncode or len(changes) != len(sections):
+            raise ValueError("JJ diff failed or has mismatched entries")
+        generated = generated_paths(base, [entry["path"] for entry in changes])
+    except (ValueError, SyntaxError, re.error) as exc:
+        print(json.dumps(fail_closed(str(exc), repo), sort_keys=True))
         return 0
-
-    executable_mode_paths: set[str] = set()
-    deleted_paths: set[str] = set()
-    for line in raw.stdout.splitlines():
-        if "\t" not in line:
-            continue
-        meta, path_field = line.split("\t", 1)
-        fields = meta.lstrip(":").split(" ")
-        if len(fields) < 2:
-            continue
-        if fields[-1] == "D":
-            deleted_paths.add(path_field)
-        old_mode, new_mode = fields[0], fields[1]
-        mode = old_mode if new_mode == "000000" else new_mode
-        if not mode.endswith("755"):
-            continue
-        for path in path_field.split("\t"):
-            executable_mode_paths.add(path)
 
     files: list[str] = []
     executable_lines = 0
@@ -354,32 +402,39 @@ def main() -> int:
     uncounted = 0
     deleted_files: list[str] = []
     deleted_exec_nontest_lines = 0
-    for line in numstat.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) < 3:
-            continue
-        added, deleted, name = parts[0], parts[1], parts[2]
-        resolved_name = numstat_path(name)
+    for entry, section in zip(changes, sections):
+        resolved_name = entry["path"]
         files.append(resolved_name)
-        ext = Path(resolved_name).suffix.lower()
-        is_exec = ext in CODE_EXTENSIONS or resolved_name in executable_mode_paths
-        is_test = bool(TEST_PATTERN.search(resolved_name))
-        if resolved_name in deleted_paths:
+        is_deleted = entry["status"] == "removed"
+        if is_deleted:
             deleted_files.append(resolved_name)
-            if deleted.isdigit():
-                changed_lines += int(deleted)
-                if is_exec and not is_test:
-                    deleted_exec_nontest_lines += int(deleted)
+        if resolved_name in generated:
             continue
-        if added == "-" or deleted == "-":
+        if entry["conflict"] or re.search(r"(?m)^Binary files .* differ$", section):
             uncounted += 1
             continue
-        try:
-            total = int(added) + int(deleted)
-        except ValueError:
-            uncounted += 1
-            continue
+        # Only hunk lines carry counts; header paths can contain +/- characters.
+        hunks = re.split(r"(?m)^@@ .*?\n", section)[1:]
+        if not hunks and entry["regular"]:
+            # A pure rename/copy or mode change omits the blob and its binary
+            # marker from the patch, even when the destination blob is binary.
+            blob = jj("file", "show", "-r", head,
+                      "file:" + json.dumps(resolved_name, ensure_ascii=False))
+            prefix = blob.stdout.encode("utf-8", "surrogateescape")[:8000]
+            if blob.returncode or b"\0" in prefix:
+                uncounted += 1
+                continue
+        added = sum(hunk.count("\n+") + hunk.startswith("+") for hunk in hunks)
+        deleted = sum(hunk.count("\n-") + hunk.startswith("-") for hunk in hunks)
+        ext = Path(resolved_name).suffix.lower()
+        is_exec = ext in CODE_EXTENSIONS or entry["executable"]
+        is_test = bool(TEST_PATTERN.search(resolved_name))
+        total = added + deleted
         changed_lines += total
+        if is_deleted:
+            if is_exec and not is_test:
+                deleted_exec_nontest_lines += deleted
+            continue
         if is_exec:
             executable_lines += total
             if not is_test:
@@ -404,6 +459,7 @@ def main() -> int:
         "unclassified_lines": unclassified_lines,
         "changed_lines": changed_lines,
         "uncounted_files": uncounted,
+        "generated_files": sorted(generated),
         "changed_files": files,
         "signals": signals,
         "hard_block_classes": hard_block_classes,

@@ -41,9 +41,11 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use separate long-lived OpenCode sessions only when the active host exposes an authorized native capability that survives this turn. An ordinary subagent is not a replacement for a session that must follow hours of CI, review, and merge.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
+
+Follow `ce-worktree` for each group's isolation. Detect and reuse existing verified isolation by its existing name. For a newly created workspace, require `jj workspace add --colocate` at the group's exact verified base, or the harness-owned equivalent when available, and verify `jj git colocation status` in the new absolute root before handoff. Use a single `YYYYMMDD-<meaningful-kebab-case-slug>` name and destination basename in the local `.tmp/` layout, with date captured once, caller prefixes normalized and occupied names suffixed `-2`, `-3`, etc. Preserve the name on retry/resume and leave source/PR bookmarks unchanged. Unsupported naming or colocation selects the existing safe decision path. Cleanup follows `ce-worktree`'s owned removal and evidence checks.
 
 - **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.

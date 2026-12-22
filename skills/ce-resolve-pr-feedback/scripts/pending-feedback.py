@@ -204,10 +204,21 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     read_record(path)
 
 
-def github_json(host: str, endpoint: str) -> dict:
+def workspace_root() -> Path | None:
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=Path.cwd(),
+            capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        return None
+    return Path(result.stdout.rstrip("\n")) if result.returncode == 0 else None
+
+
+def github_json(host: str, endpoint: str, *, cwd: Path, env: dict[str, str]) -> dict:
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
-        capture_output=True, text=True, encoding="utf-8", check=False,
+        cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
     return object_value(json.loads(result.stdout), "GitHub response")
@@ -218,7 +229,17 @@ def inspect_publication(record: dict) -> dict:
              "head_repo": None, "head_ref": None, "comparison_status": None}
     pr = record["pr"]
     try:
-        fresh = github_json(pr["host"], f"repos/{pr['base_repo']}/pulls/{pr['number']}")
+        root = workspace_root()
+        env = os.environ.copy()
+        if root is not None:
+            backend = subprocess.run(
+                ["jj", "git", "root"], cwd=root,
+                capture_output=True, text=True, check=False,
+            )
+            require(backend.returncode == 0, backend.stderr.strip() or "Cannot resolve JJ Git backend")
+            env["GIT_DIR"] = backend.stdout.rstrip("\n")
+        cwd = root if root is not None else Path.cwd()
+        fresh = github_json(pr["host"], f"repos/{pr['base_repo']}/pulls/{pr['number']}", cwd=cwd, env=env)
         require(fresh.get("number") == pr["number"] and fresh.get("html_url") == pr["url"],
                 "fresh PR host/number/URL differs from the saved PR")
         base = object_value(fresh.get("base"), "fresh base")
@@ -234,7 +255,9 @@ def inspect_publication(record: dict) -> dict:
         if commit is None:
             proof.update(verified=True, reason="saved batch created no fix commit")
             return proof
-        comparison = github_json(pr["host"], f"repos/{proof['head_repo']}/compare/{commit}...{proof['head_sha']}")
+        comparison = github_json(
+            pr["host"], f"repos/{proof['head_repo']}/compare/{commit}...{proof['head_sha']}", cwd=cwd, env=env,
+        )
         proof["comparison_status"] = comparison.get("status")
         merge_base = object_value(comparison.get("merge_base_commit"), "comparison merge base")
         require(proof["comparison_status"] in {"ahead", "identical"} and merge_base.get("sha") == commit,
@@ -257,7 +280,12 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            scratch_root = (workspace_root() or Path.cwd()) / ".tmp"
+            scratch_root.mkdir(mode=0o700, exist_ok=True)
+            path = Path(tempfile.mkdtemp(dir=scratch_root, prefix="pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

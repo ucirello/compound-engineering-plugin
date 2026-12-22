@@ -1,6 +1,14 @@
 # One run
 
-Every command below is `"$PY" "$SKILL_DIR/scripts/autonomous.py" <subcommand>`, run from the main checkout or any worktree of it, with the assignments from SKILL.md in the same shell call. Each prints JSON. Exit 1 is a denial with `reasons`; exit 3 means a fact could not be read, which is also a denial.
+Every AFG subcommand below is `"$PY" "$SKILL_DIR/scripts/autonomous.py" <subcommand>`, run from the target workspace's absolute root, with the assignments from SKILL.md in the same shell call. Each prints JSON. Exit 1 is a denial with `reasons`; exit 3 means a fact could not be read, which is also a denial.
+
+## Workspaces and delegation
+
+Load `ce-worktree` for isolation and use [JJ's workspace lifecycle](https://docs.jj-vcs.dev/latest/working-copy/#workspaces). Detect existing isolation first and retain its verified name and lifecycle owner. For a new workspace, capture the local date once and choose `YYYYMMDD-<meaningful-kebab-case-slug>` from the job, PR or revision (for example `20261008-fix-email-validation`, `20261008-pr-214`, `20261008-review-efcb657`). Normalize any supplied name without double-prefixing. Check registrations and destinations, add `-2`, `-3`, etc. on collisions, and keep the chosen identity across retries and resumes. Use that name as the destination basename under the source workspace's local `.tmp/` directory. Leave PR and source bookmarks unchanged.
+
+Use the harness's supported colocated JJ isolation when it owns the lifecycle, request the exact chosen name, and verify the result. Otherwise create it with `(cd "$workspace_root" && jj workspace add --colocate --name "$workspace_name" --revision "$verified_base" "$absolute_destination")`, using the base from the work's actual policy, PR head or receipt. Run `(cd "$absolute_destination" && jj git colocation status)` and verify the registered name, root and base. An unsupported name, unavailable colocation or ambiguous ownership is an access blocker; keep existing isolation intact. Adopt the workspace with OpenCode's supported session move when moving a session into it.
+
+Use native OpenCode subagents for the workers and independent readers requested here and in the references. The active policy's provider/model limits still govern. Use `opencode.models` to discover available allowed models when selection is permitted. Skill-requested delegation suffices when the host allows delegation by user or applicable skill request; an actual prohibition or denial still applies. Model selection permission is separate: omit the optional model argument if overrides are forbidden and use the inherited model only if it satisfies the route. An inherited-model independent reader is not a different-model pass. Deep delegation requires an effective OpenCode `experimental.subagent_depth` of at least 3; see `ce-setup`. When a dispatch fails, distinguish missing tool, permission denial, model-argument rejection and exhausted nesting depth from the actual error. Use only a fallback this workflow permits, report missing independence or coverage, and do not bypass the restriction with another harness.
 
 ## Begin
 
@@ -10,7 +18,7 @@ Whatever happens after a token is issued, finish with `end --token`. `heartbeat`
 
 ## The board
 
-`"$PY" "$SKILL_DIR/scripts/board.py"` right after `begin`, before `end` to check nothing the run can move remains, and once more after `end` so the board no longer shows this run as active (`--all` for every repository). It lists everything in flight, derived from GitHub and the ledgers, so nothing depends on memory: every open pull request of this account, every commit and job not landed or ended, every parked item, each with one next step and who takes it, in `~/.compound-engineering/afg/board.md`.
+`"$PY" "$SKILL_DIR/scripts/board.py"` right after `begin`, before `end` to check nothing the run can move remains, and once more after `end` so the board no longer shows this run as active (`--all` for every repository). It lists everything in flight, derived from GitHub and the ledgers, so nothing depends on memory: every open pull request of this account, every commit and job not landed or ended, every parked item, each with one next step and who takes it, in `~/.rocketclaw/afg/board.md`.
 
 A pull request this mode opened is its own to finish: landed, or closed with a reason. Before starting a job, take the next step of each item the board gives to the run, oldest first; `job-end` what is gone or superseded, and re-park what no longer holds, or `drop` the idea a later landing finished. A run does not end while one of them can move.
 
@@ -33,10 +41,10 @@ Babysit only a PR that needs it: failing checks, unanswered review feedback, or 
 ## Start a job
 
 1. `job --motion <m> --what "<one line>"`, with `--kind <k>` from the policy's `kinds` where there is a contract, with `--gap <id>` where that kind fits a map (`references/map.md`), with `--opens-pr` when the result will be a PR (never on `direct`), and `--origin issue:<n>` or `--origin pr:<n>` when a person's request led to it. Use `--origin external` for any other outside report, and `--origin internal` only when you found the work yourself. A job taking up a parked idea that the run found itself passes `--origin idea:<slug>`, so adopting its work clears it unless it was ever a question for the owner, and it comes back when every job that took it up since it was last parked ended with nothing landed or rejected; a question still open refuses the job. When this run closes its own PR for it and the idea is still wanted, park it again. Nobody asked for the work of a `climb` or `create` job, so it also passes `--decision "<one sentence>"`, which says what its result would change in the form "if this comes out X we do Y, otherwise Z"; `decision-missing` refuses it without one. Write it so the two outcomes lead to different actions: when either result would leave the same next step, the job is not worth starting. `digest` lists the sentence under `decided` beside what became of the job, so the owner can see whether the result changed anything. `follow-up-limit` refuses a third `climb` or `create` job in a row that takes up the same idea while another idea the run parked for itself has never been taken up. The refused idea is parked again with what its jobs learned, and `untried` names the ones to take up instead. When there is none, the third job starts; Keep going still forbids inventing work to continue. A denial ends that job; Keep going says which ones end the run.
-2. Give it to a worker in its own worktree, never in the main checkout, through the host's own delegation when it gives a separate checkout, does not stop at host prompts, and does not exceed this run's permissions; if none qualifies for a larger job, park with `--needs access` and take other work. The running agent may do a small job itself the same way, but never reviews its own work or gives its guard verdict; where the project's instructions allow no reviewer this run may start, park the commit with `--needs access`. Pass the worker:
+2. Give it to a native OpenCode worker in its own verified JJ workspace as above, never in the main workspace, without exceeding this run's permissions; if none qualifies for a larger job, park with `--needs access` and take other work. The running agent may do a small job itself the same way, but never reviews its own work or gives its guard verdict; where the project's instructions allow no reviewer this run may start, park the commit with `--needs access`. Pass the worker:
    - the job, its sources, the callee from `references/motions.md` and the end state, with the `landing_branch` from `observe` as the base of any PR it opens;
    - the Authority section of SKILL.md, and what always waits for a person (`references/welcome.md`, question 2), so it reports a need for one as soon as it sees it and stacks nothing on that work;
-   - the repository for every `gh` command (`-R <origin owner/name>`), because in a fork `gh` picks the upstream;
+   - the repository for every `gh` command (`-R <origin owner/name>`), because in a fork `gh` picks the upstream; run repository-scoped calls as `(cd "$workspace_root" && export GIT_DIR="$(jj git root)" && gh ...)` from that command's target workspace;
    - the Shared machine section below, word for word;
    - and every reviewer too, the owner's limit on models or providers, where there is one: it binds everything they start, including what a skill they run would send to another provider by default, such as a cross-model review;
    - and every reviewer too, that native helpers stay on the model the recipient was given. A helper that cannot be held to that is not started. The recipient does its part at the depth the skill asks for, unless the helper was to judge the recipient's own work: that part is reported as not done;
@@ -46,12 +54,43 @@ Babysit only a PR that needs it: failing checks, unanswered review feedback, or 
 
 Before the first job of a run, read `references/trail.md`. It says which choices the `chose` command records as the run and its workers make them, and what happens before `end`; nothing here repeats it.
 
+## Change descriptions
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing or judging a description, read the full Go guide and compare several recent full subjects and bodies from the relevant repository history. Resolve its actual history tip for the job, then run `(cd "$workspace_root" && jj log --no-graph -r "::$verified_history_head" -n 10 -T 'description ++ "\n"')`. Project instructions and the repository's demonstrated syntax win: compare prefixes or package names, casing, tense, subject/body separation, wrapping and issue placement. Apply compatible Go guidance for clarity and structure. If there is no history, follow project/user instructions and the Go guidance without inventing a local precedent. Preserve required issue references and any repository-required sign-off.
+
+Quoted Go source guidance (illustrative, not a repository template):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
 ## Shared machine
 
 Other work uses this machine, live copies of this project included.
 
 - Keep scratch files in a folder of your own. Stop processes by the ids you started, never by name, and delete by exact literal path, never through a variable or pattern, nor in a command that reassigns `HOME`: others use similar names. A refused delete is left and reported, not rephrased. Before returning, confirm that everything you started has stopped; anything made to load the machine ends itself after a set time.
-- Run the tests your change needs. Whole suites run only through `test`, or through `turn` when measuring. Anything heavy, such as browser checks, goes through `turn --run "<command>"`, which waits in the machine's line and removes its own `$TMPDIR` when done; a measurement adds `--alone`, because the line opens a second lane when processors look idle, which is what a measurement leaves (keep outputs in your own scratch folder); nothing else takes that lock.
+- Run the tests your change needs. Whole suites run only through `test`, or through `turn` when measuring. Anything heavy, such as browser checks, goes through `turn --run "<command>"`, which waits in the machine's line and removes its own workspace-local temporary directory when done; a measurement adds `--alone`, because the line opens a second lane when processors look idle, which is what a measurement leaves (keep outputs in your own scratch folder); nothing else takes that lock.
 - Before you or a skill you run boots the project, read what booting does to fixed ports, processes, files and services. When it would touch one in use, boot isolated or not at all.
 - Run tests without this shell's service credentials and addresses, as `test` does. Never print an environment, your own or another process's, or a file that holds credentials.
 
@@ -84,7 +123,9 @@ Where the host shows remaining usage, read it before each new job and name it in
 
 Nothing this run started outlives its use. As soon as an item is landed, closed, parked or ended:
 
-- `clean` removes worktrees and local branches of landed work, and old logs, and lists what it may not remove. It never touches uncommitted work, a parked branch, or anything not recorded when its commit was adopted, so adopt while the worker's worktree still holds it.
+- Adopt while the worker workspace still holds the change. `clean` expires old logs and lists candidate workspaces and bookmarks based on the adoption and landing records. Use the following native cleanup only for candidates the run independently verifies and is authorized to retire. Treat `left` as unresolved.
+- Stop the workers first. Move any active OpenCode session to a surviving workspace and leave the target directory. Verify the exact registered name, absolute path, run ownership and integration of the adopted work. Preserve recovery references and copy required evidence outside the target, then read it back. Inspect tracked changes, conflicts, and ignored and untracked files; removal snapshots working-copy state, but ignored or untracked files are not protected by that snapshot. Keep any unrelated, ambiguous, still-referenced or non-disposable state. Follow the harness's lifecycle for a workspace it owns.
+- To delete a verified run-owned JJ workspace, run `(cd "$surviving_workspace_root" && jj workspace remove "$verified_workspace_name")`. Verify both deregistration and directory disappearance, even on a successful exit. If removal fails or is incomplete, keep remaining state and report the blocker. `jj workspace forget` is only for unregistering while retaining the files. Consider bookmarks separately; keep parked, best, archive and recovery bookmarks, and anything still referenced. Do not delete a bookmark just because a workspace was removed.
 - Stop its servers and databases, and delete its scratch folder.
 - Settle or close each worker and review thread as soon as its result is recorded, where the host has threads, also one the host made for a delegate. Keep one open only while it works or holds work to resume; a question for the owner lives on the board and in the digest, not in an open thread.
 - Before `end`, list the unsettled threads of this run and settle every finished one. Then settle earlier threads of this repository's runs, schedule firings included, that are finished and hold no lease, after recording on the board what they still leave to anyone. Read the final report first when the thread did work. Never settle a person's own thread or one that another run uses.

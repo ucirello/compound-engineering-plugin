@@ -5,6 +5,7 @@ pictures and nothing else, so it cannot describe its own work.
 """
 import argparse
 import html
+import json
 import os
 import re
 
@@ -38,12 +39,31 @@ def build(core, repo, policy, rows, number, sha, shots):
         title, subject, kind = job["what"], f"direct:{sha}", job.get("kind")
         hard, promised = facts["hard_limits"], facts.get("promised")
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
-    files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
-        files.append(name)
+    workspace = core.workspace_root()
+    mb = core.resolve_revision(f"heads(::{base} & ::{head})", cwd=workspace)
+    diff = ("diff", "--from", mb, "--to", head)
+    entries = [json.loads(line) for line in core.jj(
+        *diff, "-T", 'json({"path" => path, "status" => status, "source" => source.path()}) ++ "\\n"',
+        cwd=workspace,
+    ).stdout.splitlines()]
+    files = sorted({entry["path"] for entry in entries} |
+                   {entry["source"] for entry in entries if entry["status"] == "renamed"})
+    patch = core.jj(*diff, "--git", "--context", "0", cwd=workspace).stdout
+    add = cut = 0
+    sections = re.split(r"(?m)^diff --git ", patch)[1:]
+    if len(sections) != len(entries):
+        return None, ["diff-unavailable"]
+    for entry, section in zip(entries, sections):
+        if entry["status"] == "renamed":
+            before = core.jj("file", "show", "-r", mb, "file:" + json.dumps(entry["source"]), cwd=workspace).stdout
+            after = core.jj("file", "show", "-r", head, "file:" + json.dumps(entry["path"]), cwd=workspace).stdout
+            if "\0" not in before[:8000] and "\0" not in after[:8000]:
+                cut += before.count("\n") + bool(before and not before.endswith("\n"))
+                add += after.count("\n") + bool(after and not after.endswith("\n"))
+            continue
+        for hunk in re.split(r"(?m)^@@ .*?\n", section)[1:]:
+            add += hunk.count("\n+") + hunk.startswith("+")
+            cut += hunk.count("\n-") + hunk.startswith("-")
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
@@ -55,12 +75,19 @@ def build(core, repo, policy, rows, number, sha, shots):
     due = next((x.get("due") for x in reversed(rows) if x["event"] == "park" and x["item"] in (f"pr:{number}", f"commit:{sha}") and x.get("due")), None)
     terms = policy["contract"]["work"].get(kind) if policy.get("contract") and kind else None
     undoable = not any(w in " ".join(hard) for w in ("migration", "data-deletion", "release"))
+    undo = "This changes data or publishes something, so reverting the code does not undo it."
+    if undoable:
+        undo = ("From the absolute JJ workspace root, use jj revert --revision <verified landed commit> "
+                "--onto <verified current landing tip>. Review the reversal before publishing.")
+        if policy["autonomous_merge_method"] == "merge":
+            undo = ("For a merge, reverse its delta against its verified first parent. In an isolated JJ workspace "
+                    "at the landed merge, restore the first-parent tree into a fresh change, then rebase that "
+                    "inverse change onto the verified current landing tip. Resolve conflicts and review before publishing.")
     return {"title": title, "subject": subject, "url": url, "head": head, "kind": kind, "author": author, "files": files, "added": add, "removed": cut,
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
-            else "This changes data or publishes something, so reverting the code does not undo it."}, []
+            "undo": undo}, []
 
 
 def render(p):

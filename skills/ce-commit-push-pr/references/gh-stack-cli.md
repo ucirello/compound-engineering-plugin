@@ -7,6 +7,8 @@ does not work; it prints top-level help.)
 Only the behavior that changes a decision in stack mode is listed. This file is self-contained on
 purpose: do not depend on the user having a separate `gh-stack` skill installed.
 
+All commands use the absolute workspace root and `GIT_DIR` from `references/context.md`. Follow the clean, verified-colocation and JJ reconciliation rules in `references/stack-submit.md` before any manager command that can change the checkout or bookmarks.
+
 ## Classifying a parent
 
 ```bash
@@ -40,10 +42,9 @@ the stack and no documented branch ordering, so do not derive position from this
 
 ## Resolving a PR head
 
-`gh pr view "<n>" --json headRefName,headRefOid,author` identifies the head; `headRefName` alone
+`gh pr view "<n>" --json headRefName,headRefOid,headRepository,headRepositoryOwner,author` identifies the head; `headRefName` alone
 does not, because a same-repo name can be absent or stale locally and can collide with an unrelated
-branch. Create a local branch at `headRefOid`, fetching `refs/pull/<n>/head` when that commit is not
-reachable — reachability leaves the commit with no branch to name.
+branch. Fetch its named branch with `jj git fetch --remote <verified-head-remote> --branch <headRefName>` if necessary. Verify the exact `headRefOid`, then use `jj bookmark create <headRefName> -r <headRefOid>` if that name is absent. If the head cannot be obtained or the name resolves elsewhere, report the blocker rather than substituting a ref.
 
 ## Building
 

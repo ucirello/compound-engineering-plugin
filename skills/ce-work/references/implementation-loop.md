@@ -12,7 +12,7 @@ Work the tasks in dependency order. Mark a task completed only after each of the
 
 Then mark the task completed in the task tracker and decide whether to commit it (Incremental Commits, below).
 
-When the selected engine is cross-model execution, this loop still decides unit order, the evidence strategy, inspection of what actually changed, authoritative verification, and incremental canonical commits; the worker's authoring follows the serial external-unit protocol in `references/cross-model-execution.md`. A detached worker process finishing proves only that authoring finished; do not mark the task complete until the controller records the host-owned canonical commit. A unit whose workspace was preserved, or whose restoration is blocked, stops this loop before any fallback, retry, or next unit.
+When the selected engine is cross-model execution, this loop still decides unit order, evidence strategy, and canonical commit scope; follow the native dispatch, verification and integration receipts in `references/cross-model-execution.md`. A terminal worker proves only that authoring ended. Do not mark the task complete until the orchestrator records the verified canonical commit. Unreconciled output or restoration stops the loop before fallback, retry, or the next unit.
 
 **Build what was asked.** The plan's units and scope, or the request itself when there is no plan, define what gets built. Add a mechanism neither asked for, such as a guard, retry, fallback, validation layer, option, mode, abstraction, or support on another interface, only when an existing contract requires it or one of these holds:
 
@@ -60,36 +60,37 @@ After completing each task, decide whether to commit. Never commit while its tes
 
 If the plan has Implementation Units, use them as a starting guide for commit boundaries — but adapt based on what you find during implementation. A unit might need multiple commits if it's larger than expected, or small related units might land together. Use each unit's Goal to inform the commit message.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins.
+**Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.**
 
-Preserve the full resolved message as data through the selected engine's canonical commit owner. If that owner cannot accept the full message, stop and report the blocker rather than truncate it or bypass the owner's protocol. Cross-model commits follow the controller integration contract in `references/cross-model-execution.md`.
+Before composing, read the full Go guide and compare full subjects and bodies from several recent changes anchored to the actual relevant history head: `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`. Observe prefixes/package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Explicit user and project instructions and repository-local syntax win where Go differs; apply compatible Go guidance for clarity and structure. Without history, use explicit instructions and Go guidance without inventing precedent.
 
-For native host-owned Git commits, pass the full resolved message to Git on stdin, as below, so the shell never interprets message text.
+Go source guidance, not a mandatory repository template:
 
-**Native Git commit workflow:**
-```bash
-# 1. Verify tests pass (use project's test command)
-# Examples: bin/rails test, npm test, pytest, go test, etc.
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
 
-# 2. Stage only files related to this logical unit (not `git add .`)
-git add <files related to this logical unit>
+```text
+net/http: handle foo when bar
 
-# 3. Commit with the resolved message, limited to those same paths
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
+[longer description here in the body]
+
+Fixes #12345
 ```
 
-Under PowerShell:
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
-```
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
-**Note:** Incremental commits add no plugin-generated attribution. The final Phase 4 handoff passes `branding:on` so `ce-commit-push-pr` can add generic Compound Engineering branding to the PR.
+After verification, inspect the exact owned paths and commit from the canonical workspace's absolute root, passing the full composed message as one argv value: `(cd "$workspace_root" && jj commit -m "$composed_message" -- <exact-owned-filesets>)`. Excluded paths remain in the new working-copy change; verify the committed tree and the remaining WIP. Move the verified feature bookmark to the accepted commit only after confirming it still points to the expected prior revision; stop on unexplained movement. Cross-model commits also require the receipts in `references/cross-model-execution.md`.
+
 
 **Workers:** worker commits follow the **No canonical commits** rule in `references/execution-strategy.md`; only the orchestrator makes canonical commits.
 
@@ -103,11 +104,11 @@ If **`ce-simplify-code`** is available, invoke it with `mode:pipeline` at phase 
 
 When the plan carries `session-settled:`-labeled KTDs or Key Decisions, pass the plan path as context for which structures must stay as they are, not as the simplification scope, with the one-line constraint that labeled entries are settled decisions the simplification must preserve (e.g., deliberate duplication stays duplicated).
 
-In return-to-caller mode, commit the pass's edits once its checks pass, then record that commit's SHA (HEAD when the pass changed nothing) as `simplified_through`. The caller's own simplify step then covers only what came after it. A later pass replaces the recorded SHA. Reviewing the files yourself records nothing.
+In return-to-caller mode, commit the pass's edits once its checks pass, then record that exact commit ID (the verified canonical committed revision when the pass changed nothing) as `simplified_through`. The caller's own simplify step then covers only what came after it. A later pass replaces the recorded commit ID. Reviewing the files yourself records nothing.
 
 4. **UI Verification** (if applicable)
 
-For UI work built from a Figma design, read `references/agents/figma-design-sync.md` and dispatch a generic subagent seeded with that local prompt to compare the implementation against the design. Do not dispatch a standalone agent by type/name. Apply the reported fixes that hold up against the project's conventions, then compare again until it reports a match or only differences you judge intentional.
+For UI work built from a Figma design, read `references/agents/figma-design-sync.md` and dispatch a generic OpenCode subagent seeded with that prompt to compare the implementation against the design. Follow `references/execution-strategy.md` for delegation, model-selection and effective-depth checks. When dispatch is unavailable, compare inline only if permitted and sufficient for the task; disclose missing independent coverage when required. Apply fixes that hold up against project conventions, then compare again until only intentional differences remain.
 
 For other user-visible UI changes, check the changed UI in a browser at desktop and mobile widths when browser tooling is available. If none is available, review the layout code for overflow and responsive breakage and record that browser verification was unavailable.
 

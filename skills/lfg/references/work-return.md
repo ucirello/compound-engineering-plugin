@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the return's `changed_files` are captured in committed JJ changes. For any returned new file excluded by the workspace's tracking rules, inspect why and do not assume it is part of the diff. Commit any missing run-owned changes following **Commit messages and scope** in `references/review-followup.md`, describing the implementation covered; continue once the owned files are included. Preserve unrelated work and stop if it cannot safely be separated or the claimed result cannot be verified.
 
 ## Verification evidence
 

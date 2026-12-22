@@ -4,6 +4,8 @@ Load this file when the active run uses a confirmed managed stack (`manager_stat
 
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
+Run each recipe from the verified absolute workspace root with the repository context from `setup.md` (`GIT_DIR=$(jj git root)`). Before operations that may change local refs or worktree state, require that the installed stack manager supports the current JJ-backed workspace and its verified target. If support cannot be established, return a stack-sync residual. Re-probe JJ bookmarks and local state afterwards; reconcile verified manager-owned changes only, and keep unrelated work intact.
+
 ## After an owned push on the active layer (dependents exist)
 
 ```bash
@@ -11,15 +13,11 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name because it may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
-## Check out a layer on a fresh checkout
+## Align to a layer
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Fetch and verify the layer's exact bookmark and align through JJ as in `setup.md`. Re-probe manager membership before using its mutating operations. If the manager cannot resolve the JJ-aligned layer, return the compatibility residual; do not replace the JJ workspace checkout.
 
 ## Discover order / next open layer
 

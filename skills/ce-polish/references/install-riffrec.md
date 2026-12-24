@@ -1,6 +1,6 @@
 # Install riffrec live mode into the host app
 
-Load this from `references/live-start.md` when the detect script shows the app is missing the riffrec dependency, has no installed live-capable build, or has no live-capable provider mount. The result is one setup commit on the current feature branch that leaves the app able to run a live session; the riffer already accepted this when they chose live mode, so do not ask again.
+Load this from `references/live-start.md` when the detect script shows the app is missing the riffrec dependency, has no installed live-capable build, or has no live-capable provider mount. The result is one setup commit in the verified feature workspace that leaves the app able to run a live session; the riffer already accepted this when they chose live mode, so do not ask again.
 
 ## Where riffrec comes from
 
@@ -28,7 +28,7 @@ Follow riffrec's own README when it names a different mount point for the framew
 
 ## Commit
 
-Commit the dependency change, the lockfile, and the mount edit as one setup commit on the current branch through `ce-commit`, with a message that says it adds riffrec live mode for polish sessions. Keep its hash: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
+Use `ce-commit` from the verified workspace root to save only the dependency change, the lockfile, and the mount edit as one setup commit. Pass the verified JJ task bookmark from workspace resolution when available. Follow `ce-commit`'s composition procedure; the message must explain why riffrec live mode was added and name the installed version. Keep its commit ID: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
 
 ## When it fails
 

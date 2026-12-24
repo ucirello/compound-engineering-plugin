@@ -1,16 +1,22 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Discover the absolute root with `jj workspace root`. Run subsequent JJ commands from that root, for example `(cd "$workspace_root" && jj workspace list)`. See the [JJ workspace documentation](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+Resolve the repository's actual default branch and its JJ bookmark. If the user named a branch, resolve it to an unambiguous feature bookmark and commit. If they named a PR, verify its head repository, branch, and commit with `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "<PR number>" --json headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository)` after confirming `jj git root` succeeds. Match the PR metadata to the exact local or remote JJ bookmark; a same-named bookmark or a stale commit does not suffice.
+
+For an explicit target, inspect the registered workspaces and their working-copy changes (`jj workspace list -T 'name ++ " " ++ root ++ " " ++ target.commit_id() ++ "\n"'`, `jj log`, and `jj bookmark list --all-remotes` from the root). Check each relevant workspace's ancestry and bookmark association: an empty `@` directly above the verified head is already aligned. If an existing workspace owns the feature, use the harness's supported session move to enter its verified absolute root and confirm the target there before doing anything else. Reuse its existing identity and respect its lifecycle. If the harness cannot adopt it or its identity or alignment is uncertain, report the blocker and stop. Do not create or remove a workspace to resolve this.
+
+If no other workspace owns the explicit target, stay in this workspace. When a switch is needed, first verify the current `@` is empty and conflict-free and that ignored or untracked files are safe from the change. Then start a working-copy change on the exact verified target with `(cd "$workspace_root" && jj new "<verified target commit ID>")`. Do not move bookmarks or move aside unrelated changes to make a switch possible. With no argument, stay in the current workspace.
+
+Before starting the app or editing, verify that the working copy belongs to the intended named non-default feature; use the working-copy change and its ancestry, rather than expecting a checked-out branch name. Report and stop if the target or feature association is ambiguous, default-branch work would result, or user changes would be at risk. Keep the absolute workspace root and any verified local JJ task bookmark for the `ce-commit` handoffs. Do not infer a local task bookmark's identity from a remote branch name alone.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Use the verified absolute workspace root as the shell working directory, even when passing a nested project path to a script. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +54,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output to a private workspace-local run directory created as described below.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 
@@ -64,4 +70,30 @@ Tell the user:
 ```text
 Dev server running on <verified-actual-url>
 Browse the feature and tell me what could be better.
+```
+
+## Private run directory
+
+Use this for new dev-server logs and for the live endpoint's own separate run directory. Substitute the verified absolute workspace root. Keep the returned path for later shell calls. Verify that `.tmp/` is ignored before writing artifacts (see [JJ ignore rules](https://docs.jj-vcs.dev/latest/working-copy/#ignored-files)); stop if it cannot be used safely.
+
+```bash
+set -eu
+workspace_root="<verified absolute workspace root>"
+umask 077
+scratch_root="$workspace_root/.tmp/rocketclaw"
+for dir in "$workspace_root/.tmp" "$scratch_root"; do
+  if [ -L "$dir" ]; then
+    echo "Unsafe scratch directory: $dir" >&2
+    exit 1
+  fi
+  mkdir -p "$dir"
+  if [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -O "$dir" ]; then
+    echo "Unsafe scratch directory: $dir" >&2
+    exit 1
+  fi
+done
+chmod 700 "$scratch_root"
+run_root=$(mktemp -d "$scratch_root/polish-XXXXXX")
+chmod 700 "$run_root"
+printf '%s\n' "$run_root"
 ```

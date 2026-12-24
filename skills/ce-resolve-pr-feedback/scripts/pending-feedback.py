@@ -182,11 +182,20 @@ def prepared_content(record: dict) -> dict:
     }
 
 
+def scratch_directory() -> Path:
+    cwd = Path.cwd()
+    workspace_root = next((path for path in (cwd, *cwd.parents) if (path / ".jj").is_dir()), cwd)
+    scratch = workspace_root / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    require(not scratch.is_symlink(), ".tmp must be a workspace-local directory, not a symlink")
+    return scratch
+
+
 def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     if checkpoint:
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-feedback-", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(dir=scratch_directory(), prefix=".pending-feedback-", delete=False) as temp:
                 temporary = Path(temp.name)
                 temp.write(raw)
                 temp.flush()
@@ -257,11 +266,18 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        scratch = scratch_directory()
+        path = (
+            Path(args.path).absolute() if args.path
+            else Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback.")) / "pending.json"
+        )
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
-        with tempfile.TemporaryFile(dir=path.parent):
+        require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
+        with tempfile.TemporaryFile(dir=scratch):
             pass
+        require(path.parent.stat().st_dev == scratch.stat().st_dev,
+                "handoff parent and local scratch must share a filesystem for atomic checkpointing")
         print(json.dumps({"handoff": str(path)}))
         return
     path = Path(args.path).absolute()

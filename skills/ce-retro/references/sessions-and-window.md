@@ -4,7 +4,7 @@
 
 ## Repo, ledger, and earlier runs
 
-Run the bundled state helper for the repo's directories, the ledger location, and earlier decisions. It is the only writer of the ledger, so never edit ledger files by hand.
+Run the bundled state helper for the repo's directories, the ledger location, and earlier decisions. It is the only writer of the ledger, so never edit ledger files by hand. Keep each call in the same verified JJ workspace.
 
 Run each command in this skill as its own tool call. Some hosts refuse a command they cannot check, such as one that changes directory, loops, or pipes a script in through a heredoc. When a step needs several commands, make several calls. When a bundled subcommand does the job, use it instead of a loop or script of your own. The interpreter lookup that opens each block below only finds a working Python. Once a call has found one, later calls can name it directly, and when a host refuses a block, run its pieces as separate calls.
 
@@ -16,23 +16,14 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 Run `store` and `read` the same way, each in its own call. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
 
-- `roots` names the git common directory, the main checkout, and every worktree. "This repo" means all of them, not only the directory you were started in. Outside a git repository, say so and stop: the ledger and the current-tree check both need git.
-- `store` resolves the ledger directory, shared by every worktree. When it reports `.context/compound-engineering/` is not gitignored at the main checkout, offer to add that line to the main checkout's `.gitignore` before any write. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current worktree, finish as the no-user branch does and tell the user to rerun from the main checkout or with write access to it.
+- `roots` names the shared JJ repository metadata, the current workspace root, and the registered workspace roots. Include all of those workspace roots when identifying sessions for this repo. Report names without recorded paths as a discovery limitation. Outside a JJ workspace, say so and stop: the ledger and the current-tree check need JJ. Use the returned absolute `workspace_root` as the cwd for subsequent JJ commands.
+- `store` resolves the private ledger under the shared JJ repository metadata, outside the tracked tree. If it cannot be written, finish as the no-user branch does and report the path and error; the primary workspace, when identified, may have access that an isolated workspace lacks.
 - `read` returns the latest decision per item and the per-harness cutoff from earlier runs.
 
-Create this run's scratch directory for extraction output. Never write transcript extracts into the repo. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
+Run `scratch` the same way to create a private run directory under the current workspace's `.tmp/rocketclaw/ce-retro/`. Keep its absolute `run_dir` value; later calls that use `RUN_DIR` set it again. The directory's basename is this run's name. Keep `.tmp/` out of snapshots and commits: confirm it is locally ignored and has no tracked entries before writing transcripts. If the repo needs an ignore change, follow its authorization rules before making one; if you cannot ensure an untracked scratch directory, report the blocker and use only in-context evidence. Never fall back to a system temporary directory.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-retro") || exit 1;
-RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/ce-retro/$(date +%Y%m%d)-XXXXXX")" || exit 1;
-echo "$RUN_DIR";
+"$PY" "$SKILL_DIR/scripts/retro-state.py" scratch
 ```
 
 ## Choose the scope
@@ -50,7 +41,9 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 ## Find sessions
 
-A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
+A single current session needs no search. For the last session or a wider scope, use native OpenCode session history for OpenCode and the `sessions` subcommand for the other supported harnesses. Combine the two sets before choosing the most recent session or ranking sessions. The helper finds sessions from every registered workspace, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
+
+**OpenCode:** use `opencode session list --format json` from the absolute workspace root for a quick top-level listing. For coverage across workspace roots, child sessions, or a longer window, use the authenticated [OpenCode session API](https://opencode.ai/v2/docs/build/api#tag-session) with `opencode api get '/api/session'`. Read `data` and follow `cursor.next` within the authorized window. Use the project or directory filters as appropriate and verify each result's location against the registered workspace roots or their subdirectories, rather than treating a shared project identifier as sufficient. Use `parentID` to find and group child sessions; verify they belong to an in-scope parent. Get only selected transcripts using `opencode session export <verified-session-id> --sanitize` or the native read-only session message API. Write private output under `RUN_DIR` before mining and record the same scope, skips, and failures as for the other harnesses. If the API is unavailable or child sessions cannot be read, mark that coverage incomplete. In the current-session path, prefer the conversation already in context and do not list other sessions merely to look up a known ID.
 
 The search already looks in each harness's usual store, including every Antigravity store under `~/.gemini/`, and in the folders where T3 Code and Orca are known to keep stores of their own. It does not read app settings: when T3 Code is installed, check `~/.t3/userdata/settings.json` for a non-empty `homePath` on a Claude or Codex provider, which names a home of its own for that harness.
 
@@ -89,7 +82,7 @@ When the user asked for a span of time or many sessions:
 - Take new candidates only from sessions after each harness's cutoff in the ledger, unless the user named the span. A harness with no cutoff has none.
 - Prefer evidence that describes the repo as it is now. Older friction may point at code that has since moved, so the current-tree check in the next step matters more the further back you read.
 - Grading earlier accepted changes may read further back than the scope.
-- Extract skeletons and errors only for the sessions that rank highest by size, branch match, and signs of friction, at most about 20, into the run's scratch directory, together with each chosen session's subagent transcripts, since that is often where the commands ran. Name every session left out in coverage.
+- Extract skeletons and errors only for the sessions that rank highest by size, match to the current bookmark when the transcript records it, and signs of friction, at most about 20, into the run's scratch directory, together with each chosen session's subagent transcripts, since that is often where the commands ran. Name every session left out in coverage. For OpenCode, summarize selected native exports into the same skeleton and error inputs for the miners, omitting routine bulk output. For the other supported harnesses, use `extract`:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

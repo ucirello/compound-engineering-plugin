@@ -1,5 +1,40 @@
 # Fix: workspace safety, test-first, and what a failed fix means
 
+## Commit messages for the two non-interactive modes
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Read the full source and the repository's current instructions. Inspect several complete real messages (subjects **and** bodies) from the task-relevant committed history:
+
+```sh
+(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')
+```
+
+Use the verified pre-fix head for that placeholder. Follow the user's override and the repository's actual case, verb tense, separator, wrapping and issue-reference conventions. Preserve the reason for the fix and relevant issue linkage. The following is a Go source example and guidance for interpreting style, not a template for this project:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+>
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Build one literal JJ `file:"..."` fileset per authorized fix-owned file, with the path escaped for JJ's string syntax. Confirm the nonempty selection against the pre-fix scope, then commit with `(cd "$workspace_root" && jj commit -m "$composed_message" -- "${fix_filesets[@]}")`. Verify the resulting commit and remaining working-copy diff, then advance only the verified feature bookmark to the fix commit with `(cd "$workspace_root" && jj bookmark move "$exact_feature_pattern" --from "$verified_old_target" --to "$verified_fix_commit")`; use an `exact:` name pattern. If scope or bookmark movement cannot be verified, report the actual state; never push an unverified range.
+
 Read this before editing any file in Phase 3. SKILL.md runs the branch check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose unstaged edits SKILL.md already confirmed.
 
 *One change at a time. If you are changing multiple things, stop.*

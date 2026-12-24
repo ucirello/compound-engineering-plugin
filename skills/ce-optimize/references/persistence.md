@@ -20,15 +20,15 @@ Read this before Phase 0 and follow it for the whole run. The body states the in
 
 ### The State Root
 
-`<state-root>` is the directory that holds the run's ledger. Resolve it once, in Phase 0, by the body's Execution Surface rule: when the harness names a durable state root, `<state-root>` is `<that location>/ce-optimize/<spec-name>/`, placed where that location's own conventions keep working state rather than user-facing documents; otherwise it is `.context/compound-engineering/ce-optimize/<spec-name>/` in the repo checkout, which is gitignored and survives a local resume only on this machine. A run's root is wherever its log already is: never move a ledger mid-run, and a resume that finds the log at one root uses that root even when the other is now available. Give every subagent and worker the resolved path, not the rule.
+`<state-root>` holds the ledger. Resolve it once in Phase 0: use `<durable location>/ce-optimize/<spec-name>/` if the harness provides a durable store; otherwise use `<workspace-root>/.tmp/ce-optimize/<spec-name>/`. Look for an existing ledger in either location and the legacy `.context/ce-optimize/<spec-name>/` before choosing a new root. Keep a resumed ledger in place; if multiple candidates match, verify run identity before proceeding. Give workers the resolved path. Keep transient payloads, prompt drafts and decision scratch under the absolute workspace's ignored `.tmp/ce-optimize/` even if the ledger is elsewhere; preserve existing durable checkpoint artifacts, including the judge cache and copied recovery evidence.
 
 Examples of what the three capabilities look like on some harnesses. This table is not a tool list; the body's rule decides.
 
 | Harness | Durable state root | Wake after turn end | Detached worker |
 |---|---|---|---|
 | A coordinator harness with a persistent agent store (for example Cursor Projects' Agent Store) | The store path named in your context | Event subscriptions or a timer subscription that re-invokes the agent | A cloud-agent launch that returns a receipt and lands its work as a pushed branch or a store file |
-| Grok (CLI/TUI) | None named; `.context/` | `scheduler_create --durable` | None; `worktree` |
-| Claude Code, Codex, Cursor CLI sessions | None named; `.context/` | Whatever scheduling or wake tool the session lists; when it lists none, cron running the resume invocation is the user's escalation | None; `worktree` (or `codex` when the spec says so) |
+| Grok (CLI/TUI) | None named; local `.tmp/` | `scheduler_create --durable` | None; `worktree` |
+| OpenCode without detached execution | None named; local `.tmp/` | Whatever native scheduling or wake tool the session lists; otherwise return a resume invocation | None; `worktree` |
 
 When the harness shows the user a status surface for this run, write a one-line run status there at CP-4 and at each stop, in addition to the log.
 
@@ -85,7 +85,7 @@ Write and verify `run_state` whenever a wait is registered or cleared and at CP-
 
 A wake, a scheduler fire, or a manual re-run re-enters here. When Phase 0.4 detects an existing run:
 1. Read the experiment log from `<state-root>`. It is the ground truth. Check the wall deadline before resuming work or re-registering a wait. If it has passed, persist any already-arrived results and go to Phase 4 without waiting for missing results or integrating candidates
-2. Scan worktree directories for `result.yaml` markers not yet in the log
+2. Look for `result.yaml` markers in verified run-owned workspaces from `run_state.experiment_workspaces` and in the external checkpoint copies. For a legacy log without an inventory, first verify ownership without resetting or removing any workspace
 3. Recover any measured-but-unlogged experiments. The recovered first CP-3 entry copies `opportunity` from the hypothesis backlog as of dispatch; `result.yaml` holds metrics only, so a missing forecast stays unrecorded rather than being reconstructed from the result
 4. Collect every `run_state.pending_waits` item whose result has arrived, by the shape recorded for it, and persist each at CP-3. An item whose result has not arrived stays pending; an item whose wake is gone follows The Wait Record and Ticks above, including its manual-resume fallback
 5. Continue as the SKILL.md body's resume rule directs. Skip the work the log proves finished, and re-enter any gate whose record is absent or no longer matches

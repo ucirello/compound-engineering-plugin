@@ -15,12 +15,12 @@ It works **with or without Spiral**: with nothing installed it drafts directly f
 
 ## Phase 1 — Figure out what shipped
 
-A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source:
+A free-form description in the arguments is the source of truth. Otherwise derive it from context, using what is available and never waiting on any single source. For repository commands, resolve `workspace_root` with `jj workspace root` and use its absolute path. If there is no JJ workspace, use the non-repository evidence.
 
-- **Merged/active PR** — `gh pr view --json title,body,url` (the title and body usually state the user-facing value)
-- **The diff** — `git diff main...HEAD --stat`, skimming notable changes so the claim is grounded in what actually changed
+- **Merged/active PR** — from the absolute JJ workspace root, run `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$verified_pr" --json title,body,url)`. Use the confirmed PR number or URL, or its verified head bookmark; do not rely on branch inference from the working copy. The title and body usually state the user-facing value.
+- **The diff** — resolve the shipped change's actual base and head from the PR, release, or session evidence. For work reviewed against a moving target branch, find the shared base with `(cd "$workspace_root" && jj log --no-graph -r "fork_point($target_rev | $head_rev)" -T 'commit_id ++ "\n"')`, using verified revisions. Compare the verified endpoints with `(cd "$workspace_root" && jj diff --from "$base_rev" --to "$head_rev" --stat)`. Skim notable changes so the claim is grounded in what actually shipped. Skip this source if the range cannot be verified.
 - **Changelog** — the top or `[Unreleased]` entry in `docs/changelog.md`, `CHANGELOG.md`, or similar
-- **Recent commits** — `git log --oneline -15` for the arc of the change
+- **Recent changes** — `(cd "$workspace_root" && jj log --no-graph -r "::$head_rev" -n 15 -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')` for the arc leading up to the verified shipped revision. An empty working-copy change is not the shipped head; use its parent only if it matches the evidence. See the [JJ revision-set reference](https://docs.jj-vcs.dev/latest/revsets/).
 
 Then write a 1-3 sentence summary of the **user-facing value**: what a user can now do that they couldn't before, and why they'd care. Outcome, not implementation — "You can now export any report to CSV in one click", not "Added a CsvSerializer and an export endpoint." If you can't confidently tell what shipped, ask one short question rather than guessing.
 

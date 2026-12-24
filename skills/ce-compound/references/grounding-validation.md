@@ -6,10 +6,12 @@ Read this when Phase 2.45 runs. The doc just written becomes permanent, trusted 
 
 Two claim categories verify against different trees:
 
-- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**: the branch it ships on, including this session's work. On an ordinary branch that is the local working tree. When the working tree also holds changes that will not merge with the learning, such as other unmerged branches applied in a GitButler workspace, read from that branch's ref instead (`git show <ref>:<path>`), and name the tree used in the run report.
+- **Code-behavior claims** (enum values, status semantics, limits, defaults) verify against **the code the learning will merge with**, including this session's work. When the working tree also holds unrelated changes, use `(cd "$workspace_root" && jj file show -r '<verified revision>' -- '<path>')` and name the tree used in the run report.
 - **Merge-state claims** ("fixed in #1608", "landed", "shipped") verify against **remote truth**. The checkout may predate a merge, so `gh pr view` (or the tracker equivalent) is primary and local git reachability is only the fallback. The script's `INFO: worktree is N commits behind …` line tells you how much to distrust the local tree for this category.
 
-Before running the script, optionally run `git fetch --quiet` (best-effort; skip silently on failure or offline, because the network is never a correctness dependency). When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
+Before running the script, optionally run `(cd "$workspace_root" && jj git fetch --quiet)` (best-effort; skip silently on failure or offline). Run repository-scoped `gh` from that same absolute workspace with `GIT_DIR` set to the successful result of `jj git root`. When remote state cannot be checked at all, keep the claim, add an as-of qualifier ("as of this writing"), and record degraded verification in the run report.
+
+If the verified upstream default is known but not recorded as the local `origin/HEAD`, set `CE_COMPOUND_UPSTREAM` to its verified single JJ revision for the mechanical check. Otherwise leave upstream unresolved.
 
 ## Step 1: Adjudicate the mechanical flags
 
@@ -44,12 +46,12 @@ Build its prompt from this template:
 ```
 You are a grounding validator for documentation about to enter a permanent
 knowledge store. You are read-only: never edit files. Inspect with Read,
-Grep, Glob, git (non-mutating), and gh when available.
+Grep, Glob, non-mutating JJ commands, and repository-scoped gh when available.
 
 Inputs: the doc content below, the CONCEPTS.md entries below (if any), and
 this staleness context: <INFO line from the mechanical script, or "none">,
-and the tree to verify code against: <"working tree", or a git ref to
-read with git show <ref>:<path>>.
+and the tree to verify code against: <"working tree", or a verified revision
+to read with jj file show -r REV -- PATH from the absolute workspace root>.
 
 Check every factual claim in three categories:
 
@@ -62,7 +64,7 @@ Check every factual claim in three categories:
 
 2. MERGE-STATE CLAIMS — assertions that a change landed ("fixed in",
    "merged", "shipped in", "resolved by #N"). Primary check: gh pr view
-   <n> --json state,mergedAt,baseRefName (remote truth). Fallback: git
+   <n> --json state,mergedAt,baseRefName (remote truth; set GIT_DIR from jj git root). Fallback: JJ
    reachability from the upstream default branch. Verdict: verified,
    contradicted (e.g. PR open, not merged), or unverifiable (offline / no
    gh) — mark unverifiable as "degraded", do not guess.

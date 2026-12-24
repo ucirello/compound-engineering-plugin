@@ -26,7 +26,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import date, datetime, timedelta, timezone
+
+sys.dont_write_bytecode = True
+import jj_facts
 
 PATH = "compound.yaml"
 # The block of PATH that holds the terms. Every other block is another tool's, and this never parses one.
@@ -395,9 +399,13 @@ def write(draft, path):
     left = beside(path)(OLD)
     # Only a file this reader could read as the old terms is named to delete. One it cannot read may be someone else's.
     moved = left is not None and not _not_text(left) and _was_contract(left)
-    tmp = f"{path}.{os.getpid()}.tmp"
     try:
-        with open(tmp, "wb") as f:
+        root = jj_facts.workspace_root(folder or ".")
+    except FileNotFoundError:
+        root = os.path.realpath(folder or ".")
+    fd, tmp = tempfile.mkstemp(dir=jj_facts.temp_root(root))
+    try:
+        with os.fdopen(fd, "wb") as f:
             f.write(text.encode("utf-8"))
         if not created:
             shutil.copymode(path, tmp)
@@ -634,11 +642,16 @@ def _parted(then, now):
 
 def _shown(ref, path):
     """The file at that commit, or None where the commit has none."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
-    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
-        raise Unsound(f"{ref!r} is not a commit here")
-    p = git("show", f"{ref}:{path}")
-    return p.stdout if p.returncode == 0 else None
+    root = jj_facts.workspace_root()
+    try:
+        commit = jj_facts.revision(root, ref)
+    except OSError as exc:
+        raise Unsound(f"{ref!r} is not a commit here") from exc
+    files = jj_facts.run(root, "file", "list", "-r", commit, "-T", 'path ++ "\\0"', "--", jj_facts.literal(path))
+    if path not in files.stdout.split("\0"):
+        return None
+    shown = jj_facts.run(root, "file", "show", "-r", commit, "--", jj_facts.literal(path))
+    return shown.stdout.encode("utf-8", "surrogateescape")
 
 
 def widens(path, base, head=None):
@@ -702,21 +715,20 @@ def _day(text):
 
 
 def _work_tree(folder):
-    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
-    if p.returncode == 0 and p.stdout.strip():
-        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
-    here = os.path.realpath(folder)
-    while True:
-        if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
-        if os.path.dirname(here) == here:
-            return ""
-        here = os.path.dirname(here)
+    """An unreadable JJ or Git-only repository is never treated as outside."""
+    try:
+        return jj_facts.workspace_root(folder)
+    except FileNotFoundError:
+        here = os.path.realpath(folder)
+        while os.path.dirname(here) != here:
+            if os.path.lexists(os.path.join(here, ".git")):
+                raise Unsound(f"cannot verify receipt privacy in non-JJ repository {here}")
+            here = os.path.dirname(here)
+        return ""
 
 
 def _held(here, path):
-    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
+    """How JJ holds a path, asked of the repository the path is in: tracked (in the workspace this runs in),
     elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
     real = os.path.realpath(path)
     folder = os.path.dirname(real)
@@ -725,11 +737,21 @@ def _held(here, path):
     top = _work_tree(folder)
     if not top:
         return "outside"
-    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
-    if git("ls-files", "--error-unmatch") == 0:
+    local = os.path.relpath(real, top)
+    exact = jj_facts.literal(local)
+    tracked = jj_facts.run(top, "file", "list", "-T", 'path ++ "\\0"', "--", exact)
+    if local in tracked.stdout.split("\0"):
         return "tracked" if top == here else "elsewhere"
-    # Anything but a plain yes, a failed probe included, is a file a commit could take.
-    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+    if not os.path.isfile(real) or "\n" in local or "\r" in local:
+        return "loose"
+    if jj_facts.run(top, "sparse", "list").stdout.strip() != ".":
+        return "loose"
+    # Suppress automatic tracking while JJ checks whether this exact existing file is untracked.
+    status = jj_facts.run(top, "status", "--config", 'snapshot.auto-track="none()"', "--", exact, snapshot=True)
+    diagnostic = f"Warning: No matching entries for paths: {local}"
+    if status.stderr.strip() != diagnostic or "Untracked paths:" in status.stdout.splitlines():
+        return "loose"
+    return "ignored"
 
 
 def receipts(path, contract=None):
@@ -868,14 +890,16 @@ def receipts(path, contract=None):
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    root = jj_facts.workspace_root()
+    env = jj_facts.gh_env(root, {**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    p = subprocess.run(["gh", *args], cwd=root, capture_output=True, text=True, timeout=60, env=env)
     if p.returncode != 0:
         raise OSError((p.stderr or p.stdout).strip()[:300])
     return json.loads(p.stdout)
 
 
 def target():
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    url = jj_facts.remote_url(jj_facts.workspace_root())
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
@@ -1068,7 +1092,7 @@ def main():
             return code
         if a.cmd == "badge":
             with open(a.out, "w", encoding="utf-8") as f:
-                f.write(svg("Compound Engineering", "agents welcome"))
+                f.write(svg("agents", "welcome"))
             print(json.dumps({"wrote": a.out}))
             return 0
         if a.cmd == "receipts":

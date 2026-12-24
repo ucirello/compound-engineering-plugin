@@ -8,8 +8,10 @@ LFG is otherwise hands-off and never stops to ask. The single question it may as
 
 Interpret whether the invoking conversation expresses **semantic intent to assign a pipeline stage** — planning or implementation — to a specific model or harness. This is judgment, not keyword or prompt-token matching: an explicit instruction such as "plan with fable" or "use Codex for implementation" creates an assignment, while a plain mention of Codex, Composer, Fable, or another model/harness in feature content, quoted material, comparison text, or a filename does not. Two pipeline stages are routable, each with its own carrier:
 
-- **Planning** routes to `ce-plan` as a `plan_model:<alias>` carrier. This names the **model** that authors the plan (model elevation) and nothing else. Example aliases: `fable`, `opus`. LFG has no way to pass a harness assignment to planning: an assignment that scopes a *harness* to planning ("plan with codex", "plan on cursor") is **not supported**. Stop and report it as a routing-carrier blocker (a stage assignment LFG cannot pass on) rather than encoding a harness name as `plan_model:<harness>`, which `ce-plan` cannot serve and would silently fall back to the session model. Only the implementation stage routes to a different harness.
-- **Implementation** routes to `ce-work` as an `implementation_engine` object (grammar below). This names the harness and model that write the code.
+- **Planning** routes to `ce-plan` as a `plan_model:<alias>` carrier. This names the requested **model** that authors the plan (model elevation) and nothing else. Example aliases: `fable`, `opus`. An assignment that scopes a *harness* to planning ("plan with codex", "plan on cursor") is **not supported**. Stop and report it as a routing-carrier blocker rather than encoding a harness name as `plan_model:<harness>`.
+- **Implementation** routes to `ce-work` as an `implementation_engine` object (grammar below). This preserves the requested route and model as intent. A model alias or provider mapping is not permission to launch another harness.
+
+The child skill resolves model intent against configured aliases and OpenCode's native model discovery (`opencode.models`) and uses OpenCode subagents for delegated work. Respect separate delegation permission, model-override permission, and available nesting depth. A loaded skill explicitly requesting delegation qualifies where the host permits user- or skill-requested delegation. Only set the subagent model when the host permits it; inherit where suitable. Preserve an unmet target or required model as an explicit route failure, distinguishing denial, model-argument rejection, depth exhaustion, and unavailable tooling. Never launch another harness to satisfy a route or work around a denial.
 
 ## Resolve each directive by scope
 
@@ -38,7 +40,7 @@ Remove every routing directive from the feature request that enters planning, ke
 
 ## Pass the planning carrier at step 1
 
-When a planning-stage directive resolved, prefix the `ce-plan` invocation with its `plan_model:<alias>` carrier. It is structured routing data beside the request, never woven into it, so `ce-plan`'s model elevation authors the plan on the chosen model even in pipeline mode.
+When a planning-stage directive resolved, prefix the `ce-plan` invocation with its `plan_model:<alias>` carrier. It is structured routing data beside the request, never woven into it. `ce-plan` resolves the requested model through native elevation even in pipeline mode and discloses any unavailable route. Do not treat fallback as satisfying a required assignment.
 
 ## Pass the implementation carrier at step 2
 

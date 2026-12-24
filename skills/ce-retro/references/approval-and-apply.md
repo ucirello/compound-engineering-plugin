@@ -23,17 +23,54 @@ A rejection needs a reason the next run can read. When the user gives none, reco
 
 Apply removals and corrections of instructions first. An instruction this run found stale, dead, or harmful does not bind the work this run does, even while it is still in the file: do not create what it asks for, and do not follow it in the other commits. When the user rejected changing it, it binds again.
 
-For each approved item `ce-retro` owns:
+Before editing, capture the verified current history head and inspect the working-copy diff from the absolute workspace root. Keep that baseline so pre-existing edits are distinguishable from this run's changes. For each approved item `ce-retro` owns:
 
 1. Make the edit. In an instruction file, keep it outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`. That tool rewrites the block on its next sync, so an edit inside it is lost or breaks the checksum the tool keeps. An addition whose only fitting spot is inside such a block goes right after the block. A fix that must change or remove text inside one is reported as approved but not applied, naming the block, because the change belongs in that tool's source.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. Commit it alone. From the absolute workspace root, inspect `jj diff -r @` to confirm the item's files contain only its approved edits. Select those exact paths, including both sides of any rename, using `file:` filesets. For example:
+
+   ```bash
+   (cd "$workspace_root" && jj commit -m "$composed_message" 'file:"path/to/approved-file"')
+   ```
+
+   Inspect the resulting change and the remaining working copy to verify the commit contains only that item and unrelated edits remain. If you cannot safely isolate it, report it as approved but not applied. Do not push.
+
+**Compose the message.** Read [Go's Commit Message wiki](https://go.dev/wiki/CommitMessage) in full, then the repository's commit guidance and several recent full commit descriptions at the verified pre-edit history head. Inspect both subjects and bodies, not a one-line log:
+
+```bash
+(cd "$workspace_root" && jj log --no-graph -r "::$verified_history_head" -n 10 -T 'description ++ "\n"')
+```
+
+The Go wiki illustrates its own conventions with:
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+>
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Use the current repository's instructions and observed history for casing, tense, separators, wrapping, and issue references; Go's package prefix and issue placement are source examples. Compose a message that says what friction this approved item removes.
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
 When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. The default writes to the private ledger store. If the shared ledger and the local scratch directory are on different filesystems and publication fails, retry with `--dest-root <this run's scratch directory>` and retain that backup there. If neither succeeds, stop the item. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
 
 ## Route the rest
 

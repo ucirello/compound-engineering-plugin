@@ -55,6 +55,41 @@ A repository lands through pull requests or straight to its default branch; the 
 
 On `direct`, no worker opens a PR and no PR is merged. Work ends as one commit on a branch, made on the current tip (or its merge, when the merge method is `merge`), passing the project's required checks on this machine, and lands by the script. Hosted CI gates it only when `autonomous_ci` is `required`. An open PR is a source: remake its change as a commit, land that, and close the PR citing it.
 
+### Change descriptions
+
+Carry these instructions into every AFG handoff that composes or edits a description, including direct landing, upstream work, and a rollback.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before writing the message, read the full Go guide and the project's instructions. Resolve the task-relevant history head, then read several real subjects **and bodies**, for example `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`. Compare prefixes, case, verb tense, subject/body separation, wrapping, and issue-reference placement. Repository instructions and observed syntax win. If there is no history, apply explicit project and user instructions and compatible Go guidance without inventing a precedent. Preserve the task's required content, including the applicable issue or PR evidence and the scope of work.
+
+Go source guidance (the example uses Go repository conventions):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+When giving an existing JJ change its composed description, use `(cd "$workspace_root" && jj describe -r "$verified_owned_change" -m "<message composed from the standards above>")` before capturing its head for receipts.
+
 ## Answer questions here
 
 A question from a worker is answered from the code, docs, strategy, learnings and the owner's recorded decisions first (`decisions`; cite the id in the digest when one settles it). When that does not settle it, use the skill that answers it: `ce-explain` for how or why something works, `ce-pov` with an oracle panel for a judgment, `ce-bakeoff` when competing designs must be developed, `ce-debug` for a cause. Decide when the choice is reversible and within the item's level, and record the reason. A recommendation you would act on is a decision: act on it and report it. Whether to build is not a question for the owner where the motion is on, its level allows building, and no project instruction reserves the work: build what you would recommend, have it reviewed and tested as far as `test` allows, and hand over the finished thing when only a person may land it. Leaving a finished landing to a person or another thread needs the same grounds as parking it. Park only what no answer can authorize, or what needs a fact or access only a person has.

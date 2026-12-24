@@ -8,7 +8,7 @@ A run that a coordinator handed one named group builds and ships only that group
 
 ## Group state
 
-Each group carries one identity: the plan's file name without its extension plus the group's label, the `PR<N>` that starts the group's heading. The group's PR description carries it as one line, `Plan group: <plan path> <label>`, and its branch name ends with `<plan file name>-<label>` (lowercased). Match that identity exactly, with the label as a whole token, so `PR1` never matches `PR10` and another plan's `PR1` never matches this one. Read each group's state through it:
+Each group carries one identity: the plan's file name without its extension plus the group's label, the `PR<N>` that starts the group's heading. The group's PR description carries it as one line, `Plan group: <plan path> <label>`, and its publishing bookmark ends with `<plan file name>-<label>` (lowercased). Match that identity exactly, with the label as a whole token, so `PR1` never matches `PR10` and another plan's `PR1` never matches this one. Read each group's state through it. For repository-scoped PR queries run `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh …)` against the verified repository:
 
 - **merged** when a merged PR carries it;
 - **open** when an open PR carries it;
@@ -41,11 +41,11 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+When OpenCode exposes authorized long-lived sessions, use one per buildable independent group. A short-lived implementation subagent cannot own a group's CI, review, and merge watch.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 
-- **What a session receives:** the plan path, its group label, the branch it builds on, the marker convention, the user's constraints and publishing authority for this run (for example, leave changes local, or open no PR), and the instruction to build only that group and ship it within that authority. A session does not inherit this conversation, so a limit not passed here does not exist for it.
+- **What a session receives:** the plan path, its group label, verified base commit, publishing bookmark, absolute isolated JJ workspace with the recorded identity from `references/workspace-setup.md`, the marker convention, and the user's constraints and publishing authority. A session builds only its own group. Pass existing routine PR and monitoring authority, preserving opt-outs and optional rewrite approval as specified in `references/shipping-workflow.md`.
 - **What the coordinator does:** keeps the group states; starts a group's session once the group it builds on is built and its start waits are met; watches each PR whose session the host does not let watch it.
 - **When a session cannot reach the branch:** a chain that builds on a branch the host's sessions cannot reach, such as a local branch from a cloud session, is built in the main thread.
 

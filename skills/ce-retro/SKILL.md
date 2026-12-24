@@ -10,7 +10,7 @@ argument-hint: "[scope: blank for this session, or e.g. last session, last two w
 
 **Outcome:** a short list of such changes, each backed by evidence from the sessions it read, placed where the right agent will read it, and, once the user approves, landed or handed to the skill that owns it. A local ledger lets the next run grade what landed and skip what the user rejected.
 
-**Done:** the user has seen coverage and the proposals; every approved item was applied and verified, routed with its owner's result, or reported as approved but not applied; and every decision is recorded in the ledger, with a run record when `references/ledger.md` calls for one. A run where no user can answer, or where the ledger cannot be written, ends after it reports and writes its candidates file.
+**Done:** the user has seen coverage and the proposals; every approved item was applied and verified, routed with its owner's result, or reported as approved but not applied; and every decision is recorded in the ledger, with a run record when `references/ledger.md` calls for one. A run where no user can answer, or where the ledger cannot be written, ends after it reports and writes its candidates file when private scratch is available.
 
 **What counts as friction:** effort the environment makes agents spend, or a mistake it leads them into, especially when it repeats. That covers a single expensive failure, and also costs that look ordinary each time but recur across sessions: searching for the same module, re-learning the same convention, working out the same setup step, or making the same mistake and catching it themselves. A recovered mistake counts; next time it may not be caught. A defect in product code is not this skill's to fix. Route it.
 

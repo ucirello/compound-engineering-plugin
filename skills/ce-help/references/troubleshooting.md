@@ -1,16 +1,16 @@
-# Troubleshooting CE
+# Troubleshooting RocketClaw
 
 `docs/` and `README.md` paths are public pages. `SKILL.md` gives their URLs.
 
 | What the user sees | What to tell them |
 |---|---|
-| A skill is missing, or behaves the old way after an update | Refresh the marketplace before updating the plugin, because updating alone reads a stale snapshot. Then start a new session. `docs/install/upgrading.md` has the commands for Claude Code, Codex, and Grok Bot. Other hosts' update steps are in `README.md#more-install-options`. |
-| An old copy of a skill keeps running after an update | An earlier Bun install may be shadowing the plugin. `docs/install/upgrading.md` has the cleanup command. |
+| A skill is missing, or behaves the old way after an update | Verify the RocketClaw `plugins` entry against `README.md#opencode` and restart OpenCode. Check that the plugin is active and the skill and its slash command are registered. |
+| An old copy of a skill keeps running after an update | Check the active config sources with `opencode debug paths` and look for another installation or a manually copied skill with the same name. Verify the source before removing or disabling a duplicate. |
 | The agent will not start a skill it recommended | The skill is manual-only, so the user has to type it. `references/skill-map.md` marks these. |
-| The slash command is not recognized | The form depends on the host. Codex uses `$skill-name`. On oh-my-pi, a manual-only skill needs `/skill:<name>`. Devin uses `/compound-engineering:<skill>`. |
+| The slash command is not recognized | Use `/skill-name` in OpenCode. If the form is correct, check plugin activation and command registration. |
 | A skill says a tool is missing | `ce-setup` reports which tools are missing and how to install them. Install only what the workflow needs. |
-| A cross-model pass or oracle peer did not run | The run's report says why. `ce-setup` reports missing tools, and the `ce-pov` guide page lists what peers need. Config can also turn the automatic review pass off, so check `docs/guides/configuration.md`. |
-| Plans or learnings are not where the user expected | `docs_root` in `.compound-engineering/config.yaml` moves every CE artifact folder. Format options can also change ideation, brainstorm, and plan files from `.md` to `.html`. |
+| A subagent, cross-model pass, or oracle peer did not run | Read the run's report. If delegation hit the depth limit, apply the user-level config merge in `references/starting-and-running.md` and check higher-precedence settings. If OpenCode denied delegation or model overrides, respect that restriction. If the tool is unavailable or a required model route could not be selected, report that specific blocker. The installed `ce-pov` instructions describe peer requirements, and project config can turn automatic review passes off. |
+| Plans or learnings are not where the user expected | `docs_root` in `.rocketclaw/config.yaml` moves every RocketClaw artifact folder. Format options can also change ideation, brainstorm, and plan files from `.md` to `.html`. |
 | `ce-compound` wrote nothing | It captures only what the final code, tests, standards, and docs do not already show, so skipping a routine fix is correct. If a lesson was missed, run it again and say what the lesson was. |
 | Learnings are captured only when the user asks | A standing instruction fixes this. `ce-setup` offers one when the repo tracks its learnings. |
 | New plans ignore past learnings | Check that `<root>/solutions/` holds learnings and that `ce-plan` ran in this repo. A `ce-compound` refresh handles learnings that have gone stale. |

@@ -1,21 +1,11 @@
-# Choosing the model for a spawned subagent
+# Choosing the model for a reviewer
 
-This rule decides the model and reasoning effort for every subagent this skill spawns: reviewers, the lite reviewer, checks, leaves, and validators. Read it before the first spawn. The orchestrator itself keeps the session model.
+The orchestrator keeps the session model. Native delegation and model override have separate permissions. Discover OpenCode's native model search (`opencode.models` where exposed) and the live subagent tool signature. Use the catalog's exact provider/model IDs and advertised variants, formatted as the tool documents (for example, `provider/model#variant` for a `model` field that accepts that form). Do not guess options or use another interface to bypass tool policy.
 
-**Default tier.** The step that spawns the subagent names its default tier. In Codex (the host whose subagent tool is `spawn_agent`), the default tier for every subagent is instead `gpt-6.1-terra` with reasoning effort `high`, passed as the spawn's `model` and `reasoning_effort`. That replaces the step's tier, including a step that would otherwise run the subagent on the session model or a cheaper tier. In Antigravity (the host whose subagent tool is `invoke_subagent`), pass the tool's accepted `Model` tier for the step's role: `inherit` for session-model subagents (use `pro` only when explicitly requested for complex work), `flash` for mid-tier and multi-step extraction subagents, and `flash_lite` only for trivial single-judgment checks such as single-shot skip triage; omit `effort`, which `invoke_subagent` does not take.
-
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
-
-**Configured model.** `review_subagents` in CE config is the model configured for this subagent's role. Read it under this rule:
+Use an explicit user or active project instruction first, then the configured `review_subagents.opencode` route, then the role's default tier in `dispatch.md`. The route map's optional string fields are `model` and `effort`; leave preferences for other hosts untouched. A missing field keeps the corresponding default preference.
 
 <!-- ce-config-layers:start -->
-**Resolve ordinary CE yaml keys from the two repo files.**
-
-- **Read** `<repo-root>/.compound-engineering/config.local.yaml`, then `config.yaml` (`<repo-root>` = `git rev-parse --show-toplevel`). Missing files are skipped. Gitignore does not change resolution.
-- **Win** with the first active (non-commented) value. For scalars, empty is unset; an invalid value continues to the next layer, then the skill default. For lists and maps, a present key — including an empty list or map — replaces the whole key.
-- **Do not** use this rule for `docs_root` — that key is `config.yaml` only.
+Resolve ordinary RocketClaw YAML keys from `.rocketclaw/config.local.yaml`, then `.rocketclaw/config.yaml` under the enclosing JJ workspace (`jj root`, from that workspace's absolute root). Missing files are skipped. Ignore status does not affect resolution. The first active value wins: empty or invalid scalars fall through, while a present list or map, including an empty one, replaces the whole key. `docs_root` is `config.yaml` only. Outside JJ, skip checkout settings.
 <!-- ce-config-layers:end -->
 
-The key maps a harness name (`codex`, `claude`, `grok`, `cursor`, `opencode`, `antigravity`) to an entry with an optional `model` and an optional `effort`. Only the entry for the current harness applies, and it applies to every subagent this skill spawns. A field the entry leaves out keeps the default tier's value. A field that is not a string is ignored. On a host whose subagent tool accepts only a fixed tier enum (such as Antigravity's `inherit`, `pro`, `flash`, `flash_lite`), configure one of those values rather than a raw model ID. Pass an effort only when the spawn tool takes one; otherwise say in Coverage that the configured effort was not applied.
-
-**Refused model.** When the spawn is refused because the requested model or effort is not available, spawn that subagent once more with no model or effort override, so it inherits the session model. Do not try a different model. Say in Coverage which model was refused and, when the error lists them, which models the host offers. A spawn refused because the host is at its active-agent limit is not this case; the spawning step's own capacity handling covers it.
+If the API does not accept overrides, the host prohibits them, or no suitable default-tier ID is advertised, omit the override and use the inherited session model only where that satisfies the review. If a preferred default model or variant is refused before start, try once with inheritance when allowed and suitable. Record the observed refusal and effective route or any unapplied effort in Coverage. If an explicit or required model or effort cannot be used, report the missing route and incomplete coverage. Never switch a cross-model peer to inheritance and call it independent; its route and recovery follow `cross-model-review.md`.

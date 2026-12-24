@@ -1,6 +1,32 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries the route-mapping starting points, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before determining test scope (workflow step 2).
+
+## Determine test scope
+
+Use the target's absolute workspace root as `workspace_root`. For a PR number, ask GitHub for the changed files in the repository associated with that workspace. If the target cannot be resolved unambiguously, report a preflight blocker.
+
+```bash
+(
+  cd "$workspace_root" || exit 1
+  GIT_DIR=$(jj git root) || exit 1
+  GIT_DIR="$GIT_DIR" gh pr view "$pr_number" --json files -q '.files[].path'
+)
+```
+
+For `current` or no argument, resolve `@` to a commit ID. For a branch argument, resolve the exact named JJ bookmark to a commit ID. Resolve `main` to its verified commit ID as well. Use `jj log --no-graph -r '<revision>' -T 'commit_id ++ "\n"'` from the absolute workspace root; require exactly one commit for each input. Do not substitute another bookmark for a missing or ambiguous input. With those IDs in `head_id` and `main_id`, find the comparison base:
+
+```bash
+(cd "$workspace_root" && jj log --no-graph -r "heads(::$main_id & ::$head_id)" -T 'commit_id ++ "\n"')
+```
+
+Require exactly one comparison base and use its commit ID as `base_id`:
+
+```bash
+(cd "$workspace_root" && jj diff --name-only --from "$base_id" --to "$head_id")
+```
+
+Use the resulting workspace-relative paths to map routes. If any scope lookup or comparison fails, report the blocker rather than treating it as an empty file list.
 
 ## Map changed files to routes
 
@@ -32,8 +58,9 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
 ```bash
+cd "$workspace_root" || exit 1
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh") || exit 1
 if lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
   echo "Server running on port ${PORT}";
 else
@@ -61,7 +88,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** derive locators or element references from the selected driver's latest inspected state, perform the click/fill/press action, then inspect the resulting state. Do not guess selectors or reuse stale references.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. When a later workflow or report needs file paths, save screenshots in a run-specific directory under `$workspace_root/.tmp/`; otherwise in-app evidence is sufficient.
 
 ## Human verification (when required)
 

@@ -12,7 +12,7 @@ Work the tasks in dependency order. Mark a task completed only after each of the
 
 Then mark the task completed in the task tracker and decide whether to commit it (Incremental Commits, below).
 
-When the selected engine is cross-model execution, this loop still decides unit order, the evidence strategy, inspection of what actually changed, authoritative verification, and incremental canonical commits; the worker's authoring follows the serial external-unit protocol in `references/cross-model-execution.md`. A detached worker process finishing proves only that authoring finished; do not mark the task complete until the controller records the host-owned canonical commit. A unit whose workspace was preserved, or whose restoration is blocked, stops this loop before any fallback, retry, or next unit.
+When the selected engine is cross-model execution, this loop still decides unit order, evidence, inspection, authoritative verification, and canonical commits. Follow the isolated worker protocol in `references/cross-model-execution.md`; worker termination alone proves neither integration nor verification. An unresolved workspace or integration claim blocks fallback, retry, or the next dependent unit.
 
 **Build what was asked.** The plan's units and scope, or the request itself when there is no plan, define what gets built. Add a mechanism neither asked for, such as a guard, retry, fallback, validation layer, option, mode, abstraction, or support on another interface, only when an existing contract requires it or one of these holds:
 
@@ -60,36 +60,46 @@ After completing each task, decide whether to commit. Never commit while its tes
 
 If the plan has Implementation Units, use them as a starting guide for commit boundaries — but adapt based on what you find during implementation. A unit might need multiple commits if it's larger than expected, or small related units might land together. Use each unit's Goal to inform the commit message.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins.
+**Compose from real history.** Read [Go Wiki: Commit messages](https://go.dev/wiki/CommitMessage) in full and inspect several real subjects **and bodies** from the verified history head relevant to this unit:
 
-Preserve the full resolved message as data through the selected engine's canonical commit owner. If that owner cannot accept the full message, stop and report the blocker rather than truncate it or bypass the owner's protocol. Cross-model commits follow the controller integration contract in `references/cross-model-execution.md`.
-
-For native host-owned Git commits, pass the full resolved message to Git on stdin, as below, so the shell never interprets message text.
-
-**Native Git commit workflow:**
 ```bash
-# 1. Verify tests pass (use project's test command)
-# Examples: bin/rails test, npm test, pytest, go test, etc.
-
-# 2. Stage only files related to this logical unit (not `git add .`)
-git add <files related to this logical unit>
-
-# 3. Commit with the resolved message, limited to those same paths
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
+(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')
 ```
 
-Under PowerShell:
+The Go source illustrates its own project conventions:
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
 ```
 
-**Note:** Incremental commits add no plugin-generated attribution. The final Phase 4 handoff passes `branding:on` so `ce-commit-push-pr` can add generic Compound Engineering branding to the PR.
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+>
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Follow the user's applicable instruction and the project's actual conventions for subject case, verb, separator, body wrap and issue references. The Go package prefix and `Fixes`/`For` placement are examples from Go. If there is no relevant history, use explicit instructions and compatible Go guidance without inventing precedent. Explain the change and why it is needed, and preserve human credit when applicable.
+
+Pass the whole dynamically composed message as data. After verifying the unit and inspecting its exact owned files, commit only those literal paths (including both sides of a rename); stop if a file also has user-owned changes that cannot be separated. Verify the committed diff and remaining working-copy changes before advancing the owned feature bookmark or proceeding.
+
+```bash
+(cd "$workspace_root" && jj commit -m "$composed_message" -- <exact-owned-filesets>)
+```
+
+For a verified isolated integration candidate, the orchestrator describes that exact candidate with the same composed message under `references/cross-model-execution.md`.
 
 **Workers:** worker commits follow the **No canonical commits** rule in `references/execution-strategy.md`; only the orchestrator makes canonical commits.
 

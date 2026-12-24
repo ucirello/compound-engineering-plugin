@@ -5,7 +5,7 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .tmp/ce-optimize/<spec-name>/ for a new local run
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
@@ -220,6 +220,18 @@ structure:
       active_seconds:
         type: number
         description: "Time spent inside ticks since Phase 3 started, summed across ticks; the clock stopping.max_hours reads"
+      experiment_workspaces:
+        type: array
+        description: "Run-owned isolation inventory, persisted and read back before dispatch. Retain entries through recovery and record verified retirement."
+        items:
+          type: object
+          children:
+            iteration: {type: integer}
+            name: {type: string}
+            path: {type: string, description: "Absolute workspace root"}
+            base_sha: {type: string, description: "Exact base commit ID"}
+            ownership: {type: string, description: "Run and harness lifecycle evidence"}
+            retired: {type: boolean, default: false}
       pending_waits:
         type: array
         description: "Work outstanding across the turn boundary. Empty when nothing is outstanding. Turn-end conditions, including the deadline timer and manual-resume handback, are defined in persistence.md (The Wait Record and Ticks)."
@@ -498,7 +510,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Full commit ID on the optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string

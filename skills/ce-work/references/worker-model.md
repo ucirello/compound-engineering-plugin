@@ -9,7 +9,7 @@ Read this before dispatching the first native implementation worker. It decides 
 
 Do not use a model cheaper than mid-tier. Cheaper models take more turns on multi-step work and end up costing more. When the session model is itself mid-tier or cheaper, every worker gets the session model with no override.
 
-**Take the model name from the host, not from memory.** Choose the mid-tier model from the models the current dispatch tool says it accepts, such as the values its model parameter lists or an allowlist it reports. Do not copy a model name from a skill, an earlier session, or your own knowledge without checking it against that list, because hosts change which models they accept. When the host states no accepted models, use the plain tier alias its dispatch tool documents, if it has one. Otherwise omit the override.
+**Discover the model in OpenCode.** Consult the available native model catalog (`opencode.models` or the host's model discovery tool) and the dispatch tool's allowed selectors. Model override permission is separate from delegation: if overrides require an explicit user request, a suggested tier or configured model alone does not authorize a selector. Inherit the session model when suitable; report required routes that cannot be fulfilled.
 
 When the dispatch tool takes a reasoning effort, pass one together with the model. A model passed without an effort runs at that model's default effort, which can be much lower than the session's. Pass the session's own effort.
 

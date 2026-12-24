@@ -49,11 +49,12 @@ decides per flag: fix, annotate as historical, or confirm intentional.
 Only the summary exit code distinguishes "clean" from "needs a look".
 
 The script never touches the network (no fetch); classification uses
-whatever refs exist locally. Run a best-effort `git fetch --quiet` first
+whatever refs exist locally. Run a best-effort `jj git fetch --quiet` first
 when freshness matters. Pure stdlib (no third-party deps).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -105,10 +106,10 @@ def usage_fail(msg: str) -> "NoReturn":
     sys.exit(2)
 
 
-def git(args: list[str], cwd: str) -> tuple[int, str]:
+def jj(args: list[str], cwd: str) -> tuple[int, str]:
     try:
         result = subprocess.run(
-            ["git", *args],
+            ["jj", "--no-pager", "--ignore-working-copy", *args],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -117,6 +118,45 @@ def git(args: list[str], cwd: str) -> tuple[int, str]:
         return result.returncode, result.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
+
+
+def workspace_root(start: str) -> str | None:
+    current = os.path.realpath(start)
+    while not os.path.isdir(os.path.join(current, ".jj")):
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+    code, root = jj(["root"], current)
+    return root if code == 0 and root else None
+
+
+def upstream_bookmark(root: str) -> str | None:
+    """Use the recorded remote default when it exists; never guess a name."""
+    explicit = os.environ.get("CE_COMPOUND_UPSTREAM")
+    if explicit:
+        commits = revset_commits(explicit, root)
+        return commits[0] if len(commits) == 1 else None
+    code, backend = jj(["git", "root"], root)
+    if code != 0 or not backend:
+        return None
+    head_path = os.path.join(root, backend, "refs", "remotes", "origin", "HEAD")
+    try:
+        with open(head_path, encoding="utf-8") as head:
+            target = head.read().strip()
+    except OSError:
+        return None
+    prefix = "ref: refs/remotes/origin/"
+    if not target.startswith(prefix) or not target[len(prefix):]:
+        return None
+    revset = f'remote_bookmarks(exact:{json.dumps(target[len(prefix):])}, exact:"origin")'
+    code, commit = jj(["log", "--no-graph", "-r", revset, "-T", 'commit_id ++ "\n"'], root)
+    return commit if code == 0 and len(commit.splitlines()) == 1 else None
+
+
+def revset_commits(expression: str, root: str) -> list[str]:
+    code, output = jj(["log", "--no-graph", "-r", expression, "-T", 'commit_id ++ "\n"'], root)
+    return output.splitlines() if code == 0 else []
 
 
 def split_body(text: str) -> tuple[str, int]:
@@ -196,7 +236,7 @@ def cites_a_commit(prefix: str) -> bool:
     ("the git history shows session 7e6861b4") describes the surroundings,
     not the token. Digits are word characters so a hash named after its
     algorithm ("SHA256") stays one non-cue word, and command flags drop out
-    first so `git show --format=%H <sha>` reads like `git show <sha>`.
+    first so command-line flags do not hide a cited SHA.
     """
     if REPO_PIN_RE.search(prefix):
         return True  # owner/repo@<sha> pins a commit
@@ -289,26 +329,14 @@ def main(argv: list[str]) -> int:
     flags: list[str] = []
 
     # --- Repo context -----------------------------------------------------
-    code, repo_root = git(["rev-parse", "--show-toplevel"], doc_dir)
-    in_git = code == 0 and bool(repo_root)
+    repo_root = workspace_root(doc_dir)
+    in_jj = repo_root is not None
     upstream: str | None = None
-    if in_git:
-        code, ref = git(["rev-parse", "--abbrev-ref", "origin/HEAD"], repo_root)
-        if code == 0 and ref:
-            upstream = ref
-        else:
-            for candidate in ("origin/main", "origin/master"):
-                code, _ = git(
-                    ["rev-parse", "--verify", "--quiet", candidate], repo_root
-                )
-                if code == 0:
-                    upstream = candidate
-                    break
+    if in_jj:
+        upstream = upstream_bookmark(repo_root)
         if upstream:
-            code, behind = git(
-                ["rev-list", "--count", f"HEAD..{upstream}"], repo_root
-            )
-            if code == 0 and behind.isdigit() and int(behind) > 0:
+            behind = len(revset_commits(f"(@-)..{upstream}", repo_root))
+            if behind:
                 infos.append(
                     f"INFO: worktree is {behind} commits behind {upstream} — "
                     "verify merge-state claims against remote truth (gh pr view), "
@@ -317,36 +345,36 @@ def main(argv: list[str]) -> int:
         else:
             infos.append(
                 "INFO: no upstream default branch found — "
-                "path/SHA classification limited to HEAD"
+                    "path/SHA classification limited to the working-copy parent(s)"
             )
     else:
         infos.append(
-            "INFO: not a git repository — path and SHA classification skipped "
+            "INFO: not in a JJ workspace — path and SHA classification skipped "
             "(scaffold and link checks still apply)"
         )
 
+    def revision_has_path(revision: str, path: str) -> bool:
+        code, paths = jj(["file", "list", "-r", revision, "--", f"root:{path}"], repo_root)
+        return code == 0 and bool(paths)
+
     def upstream_has_path(path: str) -> bool:
-        if not (in_git and upstream):
-            return False
-        code, _ = git(["cat-file", "-e", f"{upstream}:{path}"], repo_root)
-        return code == 0
+        return bool(upstream and revision_has_path(upstream, path))
 
     def head_has_path(path: str) -> bool:
-        if not in_git:
-            return False
-        code, _ = git(["cat-file", "-e", f"HEAD:{path}"], repo_root)
-        return code == 0
+        return any(revision_has_path(parent, path) for parent in parents)
+
+    parents = revset_commits("@-", repo_root) if in_jj else []
 
     # --- 1. Cited repo paths ----------------------------------------------
     checked_paths = 0
     seen_paths: set[str] = set()
     seen_line_refs: set[tuple[str, int]] = set()
     line_totals: dict[str, int | None] = {}
-    base = repo_root if in_git else os.getcwd()
+    base = repo_root if in_jj else os.getcwd()
     for raw in BACKTICK_RE.findall(body):
         token = normalize_path(raw)
         rewritten_abs = False
-        if in_git:
+        if in_jj:
             before = token
             token = strip_repo_prefix(token, base)
             rewritten_abs = token != before
@@ -356,7 +384,7 @@ def main(argv: list[str]) -> int:
         if token.startswith("../") or "/../" in token:
             # A `../` citation is doc-relative (matching how markdown links
             # resolve), so map it to a repo-root path before checking.
-            if not in_git:
+            if not in_jj:
                 continue
             resolved = os.path.realpath(os.path.join(doc_dir, token))
             check = os.path.relpath(resolved, os.path.realpath(base))
@@ -414,7 +442,7 @@ def main(argv: list[str]) -> int:
 
     # --- 2. Cited commit SHAs ----------------------------------------------
     checked_shas = 0
-    if in_git:
+    if in_jj:
         # One entry per distinct hex word: the line to report it at, and
         # whether any occurrence of it is presented as a commit. A doc often
         # quotes a token in a transcript before citing it, so a later citing
@@ -435,8 +463,8 @@ def main(argv: list[str]) -> int:
                 seen_shas[sha] = (line_no, True)
         for sha in order:
             line_no, cited = seen_shas[sha]
-            code, _ = git(["cat-file", "-e", f"{sha}^{{commit}}"], repo_root)
-            resolved = code == 0
+            commits = revset_commits(sha.lower(), repo_root)
+            resolved = len(commits) == 1 and commits[0].startswith(sha.lower())
             loc = f" (line {line_no})"
             if not resolved:
                 if not cited:
@@ -457,13 +485,11 @@ def main(argv: list[str]) -> int:
                 )
                 continue
             checked_shas += 1
-            in_head = (
-                git(["merge-base", "--is-ancestor", sha, "HEAD"], repo_root)[0] == 0
-            )
+            commit = commits[0]
+            in_head = bool(revset_commits(f"{commit} & ::(@-)", repo_root))
             in_up = (
                 upstream is not None
-                and git(["merge-base", "--is-ancestor", sha, upstream], repo_root)[0]
-                == 0
+                and bool(revset_commits(f"{commit} & ::{upstream}", repo_root))
             )
             if in_head and (in_up or upstream is None):
                 continue

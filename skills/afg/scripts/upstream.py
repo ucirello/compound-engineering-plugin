@@ -17,8 +17,8 @@ import urllib.parse
 from datetime import timedelta
 
 MOTIONS = ["tend", "bugs"]
-LOCAL = ".compound-engineering/config.local.yaml"
-STORE = ".context/compound-engineering/afg"
+LOCAL = ".rocketclaw/config.local.yaml"
+STORE = ".context/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
            "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
@@ -84,14 +84,14 @@ def unread(core, text):
 def wanted(core, repo):
     """This checkout is set to upstream, has begun there once, or has settings nobody can read. Anything else malformed is inactive."""
     text = local_text(repo)
-    if text is None or core.git("config", "--local", "--get", MARK, check=False).stdout.strip():
+    if text is None or core.jj_facts.run(repo.root, "config", "get", MARK, check=False).stdout.strip():
         return True
     return re.search(r"^\ufeff?autonomous_landing[ \t]*:[ \t]*['\"]?upstream\b", text, re.M) is not None
 
 
 def mark(core, repo):
-    """In git's own settings, which no pull, clean or commit of the project can change."""
-    core.git("config", "--local", MARK, repo.upstream["parent"])
+    """In the local JJ repository settings, outside the project's tracked tree."""
+    core.jj_facts.run(repo.root, "config", "set", "--repo", MARK, json.dumps(repo.upstream["parent"]))
     # What this keeps in the checkout must never reach one of the project's commits.
     path = os.path.join(repo.common, "info", "exclude")
     text = ""
@@ -113,11 +113,11 @@ def facts(core, repo):
         # What a file system that folds names would open it as.
         return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
     tops = [os.path.dirname(LOCAL), STORE.split("/")[0]]
-    listed = [(meta, opens_as(name)) for meta, _, name in (x.partition("\t") for x in core.git("ls-files", "-s", "-z", cwd=repo.main).stdout.split("\0") if x)]
+    listed = [(kind, opens_as(name)) for name, kind in core.jj_facts.file_types(repo.main, "@").items()]
     links = [x for x in (tops[0], LOCAL) if os.path.islink(os.path.join(repo.main, x))]
-    if links or any(name.split("/")[0] in tops and (meta[:6] in ("120000", "160000") or name == LOCAL or (name + "/").startswith(STORE + "/")) for meta, name in listed):
+    if links or any(name.split("/")[0] in tops and (kind in ("symlink", "git-submodule", "conflict") or name == LOCAL or (name + "/").startswith(STORE + "/")) for kind, name in listed):
         return {"problem": "upstream-settings-tracked", "detail": "the settings or the store are tracked files, so the project could write them"}
-    url = core.git("config", "--get", "remote.origin.url", check=False).stdout.strip()
+    url = core.jj_facts.remote_url(repo.root)
     m = re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         return {"problem": "upstream-origin-unreadable", "detail": "origin is not a GitHub repository URL"}
@@ -178,20 +178,20 @@ def kept_tip(core, repo):
             return None
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
-    if not isinstance(tip, str) or not core.SHA.match(tip) or core.git("cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
+    if not isinstance(tip, str) or not core.SHA.match(tip) or not core.jj_facts.known(repo.root, tip):
         return None
-    # Work starts from this name.
-    ref = f"refs/afg/parent/{repo.default}"
-    plain(core, ref)
-    if core.git("rev-parse", "--verify", "--quiet", ref, check=False).stdout.strip() != tip:
-        core.git("update-ref", "--no-deref", ref, tip)
     return tip
 
 
-def plain(core, ref):
-    """A name that points at another name would move that one, such as the owner's branch."""
-    if core.git("symbolic-ref", "--quiet", ref, check=False).returncode == 0:
-        core.git("update-ref", "--no-deref", "-d", ref)
+def fetch_parent(core, repo):
+    """Fetch only the parent's verified default branch through its own named remote."""
+    remote, url = "afg-parent", repo.upstream["parent_url"]
+    existing = core.jj_facts.remote_url(repo.root, remote)
+    if existing and existing != url:
+        raise core.Failure(f"JJ remote {remote} points at a different repository")
+    if not existing:
+        core.jj_facts.run(repo.root, "git", "remote", "add", remote, url)
+    return core.jj_facts.fetch_branch(repo.root, repo.default, remote)
 
 
 def moved(core, repo, base, sha):
@@ -199,15 +199,24 @@ def moved(core, repo, base, sha):
     live = live_tip(core, repo)
     if live == base:
         return []
-    if core.git("merge-base", "--is-ancestor", base, live, check=False).returncode != 0:
+    if not core.jj_facts.is_ancestor(repo.root, base, live):
         return ["parent-rewritten"]
-    r = core.git("merge-tree", "--write-tree", live, sha, check=False)
-    if r.returncode not in (0, 1):
-        raise core.Failure(f"merge-tree: {r.stderr.strip()}")
-    if r.returncode == 1:
+    jj = core.jj_facts
+    merge = jj.run(repo.root, "new", "--no-edit", "--no-integrate-operation", live, sha)
+    created = re.search(r"^Created new commit \S+ ([0-9a-f]+) ", merge.stderr, re.M)
+    operation = re.search(r"^Operation left uncommitted because --no-integrate-operation was requested: ([0-9a-f]+)$",
+                          merge.stderr, re.M)
+    if not created or not operation:
+        raise core.Failure("JJ did not identify its unintegrated merge preview")
+    tree, op = created[1], operation[1]
+    preview = jj.run(repo.root, "--at-operation", op, "log", "--no-graph", "-r", tree,
+                     "-T", 'parents.map(|p| p.commit_id()).join(" ") ++ "\\n" ++ if(conflict, "conflict")').stdout
+    parents, _, conflict = preview.partition("\n")
+    if parents.split() != [live, sha]:
+        raise core.Failure("JJ merge preview did not use the verified parents")
+    if conflict == "conflict":
         return ["parent-conflicts"]
-    tree = r.stdout.split("\n")[0].strip()
-    left = [n for n in core.git("diff", "--name-only", "--no-renames", "-z", live, tree).stdout.split("\0") if n]
+    left = [name for name, *_ in jj.path_changes(repo.root, live, tree, operation=op)]
     # A fix always brings a test of its own, so one the parent made itself leaves only that.
     tests_only = all(core.TEST_FILE.search(n) for n in changed_files(core, base, sha))
     return ["already-fixed"] if not left or not tests_only and all(core.TEST_FILE.search(n) for n in left) else []
@@ -216,10 +225,7 @@ def moved(core, repo, base, sha):
 def live_tip(core, repo):
     """The parent's tip now, where its rules are read from."""
     if getattr(repo, "live", None) is None:
-        ref = f"refs/afg/live/{repo.default}"
-        plain(core, ref)
-        core.git("fetch", "--quiet", "--no-tags", repo.upstream["parent_url"], f"+refs/heads/{repo.default}:{ref}")
-        repo.live = core.git("rev-parse", ref).stdout.strip()
+        repo.live = fetch_parent(core, repo)
     return repo.live
 
 
@@ -238,21 +244,32 @@ def settings(core, mine):
 def blob_at(core, tip, path):
     """A rule file's text at the tip. A link to a folder is the text of every file in it."""
     at = resolved(core, tip, path)
-    rows = [x.partition("\t")[0].split(" ") for x in core.git("ls-tree", "-r", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0") if x]
+    jj = core.jj_facts
+    root = jj.workspace_root()
+    rows = jj.file_types(root, tip, at)
     if not rows:
         raise core.Failure(f"the rule file {path} cannot be read")
-    return "\n".join(core.git("cat-file", "blob", oid).stdout.replace("\r\n", "\n") for mode, kind, oid in rows if kind == "blob")
+    texts = []
+    for name, kind in rows.items():
+        if kind == "file":
+            texts.append(jj.run(root, "file", "show", "-r", tip, "--", jj.literal(name)).stdout)
+        elif kind == "symlink":
+            texts.append(jj.run(root, "debug", "object", "symlink", "-r", tip, "--", name).stdout.removesuffix("\n"))
+        elif kind == "conflict":
+            raise core.Failure(f"the rule file {name} is conflicted")
+    return "\n".join(text.replace("\r\n", "\n") for text in texts)
 
 
 def resolved(core, tip, path, hops=20):
     """Where a path leads at the tip, through linked files and folders inside the tree."""
     at = ""
     parts = path.split("/")
+    jj = core.jj_facts
+    root = jj.workspace_root()
     while parts:
         at = os.path.normpath(os.path.join(at, parts.pop(0)))
-        row = core.git("ls-tree", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0")[0]
-        if row.startswith("120000 "):
-            to = core.git("cat-file", "blob", row.split("\t")[0].split(" ")[2]).stdout
+        if jj.file_types(root, tip, at).get(at) == "symlink":
+            to = jj.run(root, "debug", "object", "symlink", "-r", tip, "--", at).stdout.removesuffix("\n")
             at = os.path.normpath(os.path.join(os.path.dirname(at), to))
             if os.path.isabs(to) or at.startswith("..") or not hops:
                 raise core.Failure(f"the rule file {path} points outside the project")
@@ -263,7 +280,7 @@ def resolved(core, tip, path, hops=20):
 def rule_files(core, repo):
     """[(path, text)] for every file that says how to contribute, at the parent's tip or inherited from its organization."""
     up, tip = repo.upstream, live_tip(core, repo)
-    names = [n for n in core.git("ls-tree", "-r", "-z", "--full-tree", "--name-only", tip).stdout.split("\0") if n and RULE_FILE.search(n)]
+    names = [n for n in core.jj_facts.file_types(repo.root, tip) if RULE_FILE.search(n)]
     out = [(n, blob_at(core, tip, n)) for n in names]
     try:
         profile = core.gh_json("api", f"repos/{up['parent']}/community/profile").get("files") or {}
@@ -381,8 +398,9 @@ def refusal(rows, job, same=()):
 def touching(core, rows, base, sha, same):
     """Other jobs whose commits made the same change, or touched the same files."""
     mine, names, out = core.change_of(base, sha), changed_files(core, base, sha), set()
+    root = core.jj_facts.workspace_root()
     for r in rows:
-        if r["event"] == "adopt" and r.get("sha") and core.git("cat-file", "-e", r["sha"], check=False).returncode == 0:
+        if r["event"] == "adopt" and r.get("sha") and core.jj_facts.known(root, r["sha"]):
             if core.change_of(base, r["sha"]) == mine if same else names & changed_files(core, base, r["sha"]):
                 out.add(r["job"])
     return out
@@ -432,7 +450,8 @@ def job_reasons(core, repo, policy, rows, a):
 def beside(core, repo, sha):
     """Heads of this account's open PRs that this commit builds on. Their commits are published already."""
     return [p["headRefOid"] for p in own_prs(core, repo) if p["headOwner"] == repo.login
-            and core.SHA.match(p["headRefOid"]) and core.git("merge-base", "--is-ancestor", p["headRefOid"], sha, check=False).returncode == 0]
+            and core.SHA.match(p["headRefOid"]) and core.jj_facts.known(repo.root, p["headRefOid"])
+            and core.jj_facts.is_ancestor(repo.root, p["headRefOid"], sha)]
 
 
 def failing_at(core, repo, sha):
@@ -491,8 +510,9 @@ def observe(core, repo, policy, rows):
 # --- duplicates -----------------------------------------------------------------
 
 def changed_files(core, base, sha):
-    mb = core.git("merge-base", base, sha).stdout.strip()
-    return {n for n in core.git("diff", "--name-only", "--no-renames", "-z", mb, sha).stdout.split("\0") if n}
+    root = core.jj_facts.workspace_root()
+    mb = core.jj_facts.fork_point(root, base, sha)
+    return {name for name, *_ in core.jj_facts.path_changes(root, mb, sha)}
 
 
 def found(core, repo, terms, files):
@@ -623,7 +643,7 @@ def names_model(text):
 
 
 def message_reasons(core, base, sha, origin, but=()):
-    text = core.git("log", "--format=%B", f"{base}..{sha}", *[f"^{x}" for x in but]).stdout
+    text = core.jj_facts.description_range(core.jj_facts.workspace_root(), base, sha, but)
     out = text_reasons(text, origin)
     if re.search(r"^signed-off-by:", text, re.I | re.M):
         # Only a person can certify where a change came from.
@@ -707,7 +727,7 @@ def proof_reasons(core, repo, policy, rows, job_id, sha):
     change = core.diff_facts(repo, base, sha, policy)
     if change["hard"] or change["major"]:
         out.append("hard-limit")
-    if any(re.match(r"(?i)\.(context|compound-engineering)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
+    if any(re.match(r"(?i)\.(context|rocketclaw|tmp)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
         # What a run plans or learns is not the project's.
         out.append("private-text")
     out += moved(core, repo, base, sha)
@@ -741,7 +761,7 @@ def cmd_reproduce(core, a, repo):
     if core.stops(policy, core.diff_facts(repo, base, sha, policy), False):
         return core.deny("hard-limit")
     names = changed_files(core, base, sha)
-    gone = set(core.git("diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", base, sha).stdout.split("\0"))
+    gone = {name for name, _, mode, *_ in core.jj_facts.path_changes(repo.root, base, sha) if mode == "000000"}
     tests = sorted(n for n in names - gone if core.TEST_FILE.search(n.lower()))
     if not tests or len(tests) == len(names):
         return core.deny("no-test-in-change" if not tests else "no-fix-in-change")
@@ -750,21 +770,23 @@ def cmd_reproduce(core, a, repo):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, core.interrupted)
     tmp, proc = core.short_temp_dir("afg-check-"), None
-    tree, ran = os.path.join(tmp, "tree"), []
+    ran, workspaces = [], []
     env = core.scrubbed_env(tmp)
-
-    def at(cwd, *args):
-        p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd, env=env, capture_output=True, text=True)
-        if p.returncode != 0:
-            raise core.Failure(f"git {args[0]}: {p.stderr.strip()}")
     try:
         with core.machine_turn(repo, a.token, core.MACHINE_WAIT):
-            at(repo.main, "worktree", "add", "--quiet", "--detach", tree, base)
             for step in ("tip", "tests", "all"):
-                if step == "all":
-                    at(tree, "reset", "--quiet", "--hard", sha)
-                elif step == "tests":
-                    at(tree, "checkout", "--quiet", sha, "--", *[f":(top,literal){t}" for t in tests])
+                tree = os.path.join(tmp, f"tree-{step}")
+                start = sha if step == "all" else base
+                name = core.jj_facts.add_check_workspace(repo.root, tree, start)
+                if step == "tests":
+                    workspaces.append((tree, name, start))
+                    core.jj_facts.run(tree, "restore", "--from", sha, "--into", "@", "--",
+                                      *(core.jj_facts.literal(test) for test in tests), snapshot=True)
+                    # Set the seeded tests as the baseline for this isolated step.
+                    core.jj_facts.run(tree, "new", snapshot=True)
+                    workspaces[-1] = (tree, name, core.jj_facts.revision(tree, "@-"))
+                else:
+                    workspaces.append((tree, name, start))
                 out = os.path.join(tmp, f"log-{step}")
                 with open(out, "wb") as log:
                     proc = subprocess.Popen(a.run, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -779,8 +801,15 @@ def cmd_reproduce(core, a, repo):
     finally:
         if proc is not None:
             core.kill_group(proc)
-        core.git("worktree", "remove", "--force", tree, cwd=repo.main, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        for tree, name, start in workspaces:
+            try:
+                core.jj_facts.remove_check_workspace(repo.root, tree, name, start)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"Retained reproduction scratch: {error}", file=sys.stderr)
+        if any(name.startswith("tree-") for name in os.listdir(tmp)):
+            print(f"Retained reproduction scratch: {tmp}", file=sys.stderr)
+        else:
+            shutil.rmtree(tmp, ignore_errors=True)
     (_, bare), (before, then), (after, now_) = ran
     bad = [r for r, on in (("not-the-tests", a.expect in bare), ("does-not-fail-first", before in (0, "timeout") or a.expect not in then),
                            ("does-not-pass-after", after != 0 or a.expect in now_)) if on]

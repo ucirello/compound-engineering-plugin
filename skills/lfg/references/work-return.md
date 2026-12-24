@@ -8,7 +8,9 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+Only `prefer` allows `ce-work` to fall back to native execution. When a `require` route is unavailable, `ce-work` reports incomplete execution rather than substituting a route. Treat that outcome as terminally blocked before evidence reconciliation. Also block an ostensibly complete `require` return if the reported execution does not satisfy the requested route or required model. Record and report the requested and actual route and model (including when none ran), the reported reason, and any recovery facts. Do not rerun implementation, weaken the binding, or ship any partial work.
+
+A valid `status: complete` from a `prefer` fallback may continue to step 3 exactly once after prominently disclosing the requested and actual route and model and `fallback_reason` to the user. The fallback itself does not trigger another implementation invocation.
 
 ## What `status: complete` must carry
 
@@ -18,7 +20,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, verify the return's `changed_files` against the implementation commits and JJ working-copy diff so files added by this run are in scope for review. If run-owned edits are still uncommitted, use [Compose and commit owned changes](review-followup.md#compose-and-commit-owned-changes) to commit just those edits and continue. The message describes the implemented work and its purpose.
 
 ## Verification evidence
 
@@ -28,4 +30,4 @@ Also read `settled_decision_conflicts` from the return: blocker-routed entries a
 
 ## The one recovery invocation
 
-If `behavior_change: true` but `verification_evidence` is missing or too vague to tell how behavior was protected, invoke `ce-work` one more time in recovery mode. Reuse the same `implementation_engine:<compact-json>` carrier when one existed and keep the same plan path. With a safe non-null `run_id`, add `implementation_run:<safe-id>` with that exact value from the first return. When `actual_route` is `native` and `run_id` is `null`, repeat the original ce-work invocation once without an `implementation_run:` carrier; this preserves the pre-existing native idempotency/evidence-reconciliation path. A non-native return without a safe run id remains blocked instead of attempting discovery or a second implementation. Do not prompt the user and do not alter the plan path or engine carrier; this is evidence reconciliation, not a fresh dispatch. The recovery relies on ce-work's reconciliation path to inspect the already-implemented work, fill the missing evidence, and return without reimplementing. If the second return still lacks coherent verification evidence, stop as blocked and report the missing fields instead of continuing to simplify/review/ship.
+Only after a `status: complete` return passes the route gate above, if `behavior_change: true` but `verification_evidence` is missing or too vague to tell how behavior was protected, invoke `ce-work` one more time in recovery mode. Reuse the same `implementation_engine:<compact-json>` carrier when one existed and keep the same plan path. With a safe non-null `run_id`, add `implementation_run:<safe-id>` with that exact value from the first return. When `actual_route` is `native` and `run_id` is `null`, repeat the original ce-work invocation once without an `implementation_run:` carrier; this preserves the pre-existing native idempotency/evidence-reconciliation path. A non-native return without a safe run id remains blocked instead of attempting discovery or a second implementation. Do not prompt the user and do not alter the plan path or engine carrier; this is evidence reconciliation, not a fresh dispatch. The recovery relies on ce-work's reconciliation path to inspect the already-implemented work, fill the missing evidence, and return without reimplementing. If the second return still lacks coherent verification evidence, stop as blocked and report the missing fields instead of continuing to simplify/review/ship.

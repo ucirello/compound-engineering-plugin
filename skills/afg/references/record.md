@@ -89,7 +89,7 @@ A fresh subagent that did not write the draft judges what the script cannot. Its
 
 For a quote from a saved copy it opens the original at `where` and says whether the copy matches. Where a term has `acted`, it checks that the repository does what `acted` says. It checks `speakers` against the owner and those trusted accounts. It returns one verdict per term: holds, fails with the reason, or could not be checked, with what it could not open or tell.
 
-A receipt that fails is removed or moved to `context`. Its term takes the status the remaining receipts support, or becomes a gap. The script and the reader then check what changed. A term whose first receipt could not be checked is asked, not filled in. Only where the host has no fresh subagent does this run stand in for that reader: re-open each of those quotes yourself, answer the same questions, and tell the owner that no independent reader checked the draft.
+A receipt that fails is removed or moved to `context`. Its term takes the status the remaining receipts support, or becomes a gap. The script and the reader then check what changed. A term whose first receipt could not be checked is asked, not filled in. This skill requests a fresh native OpenCode subagent; apply the delegation, model and depth rules in `references/run.md`. If a fresh reader cannot start, re-open each quote yourself, answer the same questions, and tell the owner why no independent reader checked the draft.
 
 ## What the owner sees and is asked
 
@@ -103,8 +103,8 @@ Record each answer on the term or gap it answers: add an `answered` field that h
 
 ## Where receipts live
 
-Receipts stay out of `compound.yaml`. The draft and the saved copies live where git ignores them. That is `.context/compound-engineering/afg/record/` in the repository's main checkout when git ignores that folder, and otherwise a private folder outside any checkout. Never edit an ignore file to make room for them.
+Receipts stay out of `compound.yaml`. Keep the draft and saved copies in the default workspace's private `.tmp/rocketclaw/afg/record/` only after verifying that JJ ignores that location. If it is not ignored or privacy cannot be verified, stop before saving any private receipt and report the blocker. Never edit an ignore file to make room for them.
 
-A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when the draft, or the saved copy the quote came from, sits where git could commit it.
+A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when the draft, or the saved copy the quote came from, sits where JJ could commit it.
 
 Once the owner has approved the contract, `contract.py receipts --file <draft> --public` writes the copy that is safe to share. It writes that copy as `welcome.receipts.json`, beside `compound.yaml`, and prints its name as `wrote`. In that copy a private receipt keeps its `where`, `who` and `when` and loses its `quote`. Every other field is copied as it was written. Write `says`, `acted`, `differs` and a gap's `ask` in the run's own words, so that the copy repeats none of a private quote's words. That copy is the only receipts file that is ever committed.

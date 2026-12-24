@@ -8,7 +8,7 @@
     "voice": {
       "type": "string",
       "minLength": 1,
-      "description": "Short identity for the peer voice; the worker namespaces it to the provider."
+      "description": "Short peer voice label. The caller attributes the voice using native session receipts."
     },
     "position": {
       "type": "string",

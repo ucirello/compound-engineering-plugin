@@ -2,6 +2,12 @@
 
 ## Success Output
 
+### Full capture delegated by an interactive parent
+
+Before the terminal signal, the child reports the source session provenance, coverage limitations, written paths (including the learning path or `none`), and any applicable consent-gated follow-ups. For a discoverability gap, include the instruction file and proposed line. For an eligible prescriptive capture, list applicable writable Compound Pack destinations under the assembly rules, along with any manual upstream destination. The child does not ask questions or apply these optional interactive changes.
+
+The parent relays the child's report and links the resulting document, or reports the child's skip/failure when there is no document. Surface the eligible discoverability or Compound Pack offers to the user for explicit consent. Do not run another Full pass, rewrite the completed document, or apply optional edits as part of relaying the result. If delegation was blocked before launch and Lightweight ran, use its report with the concrete blocker class and same-session retry.
+
 **User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
 
 ### Non-interactive mode
@@ -74,7 +80,7 @@ Research Results:
   ✓ Classified: performance_issue in background_job (component from corpus), category: performance-issues/
   ✓ Drafted: 3 code fixes, prevention strategies
   ✓ Related Docs Finder: 2 related issues
-  ✓ Session History: 3 prior sessions on same branch, 2 failed approaches surfaced
+  ✓ Session History: 3 prior sessions matched the task bookmark, 2 failed approaches surfaced
 
 Grounding Validation:
   ✓ Mechanical check: 14 paths, 2 SHAs, 3 links checked — 1 flag annotated as historical

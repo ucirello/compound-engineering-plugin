@@ -5,6 +5,7 @@ node_modules/
 .codex/
 todos/
 .worktrees
+/.tmp/
 .context/
 .claude/worktrees/
 __pycache__/

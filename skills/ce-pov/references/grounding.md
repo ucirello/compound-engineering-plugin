@@ -10,26 +10,33 @@ Dispatch is tiered by task shape, never hardcoded to a model name:
 - **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
 - **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+If the user's or project's active instructions or the live prompt name a model by tier, prompt-asset name, or dispatch group, prefer that model over the role configuration and the default tier. Use the named model only through a permitted native route. If selecting it would require an override the host does not permit, use a configured or inherited model that already satisfies the requirement; otherwise report the required model coverage incomplete. Without a named model, the configured role takes precedence over the default tier.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+**Native delegation and model permission.** This skill explicitly requests native OpenCode subagents for the scout work below when bounded direct reads are insufficient. This qualifies where the host allows a user- or skill-requested delegation, but does not override an unconditional restriction or denial. Discover actual native models and variants before setting a model where permitted. Where only overrides are restricted, keep the tier's read budgets and use the inherited model when suitable; report a required model that could not run. Delegation permission and model override permission are separate.
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+When dispatch fails, check whether an agent launched and report the actual error. Correct a bad launch argument once, and leave an accepted capacity-queued job queued rather than duplicating it. Distinguish a nesting/depth limit, denied delegation, refused model override, and an unavailable native tool. Respect all restrictions. When the evidence task itself is permitted, gather that scout's bounded evidence inline if native delegation cannot run; keep the evidence floors and mark the lost delegated coverage and any remaining gap.
 
-Create the scratch dir once, and reuse the echoed path for every scout this run:
+**Discover configured depth.** Use `opencode debug paths` to identify the active config paths. When authorized to query the active OpenCode API, URL-encode the target absolute workspace (or project folder) as the value of `location[directory]` and run `opencode api get "/api/config?location%5Bdirectory%5D=$encoded_directory"`. The response is an array of config sources. Match each applicable document by its exact path and read its `info.experimental.subagent_depth`; among applicable documents defining a value, use the one with highest OpenCode precedence. A packaged config does not merge into the consuming project merely because its skills are loaded. If source, precedence, or value cannot be established, record configured depth as unverified; do not infer a default. Configured depth is not remaining nesting capacity: use the host's actual nesting/permission state and any native dispatch error to establish whether a child can run.
+
+Create the scratch directory once under the verified absolute JJ workspace root, or the absolute project folder without JJ. Reuse the resulting path across scouts and panel rounds:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+scratch_parent="$workspace_root/.tmp"
+if [ -L "$scratch_parent" ]; then
+  echo "unsafe scratch parent: $scratch_parent" >&2
+  exit 1
+fi
+umask 077
+mkdir -p "$scratch_parent" || exit 1
+if [ -L "$scratch_parent" ] || [ ! -O "$scratch_parent" ] || [ ! -w "$scratch_parent" ]; then
+  echo "scratch parent is not a writable local directory owned by this user: $scratch_parent" >&2
+  exit 1
+fi
+SCRATCH_DIR="$(mktemp -d "$scratch_parent/ce-pov-XXXXXXXX")" || exit 1
+printf '%s\n' "$SCRATCH_DIR"
 ```
+
+If private local scratch cannot be created, use permitted bounded inline evidence and report the affected dossier or panel as unavailable when it requires scratch. Never use host-wide temporary storage.
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 

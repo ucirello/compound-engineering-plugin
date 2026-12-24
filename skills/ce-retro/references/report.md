@@ -18,4 +18,4 @@ Cite session ids and paraphrase. Never quote transcript text.
 
 ## No-user branch
 
-When no user can answer, or the ledger cannot be written, write the ranked candidates, each with its evidence, proof, fix, and owner, to `candidates.md` in the run's scratch directory. Report coverage, each rule's verdict for an instruction audit, and that file's path. Apply nothing and record nothing. When the ledger could not be written, also say how to rerun with access to it.
+When no user can answer, or the ledger cannot be written, write the ranked candidates, each with its evidence, proof, fix, and owner, to `candidates.md` in the run's scratch directory. Report coverage, each rule's verdict for an instruction audit, and that file's path. If private scratch is unavailable, report the blocker and the in-context findings directly. Apply nothing and record nothing. When the ledger could not be written, also say how to rerun with access to it.

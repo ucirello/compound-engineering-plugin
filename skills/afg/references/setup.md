@@ -2,7 +2,9 @@
 
 Interactive only. This is the payer's own setup, once, on one machine: how many tokens to spend, on which repositories, and when. It changes no repository and decides nothing that happens inside one. A repository's own settings are `references/welcome.md`.
 
-Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.compound-engineering/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+Use one question at a time, through the host's blocking question tool as `references/welcome.md` describes. With `~/.rocketclaw/afg/budget.yaml` present, show it and ask only about what the user wants to change. Offer answers from what is there: the repositories on the board, their contracts, and the schedules the host already has.
+
+Native delegation needs effective `experimental.subagent_depth` of at least `3`. Use `opencode debug paths` or `opencode debug paths config` to identify the user configuration, normally `~/.config/opencode/opencode.json`. Merge the setting into the existing JSON or JSONC file, preserving unrelated keys, sibling `experimental` settings, and any higher integer; do not create a competing file. Installing the plugin does not merge its packaged default, and higher-precedence configuration must not lower it.
 
 ## Questions
 
@@ -12,7 +14,7 @@ Use one question at a time, through the host's blocking question tool as `refere
 4. **How much at once.** Tokens and hours for one grant (default two hours), and jobs at a time (default 1).
 5. **How many questions may wait for the user** (default 5). At that many, only work that merges by itself is granted.
 
-Write `~/.compound-engineering/afg/budget.yaml`:
+Write `~/.rocketclaw/afg/budget.yaml`:
 
 ```yaml
 budget: 1

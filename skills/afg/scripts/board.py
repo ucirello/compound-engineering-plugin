@@ -5,9 +5,9 @@ Derived each time from GitHub and each repository's ledger, so nothing has to be
 remembered to be found. With each repository comes its trail of the last week: what its
 runs chose, what no audit covered, what an audit led a run to correct, and what a reader
 flagged. Reads only; writes the registry and the board:
-  ~/.compound-engineering/afg/repos.json   where afg has run
-  ~/.compound-engineering/afg/board.json   the board
-  ~/.compound-engineering/afg/board.md     the same, for a person
+  ~/.rocketclaw/afg/repos.json   where afg has run
+  ~/.rocketclaw/afg/board.json   the board
+  ~/.rocketclaw/afg/board.md     the same, for a person
 
   board.py              register this repository, rebuild, print what needs a next step here
   board.py --all        rebuild and print every repository
@@ -25,14 +25,17 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import autonomous  # noqa: E402  the file beside this one
+import jj_facts  # noqa: E402
 
-HOME = os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
+HOME = os.path.join(os.environ.get("ROCKETCLAW_HOME") or os.path.expanduser("~/.rocketclaw"), "afg")
 STALE_HOURS = 6
 
 
 def run(args, cwd):
     try:
-        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        cwd = jj_facts.workspace_root(cwd)
+        env = jj_facts.gh_env(cwd) if args[0] == "gh" else None
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout if p.returncode == 0 else None
@@ -48,20 +51,25 @@ def read(path, default):
 
 def write(path, text):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=jj_facts.local_temp())
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
 
 
 def main_checkout(cwd):
-    out = run(["git", "worktree", "list", "--porcelain"], cwd)
-    first = (out or "").split("\n")[0]
-    return os.path.realpath(first[len("worktree "):]) if first.startswith("worktree ") else None
+    try:
+        return jj_facts.main_checkout(jj_facts.workspace_root(cwd))
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def origin(path):
-    url = (run(["git", "config", "--get", "remote.origin.url"], path) or "").strip()
+    url = jj_facts.remote_url(path)
     name = url.split("github.com", 1)[-1].lstrip(":/") if "github.com" in url else ""
     return name[:-4] if name.endswith(".git") else name.rstrip("/") or None
 
@@ -77,7 +85,7 @@ def hours(iso):
 def ledger(path):
     rows = []
     try:
-        with open(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(path, ".context", "afg", "ledger.jsonl"), encoding="utf-8") as f:
             for line in f:
                 try:
                     rows.append(json.loads(line))
@@ -90,7 +98,7 @@ def ledger(path):
 
 def ignored_checks(path, default):
     """The checks the repository's own settings say do not count, in the script's one-line or list form."""
-    text = run(["git", "show", f"origin/{default}:.compound-engineering/config.yaml"], path) or ""
+    text = jj_facts.contents(path, jj_facts.remote_bookmark(default), ".rocketclaw/config.yaml").stdout
     out, inside = set(), False
     for raw in text.splitlines():
         if raw.startswith("autonomous_ignored_checks:"):
@@ -142,9 +150,9 @@ def waiting(path, rows):
         repo = autonomous.Repo()
         if not repo.upstream:
             # Main as last fetched: a board only reads, and `render` says so.
-            repo._tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.default}").stdout.strip()
+            repo._tip = jj_facts.revision(path, jj_facts.remote_bookmark(repo.default))
             if repo.onto != repo.default:
-                repo._land_tip = autonomous.git("rev-parse", "--verify", f"refs/remotes/origin/{repo.onto}").stdout.strip()
+                repo._land_tip = jj_facts.revision(path, jj_facts.remote_bookmark(repo.onto))
         return autonomous.waiting(repo, rows)
     except (autonomous.Failure, OSError, KeyError, TypeError, ValueError, AttributeError):
         return set()
@@ -221,7 +229,7 @@ def look(path):
         out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
                              "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else promise(p) + p["recommend"], "idle_hours": hours(p["at"])})
-    state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
+    state = read(os.path.join(path, ".context", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
@@ -293,7 +301,7 @@ def main():
     here = main_checkout(os.getcwd())
     if a.forget:
         repos = [p for p in repos if p != os.path.realpath(a.forget)]
-    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
+    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "afg")):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
     old = {r["path"]: r for r in read(os.path.join(HOME, "board.json"), {}).get("repos", [])}

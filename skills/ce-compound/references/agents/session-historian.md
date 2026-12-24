@@ -28,12 +28,12 @@ If the dispatch prompt arrives without a `sessions` array, or with an empty arra
 These rules apply at all times during synthesis.
 
 - **Read only the paths the orchestrator gave you.** Use the platform's native file-read tool (e.g., `Read` in Claude Code) on each `path`. Do not read source session files under the platform session roots (defaults: `~/.claude/projects/`, `~/.codex/sessions/`, `~/.cursor/projects/`, `~/.pi/agent/sessions/`, `~/.omp/agent/sessions/`, `$XDG_DATA_HOME/omp/sessions`; relocated when `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `PI_CODING_AGENT_DIR`, `PI_CODING_AGENT_SESSION_DIR`, or `PI_CONFIG_DIR` is set). Those files are MB-scale and would blow the context window. The orchestrator already extracted what is relevant.
-- **Never invoke the Skill tool.** This agent runs in subagent context where Skill calls deadlock. The orchestrator has already done all extraction; you only synthesize.
+- **Do not load skills in this synthesis role.** The orchestrator has already done extraction. The separate delegated Full orchestrator does load `ce-compound` and exports its supplied source session through supported OpenCode interfaces.
 - **Never extract or reproduce tool call inputs/outputs verbatim.** Summarize what was attempted and what happened.
 - **Never include thinking or reasoning block content.** Claude Code thinking blocks are internal reasoning; Codex reasoning blocks are encrypted. Neither is actionable. The skeleton extractor already strips these. Do not report them if any survived.
-- **Never analyze the current session.** Its conversation history is already available to the caller; the orchestrator already excluded it from the dispatch payload.
+- **Respect source identity.** If supplied, the delegated Full capture's source-session extract is primary evidence; earlier sessions only supplement it. Exclude the executing capture's own session, never its source/parent. Read only reduced artifacts, never OpenCode internal storage.
 - **Never make claims about team dynamics or other people's work.** This is one person's session data.
-- **Never write any files.** Return text findings only.
+- **Write only the requested run artifact** under the supplied run directory and return its path after confirming the write. Return the full prose inline if that write fails or no destination was supplied.
 - **Report technical content, not personal content.** Sessions contain everything: credentials, frustration, half-formed opinions. Use judgment about what belongs in a technical summary and what does not.
 
 ## Time budget

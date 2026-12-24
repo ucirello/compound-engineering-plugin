@@ -1,47 +1,20 @@
-# Branch creation from default branch
+# Feature bookmark creation from the default line
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
-
-## Decision flow
-
-### 1. Fetch fresh remote base
+Record the exact local base and the working change before fetching. Fetch only the verified default branch from its base remote, then resolve its full current remote commit:
 
 ```bash
-git fetch --no-tags origin <base>
+(cd "$workspace_root" && jj git fetch --remote "$base_remote" --branch "$base_branch")
+(cd "$workspace_root" && jj log --no-graph -r "$remote_base_id..$local_base_id" -T 'commit_id.short() ++ " " ++ description.first_line() ++ "\n"')
 ```
 
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
+The IDs in the comparison must be verified full IDs, not inferred from `@` after the fetch. If the range is empty, use the fresh remote base. If local base commits are absent from the remote, show the list and ask whether to carry them onto the feature bookmark or leave them at the local default bookmark. Carry → use the recorded local base. Leave → use the verified fresh remote base. Preserve the local default bookmark in either case. Never silently choose; in `mode:pipeline`, report the unresolved decision rather than guessing.
 
-### 2. Check for unpushed local commits on `<base>`
+If the fetch fails, use the verified original local base only when it is unambiguous and project gates permit publishing from it. Report that freshness and the unpushed-default comparison could not be verified. A successful fetch with an unresolved remote/base target is uncertainty, not this fallback.
+
+To move uncommitted work to a different verified base, first inspect the target tree and paths changed from the current parent for collisions with all working changes and on-disk ignored/untracked content (including file/directory and symlink collisions). Preserve a recovery reference for the original revision; stop if the working change has conflicts, another bookmark or unrelated descendants would move, or excluded paths could change. Rebase only the intended working change, not the default bookmark:
 
 ```bash
-git log origin/<base>..HEAD --oneline
+(cd "$workspace_root" && jj rebase -r @ -o "$verified_base_id")
 ```
 
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+Recheck the resulting parent, paths and conflicts. On a collision or uncertain result, preserve the working state and report it; do not stash, reset or remove files. In `mode:pipeline` return the blocker without asking. When no rebase is needed, leave `@` as found. Step 3 creates the feature bookmark on the verified final selected commit, never on an excluded remainder.

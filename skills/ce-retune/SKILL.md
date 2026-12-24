@@ -21,12 +21,12 @@ A corpus that degrades on a new model is a measurement problem before it is a wr
 This skill cannot run without a way to observe behavior. Check for all three, and name whichever is missing:
 
 1. **A run archive or a harness that produces one** — per-run logs carrying the tool-call trace, a terminal marker, token counts, and the final message.
-2. **A build selector** — the harness can point a run at a specific source checkout of the corpus (a `--plugin-dir`-style override, a configurable skills path, an env var), so two builds are comparable under one runner.
+2. **A build selector** — use the arm's own OpenCode project and configuration to load its corpus, or a supported skills-path override, so two builds are comparable under one runner. Verify the actual selected build from the finished artifact, as described in `references/noise-floor.md`.
 3. **A repeatable task** the corpus actually executes end to end.
 
 If any is missing, **stop and say so**, naming what to build. Do not fall back to a static audit and present it as retuning: an audit can say what looks cuttable and never whether cutting helped. An audit-only pass is a legitimate thing to want; it is a different request.
 
-State the target model and the harness you found before continuing.
+Resolve the target model against OpenCode's available models (`opencode.models` if exposed, otherwise `opencode models`). State the exact model and settings and the benchmark runner you found before continuing. Use native OpenCode for measured runs; an existing benchmark harness can supply tasks, select builds, and capture evidence if it drives OpenCode and passes the gate above. Do not substitute a different model or runner for a missing required capability.
 
 ## The phases
 

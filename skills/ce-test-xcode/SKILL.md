@@ -9,6 +9,8 @@ disable-model-invocation: true
 
 Build and exercise an iOS app on a simulator, preserving screenshots, logs, human-verification results, and failures as evidence for the user.
 
+Run only when explicitly invoked by the user.
+
 **Done:**
 
 - A completed run reports overall `PASS`, `FAIL`, or `PARTIAL` plus project, scheme, simulator, build result, per-surface `PASS` / `FAIL` / `SKIP`, console errors, human checks, and residual failures.

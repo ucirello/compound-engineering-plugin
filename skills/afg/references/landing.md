@@ -29,6 +29,8 @@ For what only a person may land, finish it as above, then `page --pr <n>` or `pa
 
 `test`, `review`, `rule` and `guard` take `--sha` in place of `--pr`; then `direct --sha <sha> --job <id>`. When the tip moves first (`base-moved`), have the worker rebase, adopt the new commit under the same job, and repeat. One job lands one commit; with `autonomous_merge_method: merge`, that commit sits on the tip and the adopted `<sha>` is the `--no-ff` merge of it. Below level `merge`, keep the branch unpublished and park `commit:<sha>`, naming the branch.
 
+The direct push requires the existing tracked landing bookmark to point at the verified head. When it does not, report the blocker rather than move an unrelated bookmark. If the exact verified PR head is unavailable locally, report missing coverage instead of substituting another ref or crediting receipts for another commit.
+
 Base independent commits on the tip, not on each other: their reviews run at once and carry over as the others land. Stack only a commit that needs the one below, because a fix below voids every review above.
 
 ## Guards

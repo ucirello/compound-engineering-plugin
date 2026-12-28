@@ -2,6 +2,8 @@
 
 This reference covers how residual actionable findings are filed in the project's tracker. Loaded by caller workflows (for example `ce-work` Residual Work Gate, or `lfg` residual handling), not by `ce-code-review`, which stops after the report.
 
+Run every repository-scoped `gh` probe and mutation below from the intended absolute workspace root: `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`.
+
 ---
 
 ## Execution Modes

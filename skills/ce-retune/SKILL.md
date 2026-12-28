@@ -21,7 +21,7 @@ A corpus that degrades on a new model is a measurement problem before it is a wr
 This skill cannot run without a way to observe behavior. Check for all three, and name whichever is missing:
 
 1. **A run archive or a harness that produces one** — per-run logs carrying the tool-call trace, a terminal marker, token counts, and the final message.
-2. **A build selector** — the harness can point a run at a specific source checkout of the corpus (a `--plugin-dir`-style override, a configurable skills path, an env var), so two builds are comparable under one runner.
+2. **A build selector** — the harness can point a run at a specific source workspace of the corpus (for example, a configurable skills path or an environment variable), so two builds are comparable under one runner.
 3. **A repeatable task** the corpus actually executes end to end.
 
 If any is missing, **stop and say so**, naming what to build. Do not fall back to a static audit and present it as retuning: an audit can say what looks cuttable and never whether cutting helped. An audit-only pass is a legitimate thing to want; it is a different request.
@@ -39,4 +39,4 @@ Before assessing whether the registered bar is met or interpreting its results, 
 3. **Audit the corpus adversarially** — `references/corpus-audit.md`. One agent per skill proposes cuts; a second per skill does the opposite and defends the existing prose. **The two passes require independent contexts.** If the host exposes no way to run them as separate agents, report that as a blocker and stop the audit — do not argue both sides in one context and present the result as an audit.
 4. **Cut in surgical passes**, one problem per agent — `references/cut-passes.md`, and `references/halt-taxonomy.md` when the symptom is stalling, halting, or a run that ends while naming work it did not do. Two rules bound every pass, whatever class it is cutting. **Never edit a test to make a suite green**: a removed string a test pins is a finding to report, not a test to weaken. And **not every stop is the enemy.** Some workflows exist to stop and ask; that is the product. Sort every stop by who is actually on the other side before touching it. `references/halt-taxonomy.md` carries the screens that decide, so read them before cutting any stop.
 5. **Measure, then let the failure choose the next fix** — `references/cut-passes.md` again for what each failure site means and for auditing the phases the instrument never enters. Loop 4 and 5 until the registered bar clears. Then stop; a bar cleared is done. Also report what stayed unmeasured: a cleared bar never implies coverage it does not have.
-6. **Ship** — `references/cut-passes.md` carries what the commits and the write-up must preserve.
+6. **Ship** — `references/cut-passes.md` carries what the commits and the write-up must preserve, and how to retire authorized run-owned workspaces after their evidence and recovery references are safe.

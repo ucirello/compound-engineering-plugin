@@ -57,6 +57,8 @@ The lead agent decides which findings to act on, groups the work, reviews the di
 
 Dispatch file-grouped subagent batches when fixes need code you have not read, or when fixes on disjoint files form a real parallel wave. Apply every other fix in this context: one whose code is already in your context from this session's work, or a small region you can read without materially growing this context. The lead agent stays active through tests, commits, and the handoff, so loading many cited files here is the cost delegation avoids.
 
+Use native subagents under `references/execution-strategy.md`: this dispatch instruction satisfies a user-or-loaded-skill delegation rule, but not an unconditional prohibition. Check tool availability, model override authority and nesting depth separately; use a suitable inherited model when overrides are forbidden. If dispatch fails, use the permitted inline route and report any independent coverage requirement that remains unfulfilled.
+
 **Batching (primary rule: group by file):**
 
 1. Sort applicable findings by severity (P0 first).
@@ -69,9 +71,9 @@ Dispatch file-grouped subagent batches when fixes need code you have not read, o
 - Work through assigned `#` in severity order; at each `file:line`, skip with a one-line reason if evidence no longer matches
 - Follow the review and permission rules above; choose technical fixes from project evidence and return decisions that still need the user
 - Do not re-run `ce-code-review`
-- Shared-directory fallback: do not stage or commit; return which `#` were applied or skipped and which files changed
+- Shared-directory fallback: do not change JJ revisions or commit; return which `#` were applied or skipped and which files changed
 
-**After inline fixes and after each wave:** orchestrator reviews diffs (scope = assigned `#` only), runs tests (`requires_verification: true` on any applied finding → at least targeted tests; multi-file → broader suite), commits (`fix(review): apply findings #…`) unless worktree-isolated subagents merge per Phase 1. Repeat until all batches complete.
+**After inline fixes and after each wave:** the orchestrator inspects the actual diff for the assigned findings, runs targeted tests for `requires_verification: true` (broader suite for multi-file fixes), and owns the scoped canonical commits, including isolated results. Read and apply the full commit composition instructions and Go source excerpt in `references/implementation-loop.md` here too. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Read several full descriptions from the verified task history; repository syntax wins. Preserve the applied finding IDs as semantic context without prescribing message syntax. Repeat until all batches complete.
 
 ### Summary (required)
 

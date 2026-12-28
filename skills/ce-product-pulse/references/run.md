@@ -2,11 +2,11 @@
 
 Required read before dispatching any query.
 
-Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran, re-apply the ordinary-key cascade (local then tracked) so edits accepted during its review step are picked up.
+Before dispatching, make sure the `pulse_*` values in hand are current: if the interview just ran, re-apply the ordinary-key cascade (local then tracked) so edits accepted during its review step are picked up. Without a resolved workspace, use the reviewed interview answers for the current run.
 
 ## Dispatch
 
-Run these in **parallel** (different tools, no shared load):
+Use OpenCode's native read-only source tools. Run these in **parallel** (different tools, no shared load):
 
 - Product analytics query (primary event count, value-realization count, completions, conversion ratios) over the window
 - Application tracing query (error counts by category, latency distribution, top error signatures) over the window
@@ -37,7 +37,7 @@ Keep the total to 30-40 lines. If a section is thin, leave it thin; do not pad.
 
 ## Write and surface
 
-Save to `<root>/pulse-reports/YYYY-MM-DD_HH-MM.md` using the local time of the run. Create `<root>/pulse-reports/` if it does not exist.
+Save to `<root>/pulse-reports/YYYY-MM-DD_HH-MM.md` using the local time of the run. Create `<root>/pulse-reports/` if it does not exist. If the workspace root could not be resolved, surface the headlines and top followup in chat and state that no report was saved.
 
 Surface the Headlines and top Followup in chat. Provide the full file path so the user can open the saved report.
 

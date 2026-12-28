@@ -1,5 +1,38 @@
 # Fix: workspace safety, test-first, and what a failed fix means
 
+## Committing directly in noninteractive modes
+
+Read the full https://go.dev/wiki/CommitMessage before composing the description. From the absolute target workspace root, sample full subjects and bodies with `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`, substituting the exact committed head the fix builds on (the verified PR head in pipeline mode). Compare several descriptions for prefixes or package names, casing, tense, subject/body separation, wrapping, and issue placement. This style sample never replaces inspection of the exact fix range.
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Repository-local syntax always wins. Apply compatible Go guidance to clarity, what changed and why, readable wrapping, and issue references where the fix addresses an existing record. With no history, use explicit project and user instructions plus the guide without inventing a project convention. The following Go example and excerpts illustrate source guidance rather than prescribe a repository template:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Confirm the working-copy change has the verified pre-fix head as its only parent, and ensure only fix-owned paths are selected. In that workspace, run `jj commit -m "<message composed from the standards above>" -- <exact fix-owned file selectors>`; use literal file selectors, quoting paths as needed, and never omit the path scope. Verify the new `@-` by its exact commit ID, parent, and changed-file list; unrelated edits must remain in `@`. Move only the verified feature/PR bookmark to the fix commit if it is not already there, checking that its previous target still matches the recorded scope. If ownership, scope, or bookmark state is ambiguous, use the mode's blocker path.
+
 Read this before editing any file in Phase 3. SKILL.md runs the branch check and records the pre-fix scope before sending you here. Do not repeat either step, and do not ask a second time about a file whose unstaged edits SKILL.md already confirmed.
 
 *One change at a time. If you are changing multiple things, stop.*

@@ -19,6 +19,20 @@ Branch currency is consumption-only: a base-into-head update happens only for th
    - **Apply and confirm a mechanical `DIRTY` repair.** Claim and revalidate the exact head/base OIDs and clean checkout again, merge that exact base OID, and mark `--currency-outcome mutation-observed` as soon as the local merge starts. Resolve only the previewed mechanical conflict, validate proportionally, and use a normal push to the exact head ref. Never rebase or force-push. An interrupted local merge must be reconciled to its validated commit or aborted safely before parking; never layer a second attempt over it. Confirm only when remote evidence proves the head equals or contains the validated merge commit, a fresh snapshot clears the currency gate, and no unrelated movement invalidated the claim. **Remote head movement alone is not proof or confirmation.**
    - **Managed stack or probe uncertainty.** With `manager_status == "confirmed"`, manager currency outranks ordinary state: pre-existing target staleness becomes `stack-sync-needed`, never this route; Step 7 (managed upstack maintenance) alone performs post-push manager maintenance. With a manager or relationship `probe-error`, continue review/CI but perform no branch-currency mutation or ready declaration until classification succeeds.
 
+## JJ mechanics for a claimed repair
+
+**JJ preview and repair.** Use a run-owned colocated JJ workspace and the same creation, colocation, and cleanup safeguards as the verified update in `references/intake.md`; use a dated `pr-<number>-currency` slug. Create a candidate from the exact observed head and base using `jj new <head-oid> <base-oid>` in that workspace, with the head first. Inspect `jj resolve --list` and the exact conflicted paths and signed conflict-term blob identities; if the preview evidence cannot be read completely, stop on the shared decision path. The preview does not move the publication bookmark or touch the active workspace. After claim and revalidation, resolve only the previewed conflicts in the candidate, run the focused checks, and verify that the validated merge still has the exact two parents. Publish only by advancing the existing verified head bookmark to its descendant and using `jj git push --remote <head-remote> --bookmark <head-bookmark>`. Re-read the remote and reapply the clean alignment gate before rearming.
+
+**Commit description.** Read the full https://go.dev/wiki/CommitMessage page and compare several full descriptions from `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'` at the verified PR head. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Repository syntax wins; the Go page is guidance, never a fixed template. If relevant history is unavailable, use repository instructions and the Go guidance. The Go Wiki says, “the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).” Its illustrative example is:
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
 ## `unrequested_base_merge` (defect detector)
 
 The snapshot flags a head that is a two-parent merge of the base tip when no claimed currency item produced it (`unrequested_base_merge: {head, base_parent}`; wake reason `unrequested-base-merge`). That is the incident shape — main moved, someone merged it into a CLEAN PR, green CI restarted — not maintenance. Report it in the tick summary as a defect residual, name who pushed it if the commit tells you, and keep watching. Never undo it with a rebase or force-push, and never treat the resulting `BLOCKED`-while-checks-rerun as a new blocker. It clears itself on the next head.

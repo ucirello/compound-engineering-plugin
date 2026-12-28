@@ -27,13 +27,27 @@ For each approved item `ce-retro` owns:
 
 1. Make the edit. In an instruction file, keep it outside any block another tool manages, marked by start and end lines such as `<!-- NAME_START -->` and `<!-- NAME_END -->`. That tool rewrites the block on its next sync, so an edit inside it is lost or breaks the checksum the tool keeps. An addition whose only fitting spot is inside such a block goes right after the block. A fix that must change or remove text inside one is reported as approved but not applied, naming the block, because the change belongs in that tool's source.
 2. Verify it with the check that proved the candidate: the path now resolves, the command now runs, the instruction is gone, the new check fails on the old shape and passes on the current tree.
-3. Commit it alone, staging and committing only that item's files, with a message that says what friction it removes. Do not push.
+3. Commit it alone. From the absolute workspace root, capture and verify the task's history anchor with JJ. Read the full [Go commit message guidance](https://go.dev/wiki/CommitMessage) and several recent matching full subjects and bodies, for example with `jj log --no-graph -r '::<verified-history-anchor>' -n 10 -T 'description ++ "\n"' -- <affected-paths>`. Compare them before composing. **Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.** Follow repository-local syntax first and explain what friction the item removes. If no matching history is available, follow explicit project instructions and the Go guidance. Check the selected paths and current change for conflicts, then run `jj commit -m "<message>" -- <exact-approved-paths>` with exact root-relative file selectors. Verify the committed diff contains only the item's changes and that the remaining working-copy changes are intact. Do not push.
+
+The Go wiki's example is source guidance; use the repository's conventions:
+
+> the verb after the colon is lowercase
+>
+> there is no trailing period
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
 
 When verification fails, undo that item's edit, and report it as approved but not applied with the reason. When a project or user rule refuses the edit, stop that item and report it as refused. Do not make the change another way.
 
 When an approved file already had uncommitted changes before this run, do not commit it. Leave the edit in place and say so in the report.
 
-**Files outside the repo.** Before editing one, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When `store` reported that `.context/compound-engineering/` is not gitignored at the main checkout, add `--dest-root <this run's scratch directory>` so the copy stays out of the repo. Show that item's diff and get its own approval, even when the batch was approved. Do not commit it. The report names the backup path.
+**Files outside the repo.** Show that item's diff and get its own approval, even when the batch was approved. Before editing, run the helper's `backup --run <this run's name> --file <path>` and keep the printed path. When the ledger is unavailable but the approved edit can proceed, add `--dest-root <this run's scratch directory>` so the copy stays under ignored `.tmp/`. Do not commit it. The report names the backup path.
 
 ## Route the rest
 

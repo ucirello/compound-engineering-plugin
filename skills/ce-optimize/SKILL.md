@@ -8,7 +8,7 @@ argument-hint: "[path to optimization spec YAML, or describe the optimization go
 
 **`mode:return-to-caller`** (set by a calling skill): strip it and read `references/return-to-caller.md` before Phase 0; it replaces every ask and menu.
 
-**Outcome:** confirmed improvements to the named target live on an `optimize/<spec-name>` branch, with a disk log. The user takes over at wrap-up.
+**Outcome:** confirmed improvements to the named target live at the `optimize/<spec-name>` JJ bookmark, with a disk log. The user takes over at wrap-up.
 
 **Intent:** the next action is the cheapest step that would change what gets implemented. Attribute the cost of a named workload before searching implementations. Search and keep a scored variant space without requiring a profile.
 
@@ -30,15 +30,17 @@ Use the host's blocking question tool already in the current tool list (match by
 
 ## Execution Surface
 
-Three capabilities decide where run state lives, how the loop waits, and where experiments run. A **durable state root** is a writable location the harness names that persists across turns and context resets, outside the repo checkout; without one, state lives under `.context/compound-engineering/ce-optimize/<spec-name>/`. A **wake after turn end** is a way to be re-invoked by an external event or timer without holding a tool call open; without one, the loop runs inside this session, and a wait it cannot hold ends the turn as a checkpoint with a resume invocation. A **detached worker** is a dispatch whose result arrives as a pushed ref, a store file, or a host-delivered message, not as edits in the local tree; `execution.backend: remote` needs one; without one that spec runs on `worktree`. Presence in the current tool list, or in context the harness gave you, is proof; a missing binary or environment variable proves nothing. Take a fallback without asking.
+Use OpenCode's native subagents for research, experiments, and independent judges. Read project routing configuration (`.rocketclaw/config.yaml` and permitted local overrides) for desired roles and model tiers; use OpenCode model discovery (`opencode.models`) to verify concrete models when model selection is permitted. This skill requests delegation; proceed when policy accepts user or skill authorization. An actual prohibition still applies. Delegation permission, model override permission, and available nesting depth are separate. When overrides are forbidden, omit the model argument and use a suitable inherited model; an unmet fixed route or required cross-model independence is incomplete. Diagnose actual permission, missing tool, nesting, concurrency, and model errors separately. Never bypass them through another harness or score your own experiment in place of an independent judge.
+
+Use the absolute root from `jj workspace root` as the source workspace and run repository commands from the relevant absolute workspace root. A **durable state root** is a writable persistent location explicitly provided to OpenCode; without one, use `.tmp/rocketclaw/ce-optimize/<spec-name>/` in the source workspace. A **wake after turn end** is an available native event or timer that can resume this run; without one, checkpoint with a resume invocation if a wait cannot be held in-session. A **detached worker** runs in its own checkout and returns a receipt followed by a pushed result bookmark, store file, or completion message. Use `execution.backend: remote` only with an available, authorized native detached capability; otherwise record the fallback to `worktree`. Do not bypass permission or depth failures.
 
 ## Artifact Root
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = absolute `jj workspace root`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 

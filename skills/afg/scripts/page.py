@@ -73,7 +73,7 @@ def build(core, repo, policy, rows, number, sha, shots):
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            "undo": "From the verified workspace root, use jj revert --revision <landed revision> --onto <verified landing tip>; verify the resulting inverse diff." if undoable
             else "If this changes data or publishes something, reverting the code does not undo it."}, []
 
 

@@ -1,6 +1,6 @@
 # Intake
 
-Classify the request into exactly one input shape — concept, diff, idea, or work-recap window — before any grounding runs, and resolve its audience. Parse by reasoning over the user's prompt; do not depend on argument-token substitution mechanics, which vary by harness.
+Classify the request into exactly one input shape — concept, diff, idea, or work-recap window — before any grounding runs, and resolve its audience. Interpret the user's prompt directly without relying on command argument substitution.
 
 ## Flag tokens
 

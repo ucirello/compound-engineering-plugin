@@ -2,6 +2,29 @@
 
 Read this before mapping changed files to routes (workflow step 3). It carries how to map files to routes, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
 
+## Determine the changed files
+
+For a PR, query the PR from the target JJ workspace's absolute root:
+
+```bash
+(cd "$workspace_root" &&
+  GIT_DIR=$(jj git root) &&
+  GIT_DIR="$GIT_DIR" gh pr view "$pr_number" --json files -q '.files[].path')
+```
+
+For `current`, no scope argument, or `--port` alone, use `head_rev='@'`. For a supplied bookmark, resolve the exact bookmark and set `head_rev` to its full commit ID. The diff runs from the common ancestor to the selected head, excluding changes only on `main`:
+
+```bash
+(
+  cd "$workspace_root" || exit 1
+  main_id=$(jj log --no-graph -r 'exactly(main, 1)' -T 'commit_id ++ "\n"') || exit 1
+  head_id=$(jj log --no-graph -r "exactly($head_rev, 1)" -T 'commit_id ++ "\n"') || exit 1
+  jj diff --from "exactly(fork_point($main_id | $head_id), 1)" --to "$head_id" --name-only
+)
+```
+
+If the PR query fails, a revision cannot be resolved uniquely, or there is no unique merge base, report the scope blocker rather than substituting a different ref or reporting an empty test scope.
+
 ## Map changed files to routes
 
 Map each changed file to the route(s) that render it, then build the list of URLs to test. Read the mapping from the project's own router and directory layout, whatever its framework.
@@ -22,8 +45,9 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
+cd "$workspace_root" || exit 1
+SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>"
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh") || exit 1
 if lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
   echo "Server running on port ${PORT}";
 else
@@ -51,7 +75,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** perform the action, then inspect the resulting state. A check counts only when that state was read.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Screenshot files go in OS temp, never in the repository under test.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Put screenshot files under the target workspace's ignored `.tmp/` directory using absolute paths.
 
 ## Human verification (when required)
 
@@ -62,7 +86,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 | Payments | "Complete a test purchase in sandbox mode" |
 | SMS | "Verify you received the SMS code" |
 
-Ask the user with the platform's question tool, or present numbered options and wait:
+Ask the user with OpenCode's blocking question capability, or present numbered options and wait if that capability is unavailable or errors:
 
 ```
 Human Verification Needed
@@ -107,7 +131,7 @@ Recommend a regression test for each live finding about behavior this change add
 ```markdown
 ## Browser Test Results
 
-**Test Scope:** PR #[number] / [branch name]
+**Test Scope:** PR #[number] / [bookmark or current change]
 **Server:** http://localhost:<port>
 
 ### Existing Coverage

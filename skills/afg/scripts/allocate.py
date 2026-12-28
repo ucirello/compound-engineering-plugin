@@ -8,7 +8,7 @@
   allocate.py pause | resume
   allocate.py clear --path P      remove an allowance that a crash left behind
 
-Reads ~/.compound-engineering/afg/budget.yaml and writes only allocator.json beside it
+Reads ~/.rocketclaw/afg/budget.yaml and writes only allocator.json beside it
 and the allowance of the repository it picks. It never merges, and a repository's own
 settings and contract still decide everything that happens there.
 Prints one JSON object. Exit 1: nothing to run now.
@@ -41,7 +41,7 @@ KEYS = {"budget", "tokens_per_month", "keep_for_me", "my_hours", "jobs_at_once",
 
 
 def home():
-    return os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
+    return os.path.join(os.environ.get("ROCKETCLAW_HOME") or os.path.expanduser("~/.rocketclaw"), "afg")
 
 
 def now():
@@ -128,15 +128,23 @@ def state():
 
 
 def store(path, value):
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(value, f, indent=1)
-    os.replace(tmp, path)
+    import repository
+
+    fd, tmp = tempfile.mkstemp(dir=repository.atomic_staging(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(value, f, indent=1)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def create(path, value):
     """Written whole, and only where nothing is."""
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+    import repository
+
+    fd, tmp = tempfile.mkstemp(dir=repository.atomic_staging(path))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(value, f)
@@ -153,21 +161,16 @@ def asked(path, *args):
     return json.loads(p.stdout)
 
 
-def git(path, *args):
-    p = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True, timeout=60)
-    if p.returncode != 0:
-        raise OSError(p.stderr.strip()[:200])
-    return p.stdout.strip()
-
-
 def folders(path):
-    return [x[len("worktree "):] for x in git(path, "worktree", "list", "--porcelain").splitlines() if x.startswith("worktree ")]
+    import repository
+
+    return [folder for _, folder, _ in repository.workspaces(path) if folder]
 
 
 def main_checkout(path):
-    if git(path, "rev-parse", "--is-bare-repository") == "true" or "\nbare" in git(path, "worktree", "list", "--porcelain").split("\n\n")[0]:
-        raise OSError("a bare repository keeps its allowance elsewhere")
-    return os.path.realpath(folders(path)[0])
+    import repository
+
+    return repository.main(path)
 
 
 def worked_in(path):
@@ -183,7 +186,7 @@ def worked_in(path):
 
 def allowance(path, make=False):
     d = main_checkout(path)
-    for part in (".context", "compound-engineering", "afg"):
+    for part in (".context", "afg"):
         d = os.path.join(d, part)
         if os.path.islink(d):
             raise OSError(f"{d} is a link")
@@ -245,7 +248,7 @@ def waiting(b):
         if any(r.get("unreadable") for r in repos):
             return None
         seen = {r["path"] for r in repos}
-        count = sum(i["who"] == "owner" and i["by"] == "afg" for r in repos for i in r["items"])
+        count = sum(i["who"] == "owner" and i["by"] in ("ai:assistant", "afg") for r in repos for i in r["items"])
     except FileNotFoundError:
         count = 0
     except (OSError, ValueError, KeyError, TypeError):
@@ -255,7 +258,7 @@ def waiting(b):
 
 
 def has_ledger(path):
-    return os.path.exists(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"))
+    return os.path.exists(os.path.join(path, ".context", "afg", "ledger.jsonl"))
 
 
 def cmd_next(a):

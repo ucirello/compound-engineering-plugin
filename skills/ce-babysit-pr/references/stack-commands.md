@@ -2,7 +2,7 @@
 
 Load this file when the active run uses a confirmed managed stack (`manager_status == "confirmed"`) and needs `gh stack` command recipes. Soft-depend on the CLI: if `gh stack` is missing or exits unavailable (e.g. code 9), surface a clear residual — do not invent managed membership from topology.
 
-Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
+Always non-interactive. Scope every recipe to the verified absolute workspace root and export `GIT_DIR=$(jj git root)` there as in `references/setup.md`. Prefer JSON/view probes and explicit branch names. Substitute `<tracking-remote>` with the stack branches' actual JJ tracking remote. If the manager cannot perform an operation with the verified colocated layout and current policy, use the managed-stack residual.
 
 ## After an owned push on the active layer (dependents exist)
 
@@ -11,7 +11,7 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — bookmark names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual. After authorized manager mutations, re-import manager-published refs with `jj git import` when needed and verify JJ state before further work; do not overwrite unrelated bookmarks.
 
 ## Check out a layer on a fresh checkout
 
@@ -19,7 +19,7 @@ Starting at the first dependent excludes the active target from the cascading re
 gh stack checkout <PR_NUMBER>
 ```
 
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally. Use this only for an authorized clean workspace with no conflicting tracked or ignored work. After the manager checkout, verify the recorded layer and revalidate JJ bookmarks and working-copy alignment using `references/setup.md`; stop if the manager and JJ disagree.
 
 ## Discover order / next open layer
 

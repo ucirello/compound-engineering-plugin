@@ -4,13 +4,15 @@ This reference owns checkout safety, server startup, reachability, and browser h
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Detect existing isolation and session ownership first. Resolve the absolute path of the current JJ workspace with `jj workspace root`, and run subsequent repository commands from the applicable absolute workspace root. Determine the default bookmark from the repository's configured `trunk()` and, when using GitHub, corroborate it with the repository's `defaultBranchRef`. Run repository-scoped `gh` calls as `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh ...)`. If the user named a PR, obtain its head repository, head bookmark, and exact head commit ID with `gh pr view`; a same-named local bookmark alone does not identify the PR. If the user named a branch, resolve the exact feature bookmark and commit with JJ. If an authorized fetch from a configured remote is needed, fetch the exact source bookmark through `jj git fetch` and verify the resulting revision against the PR head when applicable. Stop if the target is ambiguous or cannot be verified.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+Use `jj workspace list` to inspect registered roots and working-copy targets. Check bookmark ancestry and working-copy parents to determine whether a workspace already owns the requested feature line. Reuse the verified workspace if it is the current workspace, or adopt its existing OpenCode isolation using supported session facilities. Verify that the adopted session actually runs from the selected root and that `jj git colocation status` confirms colocation. Stop if ownership or the workspace path is ambiguous, adoption is unavailable, or isolation or colocation cannot be verified. Do not create another workspace to bypass an existing owner.
+
+If no workspace owns the requested feature, use `jj new <verified-head-commit-id>` in the current workspace only if OpenCode permits changing its checkout and `jj status` confirms a clean, conflict-free working copy; never move user edits or alter the source bookmark to select the revision. With no argument, stay in the current workspace and verify its feature bookmark or explicit feature ownership. In every case, stop when the workspace is on the default line or cannot be established as a safe feature workspace. A JJ working-copy commit normally has no bookmark itself; verify its parent or feature ancestry instead of requiring a Git-style attached `HEAD`.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Run them from the selected absolute workspace root. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -44,11 +46,11 @@ SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
 bash "$SKILL_DIR/scripts/resolve-port.sh" "<project-root>" --type <base-type>
 ```
 
-Startup may proceed only when the tuple has a usable command, working directory, environment, and numeric port. If a classifier, recipe, or resolver fails operationally or leaves its required fact unknown, report that blocker; do not substitute a plausible value. After supported auto-detection supplies a missing fact, offer once to save the completed tuple as `.claude/launch.json`; write it only when the user accepts, after reading `references/launch-json-schema.md` and any recipe used.
+Startup may proceed only when the tuple has a usable command, working directory, environment, and numeric port. If a classifier, recipe, or resolver fails operationally or leaves its required fact unknown, report that blocker; do not substitute a plausible value. After supported auto-detection supplies a missing fact, offer once to save the completed tuple as `.opencode/launch.json`; write it only when the user accepts, after reading `references/launch-json-schema.md` and any recipe used.
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and put its output in a unique private run directory under the selected workspace's ignored `.tmp/rocketclaw/` using the scratch preamble in `references/live-start.md`. Report a scratch setup failure before launching the server.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

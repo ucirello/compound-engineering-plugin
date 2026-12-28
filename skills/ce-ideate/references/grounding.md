@@ -8,30 +8,34 @@ Before generating ideas, gather grounding. The dispatch set depends on the mode 
 
 **Surprise-me grounding depth.** In surprise-me mode, grounding goes deeper than specified mode — apply the 0.2 table's `1 grounding` row, and pass issue themes as first-class input rather than a footnote when issue intelligence runs. Specified mode keeps the shallower scan: the user's named subject anchors what is relevant.
 
-**Pre-resolve the scratch directory.** Generate a `<run-id>` once (8 hex chars) and reuse it for the web-research cache and the Phase 2/4 checkpoints so they share one per-run directory. Scratch lives beneath the effective user's private CE root — `/tmp/compound-engineering-<uid>` when it is usable, else the validated `$TMPDIR` fallback the block below selects — never `.context/`. Run this to validate the owner-private root, create the run directory, and capture its absolute path:
+**Pre-resolve the scratch directory.** Generate a `<run-id>` once (8 hex chars) and reuse it for the web-research cache and the Phase 2/4 checkpoints. Set `BASE_DIR` to the physical absolute JJ workspace root, or to the physical absolute invocation directory when there is no workspace. When in a workspace, confirm `BASE_DIR/.tmp/` is ignored before writing. Run the following with `BASE_DIR` and `RUN_ID` set:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/<run-id>";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+[[ "$BASE_DIR" = /* && "$RUN_ID" =~ ^[[:xdigit:]]{8}$ ]] || exit 1
+umask 077
+SCRATCH_ROOT="$BASE_DIR/.tmp/rocketclaw/ideation-$(id -u)"
+SCRATCH_DIR="$SCRATCH_ROOT/ce-ideate/$RUN_ID"
+for directory in "$BASE_DIR/.tmp" "$BASE_DIR/.tmp/rocketclaw" \
+    "$SCRATCH_ROOT" "$SCRATCH_ROOT/ce-ideate" "$SCRATCH_DIR"; do
+    if [[ -L "$directory" ]] || ! mkdir -p "$directory" ||
+        [[ -L "$directory" || ! -O "$directory" || ! -w "$directory" ]]; then
+        printf 'Cannot use scratch directory: %s\n' "$directory" >&2
+        exit 1
+    fi
+done
+chmod 700 "$SCRATCH_ROOT" "$SCRATCH_ROOT/ce-ideate" "$SCRATCH_DIR" || exit 1
+printf '%s\n' "$SCRATCH_DIR"
 ```
 
-Use the echoed absolute path as `<scratch-dir>` for every checkpoint write and cache read in this run. It is **not** deleted on completion — the web-research cache is reused across run-ids in a session, and in the no-repo case the deliverable itself is written here.
+Use the printed absolute path as `<scratch-dir>` for every checkpoint write and cache read. If local scratch cannot be created, report the failed check and path, omit unavailable cache and checkpoint operations, and use Phase 4.1's write-failure handling if the deliverable needs scratch. Keep the directory after completion for cache reuse and for any deliverable stored there.
 
 **Before either dispatch block, run the research-artifact routing test** from "User-Supplied Research Artifacts" below over any file the prompt or intake named. It has to run here, ahead of both blocks, because each one has a way to swallow an evidence file it was never told to skip: the repo scan reads a named root-level `*.md` into `User-named references`, and elsewhere-mode synthesis reads "any rich-prompt material". Without the test, a long survey or analytics export would be dispatched to synthesis *and* to a distiller, duplicating the file and polluting `Topic context`. Each file takes exactly one path.
 
-**If that test routes anything to evidence, read `references/user-research-artifacts.md` now, before the batch below.** Distillers belong *in* the same parallel foreground batch as the other grounding agents; loading their dispatch spec after the batch has already run serializes the most expensive read in the phase behind everything else.
+**If that test routes anything to evidence, read `references/user-research-artifacts.md` now, before the batch below.** Launch the distillers alongside the other independent grounding agents.
 
 **Greenfield runs.** The Grounding section of `references/greenfield-ideation.md` changes what the context agent and the web researcher below are asked for, and the shape of the Codebase context or Topic context section in the consolidated summary.
 
-Run grounding agents in parallel in the **foreground** (do not background — results are needed before Phase 2):
+Launch independent grounding agents in parallel; await their results before closing the grounding summary or starting Phase 2. If the native tool returns asynchronous session receipts, record each session against its task and collect its completion through OpenCode before merging:
 
 **Repo mode dispatch:**
 
@@ -130,9 +134,9 @@ If model names are unknown, omit the override and inherit rather than guessing.
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
-**Degradation rule.** When the platform's subagent primitive does not support per-agent model selection, dispatch everything on the inherited model and keep the read budgets and dossier caps — cost control then comes from structure, not tiering.
+**Degradation rule.** Use a suitable inherited model when OpenCode does not permit a model override; preserve read budgets and dossier caps. A requested fixed model or cross-model independence that cannot be delivered remains incomplete even if useful inherited-model results return. Report that limitation in the deliverable.
 
-For every native dispatch in this skill, classify rejection by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and send any other failure to that phase's stated degraded path.
+For every native dispatch, record the task and any returned session receipt. Correct a pre-launch argument rejection once, leave capacity-limited work queued, and collect launched work without relaunching it. Distinguish unavailable tools, nesting limits, delegation permission, model selection errors, and failures after launch. Use only the fallback authorized by the relevant phase; report affected frames, grounding, or verification when coverage is incomplete.
 
 Two overrides raise the whole ideation fleet to the ceiling tier: surprise-me mode and the `go deep` depth override (Phase 0.5).
 

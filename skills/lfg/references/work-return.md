@@ -8,7 +8,7 @@ When `ce-work` cannot re-read the reference file that defines its return after i
 
 ## What each route outcome means
 
-`ce-work` discloses an unavailable route once and continues natively under both `prefer` and `require` (its `cross-model-execution.md` defines that behavior), so LFG decides the route outcome from the return fields rather than expecting `ce-work` to refuse. A return whose `implementation_engine_binding.mode` is `require` and whose `actual_route` differs from `requested_route` stops the pipeline as blocked, reporting `requested_route`, `actual_route`, and `fallback_reason`; `require` is the caller's instruction, and work done natively against it does not ship. A completed `prefer` fallback may continue to step 3 exactly once after prominently disclosing its requested-versus-actual route/model and `fallback_reason` to the user; fallback is not a reason to invoke implementation again.
+Honor `ce-work`'s blocked return for an unavailable required route. Also gate any completed return: if `implementation_engine_binding.mode` is `require` and either the fixed route or fixed model differs from what actually ran, stop the pipeline and report the requested and actual routes/models and `fallback_reason`. A completed, authorized `prefer` fallback may continue to step 3 exactly once after disclosing its requested-versus-actual route/model and `fallback_reason`; fallback is not a reason to invoke implementation again.
 
 ## What `status: complete` must carry
 
@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+`ce-code-review` must see the files this run added. Before step 3, confirm the return's `changed_files` are in the verified implementation commits rather than only in the JJ working-copy change. If any are missing, use `commit-scope.md` to commit the owned changes and continue.
 
 ## Verification evidence
 

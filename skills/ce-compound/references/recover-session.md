@@ -1,22 +1,25 @@
-# Recover evidence that compaction removed
+# Recover source-session evidence
 
-Compaction replaces earlier turns with a summary. The summary can keep that an attempt failed and drop why. The host's session file on disk normally still holds the full record, so get the missing results and reasons from it.
+For an interactive Full handoff, use the parent-supplied source ID. For compaction recovery in the source session itself, read `OPENCODE_SESSION_ID` in the shell. Do not replace a supplied source ID with the worker's ID. The worker's own transcript is excluded; the source transcript is required evidence.
 
-**Run this command to extract the session's messages.** A keyword search you write yourself over the raw file misses messages, because each line is nested JSON.
-
-Set `SESSION_ID` to this session's ID. Read it from the variable of the host you are running in, such as `CODEX_THREAD_ID` in Codex or `CLAUDE_CODE_SESSION_ID` in Claude Code. The other host's variable can also be set, because a host launched from another one inherits it. If your host exposes no ID, search the session files for a distinctive phrase from a user message you can still see, and use the ID in the name of the file that contains it.
+From the absolute `jj workspace root`, save the supported OpenCode session export in private, ignored workspace-local scratch. Use the running session's supported server connection if required. A supported message API is also valid: use `opencode api get "/api/session/$source_session_id/message"`, page all source messages when paginated, and save the response(s) in the same scratch directory. Never read OpenCode's internal database or storage.
 
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-SESSION_ID="<this session's ID>"; [ -n "$SESSION_ID" ] || { echo "SESSION_ID is empty" >&2; exit 1; };
-PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd);
-FILE="$(bash "$SKILL_DIR/scripts/session-history/discover-sessions.sh" "$(basename "$REPO_ROOT")" 7 --cwd "$REPO_ROOT" | grep -- "${SESSION_ID}[^/]*\$" | head -n 1)"; [ -n "$FILE" ] || { echo "no session file for $SESSION_ID" >&2; exit 1; };
-OUT="$(mktemp "${TMPDIR:-/tmp}/ce-compound-session-XXXXXX")";
-if command -v cygpath >/dev/null 2>&1; then FILE="$(cygpath -m "$FILE")"; OUT="$(cygpath -m "$OUT")"; fi;
-"$PY" "$SKILL_DIR/scripts/session-history/extract-skeleton.py" --output "$OUT" < "$FILE" && echo "session: $FILE" && echo "extract: $OUT"
+(
+  umask 077
+  cd "$workspace_root" || exit 1
+  for path in .tmp .tmp/rocketclaw .tmp/rocketclaw/ce-compound; do
+    [ ! -L "$path" ] || { printf 'Unsafe scratch directory: %s\n' "$path" >&2; exit 1; }
+  done
+  mkdir -p .tmp/rocketclaw/ce-compound || exit 1
+  scratch=$(mktemp -d "$workspace_root/.tmp/rocketclaw/ce-compound/source-XXXXXX") || exit 1
+  opencode session export --sanitize "$source_session_id" > "$scratch/source.json" || exit 1
+  python3 "$SKILL_DIR/scripts/session-history/extract-opencode.py" \
+    "$source_session_id" < "$scratch/source.json" > "$scratch/source.txt" || exit 1
+  printf '%s\n' "$scratch/source.txt"
+)
 ```
 
-Find each attempt in the extract and read the messages that follow it. The extract omits tool output and cuts each message at 800 characters. On Pi and oh-my-pi it also leaves out what came before the last compaction. When the result or reason is not in the extract, look for it in the session file before you conclude it is missing. Print only short excerpts, because the file's lines can be very long. Never copy a credential out of either file.
+Read the reduced transcript in focused slices: visible message text, tool names and short results only. Inspect specific source message/tool results when a truncated excerpt omits necessary evidence. Do not copy secrets, reasoning parts, or full tool dumps. Use the source conversation to establish the problem, failed attempts, verification and durable lesson; distinguish any prior compounding from unrelated work.
 
-**A result or reason you did not find is unknown.** That includes when the command fails. Continue the capture, and write "reason not recovered" in the place where the reason would go. Do not fill that place with how such an approach usually fails. A later reader would take it as what happened here.
+If a handoff's source cannot be read through either supported route, return `Documentation skipped` with the access failure, before editing any project file. For in-session compaction recovery, an unlocated result or reason is unknown; continue only where the available evidence still establishes the verified solution, and mark the missing detail as not recovered.

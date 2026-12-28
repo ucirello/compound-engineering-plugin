@@ -7,6 +7,8 @@ argument-hint: "[file path, URL, pasted text, or which part lost you; blank for 
 
 # wtf
 
+Use this skill only when the user explicitly invokes it, for example with `/wtf` in OpenCode.
+
 The user did not follow something. Explain it the way you would to a smart colleague who was not in the room.
 
 **Done:** the user can say what the source means and what, if anything, they need to decide or do, without going back to the source.

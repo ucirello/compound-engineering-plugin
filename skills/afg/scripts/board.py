@@ -5,9 +5,9 @@ Derived each time from GitHub and each repository's ledger, so nothing has to be
 remembered to be found. With each repository comes its trail of the last week: what its
 runs chose, what no audit covered, what an audit led a run to correct, and what a reader
 flagged. Reads only; writes the registry and the board:
-  ~/.compound-engineering/afg/repos.json   where afg has run
-  ~/.compound-engineering/afg/board.json   the board
-  ~/.compound-engineering/afg/board.md     the same, for a person
+  ~/.rocketclaw/afg/repos.json   where afg has run
+  ~/.rocketclaw/afg/board.json   the board
+  ~/.rocketclaw/afg/board.md     the same, for a person
 
   board.py              register this repository, rebuild, print what needs a next step here
   board.py --all        rebuild and print every repository
@@ -26,13 +26,17 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import autonomous  # noqa: E402  the file beside this one
 
-HOME = os.path.join(os.environ.get("COMPOUND_ENGINEERING_HOME") or os.path.expanduser("~/.compound-engineering"), "afg")
+import repository
+
+HOME = os.path.join(os.environ.get("ROCKETCLAW_HOME") or os.path.expanduser("~/.rocketclaw"), "afg")
+ASSISTANT = "ai:assistant"
 STALE_HOURS = 6
 
 
 def run(args, cwd):
     try:
-        p = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=60)
+        cwd, env = repository.gh_scope(cwd)
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return p.stdout if p.returncode == 0 else None
@@ -48,20 +52,25 @@ def read(path, default):
 
 def write(path, text):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=repository.atomic_staging(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def main_checkout(cwd):
-    out = run(["git", "worktree", "list", "--porcelain"], cwd)
-    first = (out or "").split("\n")[0]
-    return os.path.realpath(first[len("worktree "):]) if first.startswith("worktree ") else None
+    try:
+        return repository.main(cwd)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
 def origin(path):
-    url = (run(["git", "config", "--get", "remote.origin.url"], path) or "").strip()
+    url = repository.origin(path)
     name = url.split("github.com", 1)[-1].lstrip(":/") if "github.com" in url else ""
     return name[:-4] if name.endswith(".git") else name.rstrip("/") or None
 
@@ -77,7 +86,7 @@ def hours(iso):
 def ledger(path):
     rows = []
     try:
-        with open(os.path.join(path, ".context", "compound-engineering", "afg", "ledger.jsonl"), encoding="utf-8") as f:
+        with open(os.path.join(path, ".context", "afg", "ledger.jsonl"), encoding="utf-8") as f:
             for line in f:
                 try:
                     rows.append(json.loads(line))
@@ -90,7 +99,11 @@ def ledger(path):
 
 def ignored_checks(path, default):
     """The checks the repository's own settings say do not count, in the script's one-line or list form."""
-    text = run(["git", "show", f"origin/{default}:.compound-engineering/config.yaml"], path) or ""
+    try:
+        text = (repository.file_at(repository.remote_bookmark(default),
+                                   ".rocketclaw/config.yaml", path) or b"").decode("utf-8")
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        text = ""
     out, inside = set(), False
     for raw in text.splitlines():
         if raw.startswith("autonomous_ignored_checks:"):
@@ -208,7 +221,7 @@ def look(path):
     for pr in json.loads(raw) if raw else []:
         open_prs.add(pr["number"])
         who, step = next_step(pr, parks, pr["baseRefName"] == default, ignored)
-        out["items"].append({"kind": "pr", "id": f"#{pr['number']}", "title": pr["title"], "url": pr["url"], "by": "afg" if pr["number"] in ours else "owner",
+        out["items"].append({"kind": "pr", "id": f"#{pr['number']}", "title": pr["title"], "url": pr["url"], "by": ASSISTANT if pr["number"] in ours else "owner",
                              "who": who if pr["number"] in ours or f"pr:{pr['number']}" in parks else "owner",
                              "step": step, "idle_hours": hours(pr["updatedAt"])})
     shown_commits, active_heads = set(), {}
@@ -224,10 +237,10 @@ def look(path):
             active_heads[job] = heads
             p = parks.get(f"commit:{sha}")
             owner = p and p.get("needs") in ("authority", "access", "fact")
-            out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": "afg", "who": "owner" if owner else "run",
+            out["items"].append({"kind": "commit", "id": sha[:10], "title": j["what"], "by": ASSISTANT, "who": "owner" if owner else "run",
                                  "step": promise(p) + p["recommend"] if p else "test, review and land it", "idle_hours": hours(heads[-1]["at"])})
         else:
-            out["items"].append({"kind": "job", "id": job, "title": j["what"], "by": "afg", "who": "run",
+            out["items"].append({"kind": "job", "id": job, "title": j["what"], "by": ASSISTANT, "who": "run",
                                  "step": "finish it, or end it when its worker is gone", "idle_hours": hours(j["at"])})
     # The author-filtered list omits outside PRs that the ledger parked for a decision.
     unlisted = {item for item in parks if item.startswith("pr:")} - {f"pr:{n}" for n in open_prs}
@@ -245,10 +258,10 @@ def look(path):
             continue
         if kind == "commit" and (rest in shown_commits or superseded_later_park(rest, p, active_heads, sha_jobs, row_pos)):
             continue
-        out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": "afg",
+        out["items"].append({"kind": "parked", "id": item, "title": p["why"], "by": ASSISTANT,
                              "who": "waiting" if item in waits else "run" if p.get("needs") == "later" else "owner",
                              "step": f"{p['recommend']} (waiting for {p['until']})" if item in waits else promise(p) + p["recommend"], "idle_hours": hours(p["at"])})
-    state = read(os.path.join(path, ".context", "compound-engineering", "afg", "state.json"), {})
+    state = read(os.path.join(path, ".context", "afg", "state.json"), {})
     age = hours(state.get("at"))
     out["running"] = bool(state.get("token")) and age is not None and age < 3
     seen = autonomous.trail(rows)
@@ -278,9 +291,9 @@ def trail_lines(t):
         if not f.get("read"):
             out.append(f"- Not read by anyone but the run ({f['at'][:10]}): {flat(f.get('why'))}")
         elif not f.get("flags"):
-            out.append(f"- Read by {flat(f.get('reviewer'))} ({f['at'][:10]}): nothing flagged")
+            out.append(f"- Independent read ({f['at'][:10]}): nothing flagged")
         for x in f.get("flags") or []:
-            out.append(f"- Flagged by {flat(f.get('reviewer'))} ({f['at'][:10]}): {flat(x.get('about'))}: {flat(x.get('why'))}")
+            out.append(f"- Flagged ({f['at'][:10]}): {flat(x.get('about'))}: {flat(x.get('why'))}")
     return "\n".join(out) + "\n"
 
 
@@ -294,7 +307,7 @@ def render(board):
     out = [f"# In flight\n\nRebuilt {board['at']} from GitHub and each repository's ledger.\n"]
     for r in board["repos"]:
         mine = [i for i in r["items"] if i["who"] == "run"]
-        owner = [i for i in r["items"] if i["who"] == "owner" and i["by"] == "afg"]
+        owner = [i for i in r["items"] if i["who"] == "owner" and i["by"] in (ASSISTANT, "afg")]
         yours = [i for i in r["items"] if i["by"] == "owner"]
         out.append(f"\n## {r['repo'] or r['path']}{'' if r['running'] else ' (no run now)'}\n")
         for title, items in (("The run's", mine), ("Yours to decide", owner), ("Your own pull requests", yours),
@@ -320,12 +333,20 @@ def main():
     here = main_checkout(os.getcwd())
     if a.forget:
         repos = [p for p in repos if p != os.path.realpath(a.forget)]
-    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "compound-engineering", "afg")):
+    elif here and here not in repos and os.path.isdir(os.path.join(here, ".context", "afg")):
         repos.append(here)
     write(registry, json.dumps(repos, indent=1) + "\n")
     old = {r["path"]: r for r in read(os.path.join(HOME, "board.json"), {}).get("repos", [])}
     wanted = [p for p in repos if a.all or p == here]
-    seen = {p: look(p) for p in wanted if os.path.isdir(p)}
+    seen = {}
+    for path in wanted:
+        if not os.path.isdir(path):
+            continue
+        try:
+            seen[path] = look(path)
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            previous = old.get(path) or {"path": path, "repo": None, "items": [], "running": False}
+            seen[path] = {**previous, "unreadable": [f"workspace state: {error}"]}
     board = {"at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "repos": [seen.get(p) or old.get(p) or {"path": p, "repo": None, "items": [], "unreadable": ["the checkout"], "running": False} for p in repos]}
     write(os.path.join(HOME, "board.json"), json.dumps(board, indent=1) + "\n")

@@ -7,7 +7,6 @@
   contract.py table [--file F]       the README table, so it never says something else
   contract.py widens --map F --base REF [--head REF]
                                      may a run land this change to a map, or is it the owner's (exit 1)
-  contract.py badge --out F.svg      the "agents welcome" badge
   contract.py promises [--out D]     the share of promises kept, counted from GitHub
   contract.py receipts --file F      is every quote behind a drafted term in the source it cites
                 [--contract C]       and does every kind and must name of that draft have one
@@ -395,9 +394,12 @@ def write(draft, path):
     left = beside(path)(OLD)
     # Only a file this reader could read as the old terms is named to delete. One it cannot read may be someone else's.
     moved = left is not None and not _not_text(left) and _was_contract(left)
-    tmp = f"{path}.{os.getpid()}.tmp"
+    import tempfile
+    import repository
+
+    fd, tmp = tempfile.mkstemp(dir=repository.atomic_staging(path))
     try:
-        with open(tmp, "wb") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(text.encode("utf-8"))
         if not created:
             shutil.copymode(path, tmp)
@@ -634,11 +636,9 @@ def _parted(then, now):
 
 def _shown(ref, path):
     """The file at that commit, or None where the commit has none."""
-    git = lambda *args: subprocess.run(["git", *args], capture_output=True, timeout=60)
-    if ref.startswith("-") or git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
-        raise Unsound(f"{ref!r} is not a commit here")
-    p = git("show", f"{ref}:{path}")
-    return p.stdout if p.returncode == 0 else None
+    import repository
+
+    return repository.file_at(ref, path)
 
 
 def widens(path, base, head=None):
@@ -702,34 +702,53 @@ def _day(text):
 
 
 def _work_tree(folder):
-    """The work tree a folder is in, or "" when it is in none. A repository git cannot read is not taken for none."""
-    p = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True)
-    if p.returncode == 0 and p.stdout.strip():
-        return os.path.realpath(p.stdout.decode("utf-8", "surrogateescape").rstrip("\r\n"))
+    """Find the nearest workspace without treating an unreadable repository as outside."""
+    import repository
+
     here = os.path.realpath(folder)
     while True:
+        if os.path.isdir(os.path.join(here, ".jj")):
+            return repository.root(here)
         if os.path.lexists(os.path.join(here, ".git")):
-            raise Unsound(f"git cannot say what it tracks in {here}: {p.stderr.decode('utf-8', 'replace').strip()[:300]}")
+            raise Unsound(f"no JJ workspace can verify tracked files in {here}")
         if os.path.dirname(here) == here:
             return ""
         here = os.path.dirname(here)
 
 
 def _held(here, path):
-    """How git holds a path, asked of the repository the path is in: tracked (in the work tree this runs in),
-    elsewhere (tracked in another), ignored, loose (a commit could take it), or outside every work tree."""
+    """Classify a path as tracked, tracked elsewhere, ignored scratch, loose, or outside."""
     real = os.path.realpath(path)
+    if os.path.abspath(path) != real:
+        return "loose"
     folder = os.path.dirname(real)
     while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
         folder = os.path.dirname(folder)
     top = _work_tree(folder)
     if not top:
         return "outside"
-    git = lambda *args: subprocess.run(["git", "-C", top, *args, "--", real], capture_output=True).returncode
-    if git("ls-files", "--error-unmatch") == 0:
+    import repository
+
+    relative = os.path.relpath(real, top)
+    match = repository.literal_path(relative)
+    revisions = repository.commits("@ | @-", cwd=top).splitlines()
+    from pathlib import PurePath
+
+    parents = PurePath(relative).parents
+    matches = [match, *(repository.literal_path(str(parent)) for parent in parents if str(parent) != ".")]
+    if any(repository.tree_entries(rev, matches, top) for rev in revisions):
         return "tracked" if top == here else "elsewhere"
-    # Anything but a plain yes, a failed probe included, is a file a commit could take.
-    return "ignored" if git("check-ignore", "-q") == 0 else "loose"
+    if relative.startswith(".tmp" + os.sep):
+        ignore = os.path.join(top, ".gitignore")
+        if os.path.isfile(ignore) and not os.path.islink(ignore):
+            with open(ignore, encoding="utf-8") as handle:
+                lines = handle.read().splitlines()
+            for index, rule in reversed(list(enumerate(lines))):
+                if rule in ("/.tmp/", ".tmp/", "/.tmp", ".tmp"):
+                    if not any(line.startswith("!") for line in lines[index + 1:]):
+                        return "ignored"
+                    break
+    return "loose"
 
 
 def receipts(path, contract=None):
@@ -790,10 +809,10 @@ def receipts(path, contract=None):
         private = r["private"] is not False if "private" in r else hold(r["source"]) != "tracked"
         if private:
             # The draft is this run's own file. A source another repository already tracks is that repository's own.
-            safe = {r["source"]: ("ignored", "outside", "elsewhere"), path: ("ignored", "outside")}
-            open_to_git = [x for x in (path, r["source"]) if os.path.exists(x) and hold(x) not in safe[x]]
+            safe = ((path, ("ignored", "outside")), (r["source"], ("ignored", "outside", "elsewhere")))
+            open_to_git = [x for x, allowed in safe if os.path.exists(x) and hold(x) not in allowed]
             if open_to_git:
-                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; keep a private quote and the copy it came from where git ignores them")
+                flag(name, "private-quote-exposed", f"a commit could take {' and '.join(open_to_git)}; use the workspace's verified ignored .tmp directory")
         if not _day(r["when"]):
             flag(name, "bad-date", f"{r['when']!r} is not a day written YYYY-MM-DD")
         if under != "context" and r["who"].strip().casefold() not in may:
@@ -868,14 +887,20 @@ def receipts(path, contract=None):
 # --- GitHub, only to read --------------------------------------------------------
 
 def gh(*args):
-    p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+    import repository
+
+    cwd, env = repository.gh_scope()
+    p = subprocess.run(["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=60,
+                       env={**env, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
     if p.returncode != 0:
         raise OSError((p.stderr or p.stdout).strip()[:300])
     return json.loads(p.stdout)
 
 
 def target():
-    url = subprocess.run(["git", "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    import repository
+
+    url = repository.origin()
     m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
     if not m:
         raise OSError("origin is not a GitHub repository")
@@ -1040,7 +1065,6 @@ def main():
     p.add_argument("--map", required=True)
     p.add_argument("--base", required=True)
     p.add_argument("--head")
-    sub.add_parser("badge").add_argument("--out", required=True)
     p = sub.add_parser("promises")
     p.add_argument("--out")
     p = sub.add_parser("receipts")
@@ -1066,11 +1090,6 @@ def main():
             out, code = who()
             print(json.dumps(out, indent=2))
             return code
-        if a.cmd == "badge":
-            with open(a.out, "w", encoding="utf-8") as f:
-                f.write(svg("Compound Engineering", "agents welcome"))
-            print(json.dumps({"wrote": a.out}))
-            return 0
         if a.cmd == "receipts":
             out, share = receipts(a.file, a.contract)
             if share and a.public:

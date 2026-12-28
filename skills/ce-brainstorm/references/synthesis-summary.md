@@ -47,7 +47,7 @@ When a doc is already ruled out — the user declined one, or `brainstorm-sectio
 
 Do not hardcode a destination. This phase writes no commit message and hands off at Phase 4, so asserting a downstream action the run will not take is the same overreach as promising the doc. Phase 3, not this phase, decides whether a doc is warranted, so promising the write here makes a user who already declined a doc decline it a second time.
 
-Ask for the confirmation open-ended, without an `AskUserQuestion` menu. Per Interaction Rule 5(a) in `references/interaction-rules.md`, an option menu would steer the user's feedback toward the parts the menu lists.
+Ask for open-ended confirmation in chat. Per Interaction Rule 5(a) in `references/interaction-rules.md`, an option menu would steer the user's feedback toward the parts it lists.
 
 Example, for a notification-mute feature after a Standard dialogue:
 

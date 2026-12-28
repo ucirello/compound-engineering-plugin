@@ -8,7 +8,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import subprocess
 import sys
@@ -17,8 +16,8 @@ import urllib.parse
 from datetime import timedelta
 
 MOTIONS = ["tend", "bugs"]
-LOCAL = ".compound-engineering/config.local.yaml"
-STORE = ".context/compound-engineering/afg"
+LOCAL = ".rocketclaw/config.local.yaml"
+STORE = ".context/afg"
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
            "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
@@ -180,18 +179,7 @@ def kept_tip(core, repo):
         return None
     if not isinstance(tip, str) or not core.SHA.match(tip) or core.git("cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
         return None
-    # Work starts from this name.
-    ref = f"refs/afg/parent/{repo.default}"
-    plain(core, ref)
-    if core.git("rev-parse", "--verify", "--quiet", ref, check=False).stdout.strip() != tip:
-        core.git("update-ref", "--no-deref", ref, tip)
     return tip
-
-
-def plain(core, ref):
-    """A name that points at another name would move that one, such as the owner's branch."""
-    if core.git("symbolic-ref", "--quiet", ref, check=False).returncode == 0:
-        core.git("update-ref", "--no-deref", "-d", ref)
 
 
 def moved(core, repo, base, sha):
@@ -201,13 +189,9 @@ def moved(core, repo, base, sha):
         return []
     if core.git("merge-base", "--is-ancestor", base, live, check=False).returncode != 0:
         return ["parent-rewritten"]
-    r = core.git("merge-tree", "--write-tree", live, sha, check=False)
-    if r.returncode not in (0, 1):
-        raise core.Failure(f"merge-tree: {r.stderr.strip()}")
-    if r.returncode == 1:
+    left = core.repository.merge_preview(live, sha)
+    if left is None:
         return ["parent-conflicts"]
-    tree = r.stdout.split("\n")[0].strip()
-    left = [n for n in core.git("diff", "--name-only", "--no-renames", "-z", live, tree).stdout.split("\0") if n]
     # A fix always brings a test of its own, so one the parent made itself leaves only that.
     tests_only = all(core.TEST_FILE.search(n) for n in changed_files(core, base, sha))
     return ["already-fixed"] if not left or not tests_only and all(core.TEST_FILE.search(n) for n in left) else []
@@ -216,10 +200,12 @@ def moved(core, repo, base, sha):
 def live_tip(core, repo):
     """The parent's tip now, where its rules are read from."""
     if getattr(repo, "live", None) is None:
-        ref = f"refs/afg/live/{repo.default}"
-        plain(core, ref)
-        core.git("fetch", "--quiet", "--no-tags", repo.upstream["parent_url"], f"+refs/heads/{repo.default}:{ref}")
-        repo.live = core.git("rev-parse", ref).stdout.strip()
+        expected = repo.upstream["parent_url"].rstrip("/").removesuffix(".git")
+        candidates = sorted(name for name, url in core.repository.remotes()
+                            if url.rstrip("/").removesuffix(".git") == expected)
+        if not candidates:
+            raise core.Failure(f"no JJ remote matches the parent URL {repo.upstream['parent_url']}")
+        repo.live = core.repository.fetch_bookmark(repo.default, candidates[0])
     return repo.live
 
 
@@ -238,10 +224,12 @@ def settings(core, mine):
 def blob_at(core, tip, path):
     """A rule file's text at the tip. A link to a folder is the text of every file in it."""
     at = resolved(core, tip, path)
-    rows = [x.partition("\t")[0].split(" ") for x in core.git("ls-tree", "-r", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0") if x]
+    rows = [name for name, kind, _, _ in core.repository.tree_entries(tip)
+            if kind == "file" and (name == at or name.startswith(at + "/"))]
     if not rows:
         raise core.Failure(f"the rule file {path} cannot be read")
-    return "\n".join(core.git("cat-file", "blob", oid).stdout.replace("\r\n", "\n") for mode, kind, oid in rows if kind == "blob")
+    return "\n".join(core.repository.file_at(tip, name).decode("utf-8", "surrogateescape").replace("\r\n", "\n")
+                     for name in rows)
 
 
 def resolved(core, tip, path, hops=20):
@@ -250,9 +238,9 @@ def resolved(core, tip, path, hops=20):
     parts = path.split("/")
     while parts:
         at = os.path.normpath(os.path.join(at, parts.pop(0)))
-        row = core.git("ls-tree", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0")[0]
-        if row.startswith("120000 "):
-            to = core.git("cat-file", "blob", row.split("\t")[0].split(" ")[2]).stdout
+        rows = core.repository.tree_entries(tip, (core.repository.literal_path(at),))
+        if any(name == at and kind == "symlink" for name, kind, _, _ in rows):
+            to = core.repository.file_at(tip, at).decode("utf-8", "surrogateescape")
             at = os.path.normpath(os.path.join(os.path.dirname(at), to))
             if os.path.isabs(to) or at.startswith("..") or not hops:
                 raise core.Failure(f"the rule file {path} points outside the project")
@@ -709,7 +697,7 @@ def proof_reasons(core, repo, policy, rows, job_id, sha):
     change = core.diff_facts(repo, base, sha, policy)
     if change["hard"] or change["major"]:
         out.append("hard-limit")
-    if any(re.match(r"(?i)\.(context|compound-engineering)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
+    if any(re.match(r"(?i)\.(context|rocketclaw)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
         # What a run plans or learns is not the project's.
         out.append("private-text")
     out += moved(core, repo, base, sha)
@@ -752,21 +740,18 @@ def cmd_reproduce(core, a, repo):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, core.interrupted)
     tmp, proc = core.short_temp_dir("afg-check-"), None
-    tree, ran = os.path.join(tmp, "tree"), []
+    tree, ran = None, []
     env = core.scrubbed_env(tmp)
 
-    def at(cwd, *args):
-        p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd, env=env, capture_output=True, text=True)
-        if p.returncode != 0:
-            raise core.Failure(f"git {args[0]}: {p.stderr.strip()}")
     try:
         with core.machine_turn(repo, a.token, core.MACHINE_WAIT):
-            at(repo.main, "worktree", "add", "--quiet", "--detach", tree, base)
+            tree = core.repository.add_check_workspace(repo.main, tmp, base, env)
             for step in ("tip", "tests", "all"):
                 if step == "all":
-                    at(tree, "reset", "--quiet", "--hard", sha)
+                    core.repository.read("restore", "--from", sha, "--into", "@", cwd=tree)
                 elif step == "tests":
-                    at(tree, "checkout", "--quiet", sha, "--", *[f":(top,literal){t}" for t in tests])
+                    core.repository.read("restore", "--from", sha, "--into", "@", "--",
+                                         *[core.repository.literal_path(t) for t in tests], cwd=tree)
                 out = os.path.join(tmp, f"log-{step}")
                 with open(out, "wb") as log:
                     proc = subprocess.Popen(a.run, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -781,8 +766,7 @@ def cmd_reproduce(core, a, repo):
     finally:
         if proc is not None:
             core.kill_group(proc)
-        core.git("worktree", "remove", "--force", tree, cwd=repo.main, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        core.finish_check_workspace(repo.main, tmp, tree, base)
     (_, bare), (before, then), (after, now_) = ran
     bad = [r for r, on in (("not-the-tests", a.expect in bare), ("does-not-fail-first", before in (0, "timeout") or a.expect not in then),
                            ("does-not-pass-after", after != 0 or a.expect in now_)) if on]

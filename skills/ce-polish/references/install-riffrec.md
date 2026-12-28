@@ -28,7 +28,19 @@ Follow riffrec's own README when it names a different mount point for the framew
 
 ## Commit
 
-Commit the dependency change, the lockfile, and the mount edit as one setup commit on the current branch through `ce-commit`, with a message that says it adds riffrec live mode for polish sessions. Keep its hash: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
+Commit the dependency change, the lockfile, and the mount edit as one setup commit on the current feature line through `ce-commit`. Read the full https://go.dev/wiki/CommitMessage and, from the absolute workspace root, compare several recent relevant full subjects and bodies using `jj log --no-graph -r '::<verified-feature-head>' -n 10 -T 'description ++ "\n"'`. Repository-local syntax takes precedence; if there is no relevant history, follow explicit repository instructions and the Go guidance. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Describe the addition of riffrec live mode for polish sessions and name the installed version.
+
+The Go Wiki says the subject “should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).” Its example illustrates the subject/body separation and issue reference when applicable; it is source guidance, not this project's template:
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+Keep the setup commit ID: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
 
 ## When it fails
 

@@ -1,54 +1,51 @@
 ---
 name: ce-worktree
-description: Set up isolated git worktrees — create a new branch for fresh work, or attach a worktree to an existing branch, PR, or commit. Use when starting isolated work or isolating an existing ref.
+description: Use an isolated JJ workspace for fresh work or for an existing bookmark, PR, tag, or commit. Reuse existing isolation when it meets the task's requirements.
 ---
 
-# Worktree Isolation
+# Workspace Isolation
 
-Ensure the current work happens in an isolated workspace, without disturbing the user's main checkout. Most coding harnesses now create a worktree by default at session start, so the common case is that **isolation already exists**.
+**Done when:** the caller can work in verified isolation and has its absolute path, registered JJ workspace name, base revision, and relevant bookmark or PR head, or has been told what blocks isolation.
 
-**Done when:** the caller is working in an isolated tree — existing or newly created — and its path and branch have been reported, or a blocker has been reported instead.
+## 1. Detect existing isolation
 
-**Order of operations: detect existing isolation -> prefer a native worktree tool -> fall back to plain git.** Never create a worktree the harness cannot see.
+Determine the source's absolute root with `jj workspace root`; run subsequent repository commands with the relevant workspace's absolute root as the working directory. Check the current harness session's workspace record and `(cd "$workspace_root" && jj --ignore-working-copy workspace list -T 'name ++ " " ++ root ++ "\n"')` for the registration matching that root. A linked JJ workspace has a `.jj/repo` pointer file to the shared repository; the primary workspace has a `.jj/repo` directory. Use the registration and linked layout to detect existing isolation even when it wasn't created by the harness. A non-default name can be a renamed primary workspace; colocation alone does not prove isolation or harness ownership. If reported isolation or the workspace layout cannot be verified, treat it as a compatibility blocker.
 
-**Two modes, set by the caller's need:**
+When already isolated, work in place under the verified existing name, even if it predates the naming rule below. Check colocation with `jj git colocation status`. If colocation is missing or the harness cannot use the workspace, report the compatibility blocker; don't rename, convert, or nest a workspace.
 
-- **New work (default).** No ref named — create a fresh branch from a base (trunk). This is what `ce-work` and `ce-code-review` use when the user picks the worktree option.
-- **Isolate an existing ref.** The caller names a PR head, branch, or commit — attach the worktree to that ref instead of creating a new branch. **A branch can be checked out in only one worktree at a time.** If the named ref is already checked out anywhere (most commonly as the primary checkout's current branch), do **not** create a second worktree — report that it is already checked out at `<path>` and let the caller act (work there in place; or, only if a clean separate tree is essential, create a *detached* worktree at the same commit).
+## 2. Resolve the exact starting revision
 
-## Step 0: Detect existing isolation
+- **Fresh work:** resolve the caller's chosen base or the repository's trunk. Prefer the verified default branch of `origin`, refreshing that branch with `jj git fetch --remote origin --branch "$base_branch"` when available. A missing remote or failed fetch does not block use of a verified local copy of the same base; report that the base was not refreshed. If the repository has no configured default, use `main` only after verifying it. The separate JJ working-copy change is the starting point for work; a publication bookmark is a separate decision.
+- **Existing bookmark, tag, or commit:** resolve the exact named revision to a single commit ID. JJ can start independent changes from the same revision in multiple workspaces; it does not require moving the bookmark or changing the other workspace.
+- **PR:** verify the head repository, branch, and commit ID with repository-scoped `gh` from the source root, e.g. `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr_number" --json headRefOid,headRefName,headRepository,headRepositoryOwner,isCrossRepository,url)`. If the exact head is not local, use `jj git fetch` for the verified head branch from a named remote matching the head repository, including the fork when applicable. Configure a fork remote only if authorized. Verify that the fetched head matches the recorded commit ID; stop if it cannot be resolved or the PR moved during resolution. Preserve existing PR and source bookmarks. Record the publication remote, branch, and starting commit for an authorized follow-up that updates the same PR; the workspace name is never a PR push target.
 
-Compare the **resolved absolute** git dir against the **resolved absolute** common git dir. Git mixes absolute and relative forms depending on the current directory (from a subdirectory of a normal checkout, `--git-dir` comes back absolute while `--git-common-dir` may be relative), so a raw string compare yields a false "already isolated":
+For an existing isolated workspace, resume work in place when it already meets the caller's needs. An empty working-copy change directly on the requested base is already aligned. If alignment is needed, inspect tracked changes, conflicts, and files outside tracking (including ignored files) first. Only with a clean disposable working copy, no risk to local files, and authority to align it, start a fresh change on the verified base with `(cd "$workspace_root" && jj new "$verified_base")`. If the current workspace contains work or alignment is uncertain, report the blocker rather than displacing work.
 
-```bash
-git rev-parse --absolute-git-dir                     # absolute git dir for this worktree
-(cd "$(git rev-parse --git-common-dir)" && pwd -P)   # absolute shared (common) git dir
-```
+## 3. Select a name and create if needed
 
-**Equal** -> normal checkout; continue to Step 1.
+1. Capture the local date once with `date +%Y%m%d`. Form `YYYYMMDD-<meaningful-kebab-case-slug>` from the task, PR, or revision. Normalize caller-supplied names to lowercase words separated by single hyphens; strip any supplied date prefix before applying the captured date. Examples: `20261008-fix-email-validation`, `20261008-pr-214`, `20261008-review-efcb657`.
+2. Use the exact same identity for the workspace name and the destination basename under the source root's ignored local `.tmp/` hierarchy. Confirm the intended directory is ignored using the repository's ignore rules, and that the parent resolves under the source root without symlink escapes. If an ignore rule is missing, arrange the `.tmp/` ignore rule before creating anything; stop if that cannot be done. Check both exact JJ registrations and destination filesystem entries (including symlinks). For an unrelated collision, try `-2`, then `-3`, and so on, using the same date and slug. Record the chosen name, destination, and verified base in resumable run state under the source root's ignored `.tmp/`, outside the destination. Reuse them on ordinary retries and resumes, even across midnight. If creation reports a collision, recheck both sources: adopt a verified workspace from this run, advance the suffix only for a proven unrelated collision with no partial state from this run, or report ambiguity. Never overwrite or blindly retry partial creation.
+3. Prefer the harness's supported colocated JJ workspace primitive. Request the verified base, exact selected name and absolute destination; use the harness's supported adoption path and record the session and lifecycle owner. If a native workspace primitive exists but cannot honor JJ colocation, the prescribed name or destination, or the exact base, report that compatibility blocker. Do not bypass it with a shell-created workspace.
+4. If there is no native creation primitive, fall back to JJ only when the harness supports adopting that workspace (or when working directly without a harness). From the source root:
 
-**Different** -> a linked worktree *or* a submodule. Distinguish with `git rev-parse --show-superproject-working-tree`:
+   ```bash
+   (cd "$workspace_root" && jj workspace add --colocate --name "$workspace_name" --revision "$verified_base" "$destination")
+   ```
 
-- **Non-empty** -> submodule; treat it as a normal checkout and continue to Step 1.
-- **Empty** -> **already isolated**. Report the worktree path (`git rev-parse --show-toplevel`) and current branch, then **work in place** — a worktree-from-worktree lands in the wrong tree and is invisible to the harness that made the current one. In isolate-an-existing-ref mode, check that ref out here (unless it is already current) rather than nesting a worktree.
+5. In the destination, verify `jj workspace root`, the exact registered workspace name, the starting revision (`@-` for a fresh workspace), and `jj git colocation status`. Confirm the name equals the destination basename. Move the harness session to the verified absolute root via its supported mechanism, if needed, and confirm the session is operating there before reporting success. Record the verified name, root, and whether this run or the harness owns the workspace.
 
-## Step 1: Prefer the harness's native worktree tool
+For fresh work that requests a branch, create a new meaningful local JJ bookmark at the new working-copy change after verifying isolation and checking that the bookmark name is unused. Keep the bookmark name independent of the dated workspace identity. Never move an existing bookmark to satisfy a fresh-branch request.
 
-If the harness provides a native worktree primitive — for example an `EnterWorktree` / `WorktreeCreate` tool, a `/worktree` command, or a `--worktree` flag — use it and stop. Native tools place, track, and clean up the worktree so the harness can manage it. A behind-the-back `git worktree add` creates phantom state the harness cannot see, navigate to, or clean up.
+If creation, verification, or session adoption fails, report the concrete blocker; don't proceed in the current checkout or retry another path automatically. Use the host's blocking question capability, if available, when offering the choice to explicitly work in the current checkout or stop and resolve the blocker. Discover a listed but unloaded capability through the host's tool discovery. If unavailable or the question call fails, present the options in chat and wait.
 
-## Step 2: Git fallback
+## 4. Retire an authorized run-owned workspace
 
-Only when there is no native tool **and** Step 0 found no existing isolation.
+Completion by itself does not authorize deletion. Respect harness lifecycle ownership; never independently remove a harness-owned, unrelated, ambiguously owned, or still-referenced workspace.
 
-1. **Run from the repo root:** `cd "$(git rev-parse --show-toplevel)"`. The paths below are repo-root-relative, but the skill runs from the user's current directory — without this, `.worktrees/<branch>` and the `.gitignore` edit land in a subdirectory (e.g. `src/.worktrees/...`).
-2. Choose a meaningful branch name from the work description (e.g. `feat/login`, `fix/email-validation`) — never an opaque auto-generated one. Base: origin's default branch, else `main`.
-3. **Ensure `.worktrees/` is gitignored before creating anything:** `git check-ignore -q .worktrees/` — **with the trailing slash**, so an existing directory-only `.worktrees/` rule is honored even before the directory exists (without the slash the probe misses it and dirties a correctly-configured repo). Not ignored -> add a `.worktrees/` line to `.gitignore`.
-4. Refresh the base with `git fetch origin <from-branch>`. This is **non-fatal** — no `origin` remote, a differently-named remote, or a local-only branch is not an abort; continue with the local ref.
-5. Create the worktree, per mode:
-   - **New work:** `git worktree add -b <branch-name> .worktrees/<branch-name> origin/<from-branch>` (use the local `<from-branch>` ref if `origin/<from-branch>` does not exist).
-   - **Existing branch or tag:** `git worktree add .worktrees/<slug> <target-ref>`.
-   - **PR:** check it out on a **local branch** — `git fetch origin pull/<n>/head:pr-<n>` then `git worktree add .worktrees/pr-<n> pr-<n>`. Never a detached `FETCH_HEAD`: that orphans the fix loop's commits instead of updating the PR. (For push-tracking back to the PR, create it detached — `git worktree add --detach .worktrees/pr-<n>` — then `cd` in and run `gh pr checkout <n>`, which is fork-safe.)
-   - If git reports the ref is already checked out elsewhere, apply the one-branch-one-worktree rule above — do not force a second worktree.
-6. `cd` into it, then report the path and branch.
+1. Stop workers using the target. Leave the directory and move any active harness session to a verified surviving workspace. Confirm the exact target registration and absolute path against the recorded creation ownership and the target's JJ root and identity. If any of these no longer match, stop.
+2. Prove integration when required by the caller, retain recovery references, and copy required results or evidence to a surviving location outside the target; read them back there. Inspect `jj status` from the target root for tracked changes and conflicts, and compare an on-disk inventory (including hidden paths, without following symlinks) against `jj file list -r @` for ignored or untracked content. Removal snapshots the working copy, but that snapshot does not protect ignored or untracked files. Stop if unresolved conflicts or non-disposable content remain, ownership or authority is unclear, or the required integration or recovery evidence is missing.
+3. From the surviving workspace's absolute root, run `(cd "$surviving_root" && jj workspace remove "$verified_workspace_name")`. Verify both deregistration with `jj workspace list` and disappearance of the recorded directory. A warning can leave files behind even when the command exits successfully. Report incomplete cleanup and retain any remaining state; never force-delete it. Keep bookmark deletion separate and retain bookmarks needed for recovery or publication.
 
-If `git worktree add` fails with a sandbox or permission error, the requested isolation does not exist. Do **not** proceed in the current checkout — the user chose isolation specifically to avoid it. Report the failure and ask, offering options such as "work in the current checkout" vs "stop and resolve the permission issue", using the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability — do not search for another host's tool name. Only when no such tool is in the list or a real question call errors, present the numbered options in chat and wait for the reply. Never skip the confirmation, and do not retry alternative paths automatically.
+Use `jj workspace forget` only for authorized unregister-only operations intended to preserve the directory and its files.
+
+See the [JJ workspace command reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).

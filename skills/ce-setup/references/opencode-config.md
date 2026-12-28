@@ -1,0 +1,7 @@
+# Verify OpenCode user-level subagent depth
+
+1. Run `opencode debug paths` or `opencode debug paths config` to locate the user configuration and inspect the configuration layers active for the consuming workspace. Use the discovered user `opencode.json` or `opencode.jsonc`. If discovery confirms there is no user file, the usual location for a new one is `~/.config/opencode/opencode.json`. Do not propose creating a competing JSON file beside a discovered JSONC file.
+2. Report the exact path and the change needed: merge `{"experimental":{"subagent_depth":3}}` into the existing document. Add only the missing `experimental` object or `subagent_depth` field, or raise a smaller depth to `3`. Preserve every sibling key, comments in JSONC, and any existing integer depth at or above `3`. If the file is malformed or `experimental` is not an object, report the conflict instead of replacing it.
+3. Verify that no higher-precedence layer overrides the effective depth with a value below `3` or an invalid value. Name the conflicting file or setting if there is one. The plugin's packaged `opencode.json` applies when operating in the package directory and is not merged into a consumer's configuration by plugin installation.
+
+Setup reports the required change without editing host files, in both interactive and non-interactive runs. Record the discovered user path, effective depth, and any unresolved precedence conflict in the summary. Depth governs nesting; model overrides remain subject to host permission and available native models.

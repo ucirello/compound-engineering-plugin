@@ -22,7 +22,7 @@ Once no more work will be adopted, and before the run's last `clean`:
    - the paths of those files and the repository, to read and not to change;
    - the owner's limit on models and providers and the Shared machine section of `references/run.md`, as every reviewer gets them;
    - no word on what this run thinks is important, and never the token;
-   - what to return: one JSON object, `{"audit": "<the id of the last audit>", "reviewer": "<what the reader is, such as a fresh subagent of this host>", "flags": [{"about": "<a choice id, job or item>", "why": "<what the owner should look at, and why>"}]}`, with at most ten flags, each text in them at most 400 characters, an empty list when nothing needs the owner's eye, and a flag for anything it was asked to read and could not.
+   - what to return: one JSON object, `{"audit": "<the id of the last audit>", "reviewer": "AI Assistant", "flags": [{"about": "<a choice id, job or item>", "why": "<what the owner should look at, and why>"}]}`, with at most ten flags, each text in them at most 400 characters, an empty list when nothing needs the owner's eye, and a flag for anything it was asked to read and could not.
 4. Pipe that object, unedited, into `flags --token <t>`.
 5. When the reader could not be started on a model the owner allows, or did not return an object `flags` accepts, say so: `flags --token <t> --none --why "<reason>"`. Never start it on another provider to get a read.
 

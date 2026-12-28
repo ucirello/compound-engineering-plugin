@@ -12,24 +12,29 @@ Dispatch is tiered by task shape, never hardcoded to a model name:
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+**Use native OpenCode subagents.** This skill requests delegation where the host accepts a loaded skill as authorization; it does not override explicit restrictions. Discover the general-purpose subagent and use `opencode.models` for eligible models. Read effective OpenCode configuration for model defaults and `experimental.subagent_depth` (see `opencode debug paths` / `opencode debug paths config` where available). Check delegation permission, remaining nesting depth, and model override permission separately. Pass a `model` only when authorized and resolve it to a catalog ID and supported variant. If the host requires an explicit user request for an override, a configured model or a tier preference does not authorize it. When overrides are unavailable or prohibited, run suitable inherited-model scouts with the same briefs and read budgets; record any unmet explicit model requirement.
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+When a scout launch is rejected, first check whether it started. Correct a recoverable pre-launch argument once; keep accepted work queued during capacity delays. Distinguish a denied launch, exhausted depth, unavailable tool, refused model, and capacity failure. When a scout cannot run, gather its bounded evidence inline within the same scope if authorized and lower confidence for any gaps. Do not skip the local prior-decision scan or claim coverage for evidence you could not reach.
 
 Create the scratch dir once, and reuse the echoed path for every scout this run:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+# PROJECT_ROOT is the absolute, canonical workspace root or non-JJ project directory.
+# Verify .tmp/ is ignored before writing in a versioned project.
+cd "$PROJECT_ROOT" || exit 1
+umask 077
+for dir in .tmp .tmp/rocketclaw .tmp/rocketclaw/ce-pov; do
+  if [ -L "$dir" ]; then
+    echo "Unsafe scratch symlink: $PROJECT_ROOT/$dir" >&2
+    exit 1
+  fi
+  mkdir -p "$dir" || exit 1
+  [ -d "$dir" ] && [ -O "$dir" ] && [ -w "$dir" ] || exit 1
+done
+mktemp -d "$PROJECT_ROOT/.tmp/rocketclaw/ce-pov/run.XXXXXXXX"
 ```
+
+If safe local scratch is unavailable, keep bounded evidence in memory where possible and report any artifact or delegation limitation; never use system temporary storage.
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 

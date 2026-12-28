@@ -1,6 +1,6 @@
-# `.claude/launch.json` schema
+# `.opencode/launch.json` schema
 
-Polish reads `.claude/launch.json` at the repo root to resolve the dev-server start command. The schema is a subset of VS Code's `launch.json` format — chosen because Claude Code, Cursor, and VS Code all understand it and because users often already have one for editor integration.
+Polish reads `.opencode/launch.json` at the workspace root to resolve the dev-server start command. This file belongs to this skill, separate from OpenCode's `opencode.json` settings. Its schema is a subset of VS Code's `launch.json` format.
 
 ## Top-level shape
 
@@ -33,7 +33,7 @@ Polish reads `.claude/launch.json` at the repo root to resolve the dev-server st
 
 ## Stub template (written on first run when user accepts)
 
-When auto-detection completes a missing tuple fact and the user confirms "Save this as `.claude/launch.json`?", polish writes the completed tuple. Preserve facts from a selected configuration and add only what was resolved; use the recipe templates below when auto-detection supplied the command. These templates intentionally hard-code common defaults — users can edit them later.
+When auto-detection completes a missing tuple fact and the user confirms "Save this as `.opencode/launch.json`?", polish writes the completed tuple. Preserve facts and sibling entries from the original launch configuration, including when importing from the legacy path, and add only what was resolved; use the recipe templates below when auto-detection supplied the command. These templates intentionally hard-code common defaults — users can edit them later.
 
 ### Rails stub
 
@@ -167,11 +167,6 @@ When auto-detection completes a missing tuple fact and the user confirms "Save t
 
 Polish does not use `type`, `request`, `console`, `stopOnEntry`, or any of the other VS Code fields. Including them is harmless — polish ignores them — but the stub writer never adds them. The fields polish cares about are the ones that describe *how to start a long-running dev server on a known port*, which is a smaller surface than what VS Code uses for debug-stepping.
 
-## Cross-IDE notes
+## Existing launch files
 
-`.claude/launch.json` is not yet a fully unified standard across Claude Code, Cursor, VS Code, and Codex. Polish leads with `.claude/launch.json` because:
-- Claude Code, Cursor, and VS Code can all read it as a launch config
-- It sits at a clean repo-root trust boundary (user-authored, not auto-detected)
-- Users who prefer `.vscode/launch.json` can symlink or mirror the two files manually
-
-If a cross-IDE standard emerges (e.g., `.workspace/launch.json`), the stub writer and reader can swap paths without touching the rest of the skill.
+When `.opencode/launch.json` is absent, the reader accepts an existing `.claude/launch.json` as a legacy project launch file. An existing `.opencode/launch.json` always takes precedence, including when it needs correction or disambiguation. No other IDE files are discovered automatically.

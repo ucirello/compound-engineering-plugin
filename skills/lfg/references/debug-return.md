@@ -10,6 +10,8 @@ Only `status: fixed` advances to step 3. A `fixed` return may still carry `needs
 
 Require `status`, `root_cause`, `changed_files`, `head_sha`, `branch`, `pre_fix_scope`, `verification_evidence`, `residuals`, `issue_of_record`, `behavior_change`, and `standalone_shipping_skipped: true`. Empty arrays are valid for `residuals`; `issue_of_record` is `null` when the input carried no ticket. This gate does not require `prevention_signal`: a missing or `null` value changes nothing. A non-null value is a proposal for the user, so no step in this run implements it.
 
+Resolve `head_sha` as the exact JJ commit ID in the target workspace. In the return protocol, `branch` identifies the associated publishing bookmark or remote PR head, not a checkout state. Verify fix-owned files in the committed diff even if `@` itself is an empty child.
+
 `verification_evidence` follows the same shape `ce-work` returns: when `behavior_change: true` it must name the regression test used, existing tests inspected, tests added/changed or used unchanged, the red failure or characterization observed before the fix, the verification run, and any deliberate test exception. Do NOT decide the test strategy inside LFG; the evidence is `ce-debug`'s contract. A `fixed` return with `behavior_change: true` and evidence missing or too vague to tell how the fix was proven stops the run as blocked, reporting the missing fields. There is no recovery invocation on this route: `ce-debug` has no reconciliation path, and a second run would reinvestigate.
 
 ## Ship only what the user offered

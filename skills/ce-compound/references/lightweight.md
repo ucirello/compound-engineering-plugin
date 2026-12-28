@@ -8,6 +8,7 @@
 This mode skips parallel subagents entirely. The orchestrator performs all work in a single pass and chooses the form the same way, but omits cross-referencing, duplicate detection, session-history research, and semantic grounding validation.
 
 Non-interactive mode enters Lightweight only when explicitly invoked with `depth:lightweight`; otherwise it defaults to Full for backward compatibility.
+Interactive mode enters Lightweight only after `references/modes.md` establishes that the fresh Full worker cannot be delegated. Carry the actual reason into the report.
 </critical_requirement>
 
 The orchestrator (main conversation) performs ALL of the following in one sequential pass:
@@ -33,6 +34,8 @@ The orchestrator (main conversation) performs ALL of the following in one sequen
 ```
 ✓ Documentation complete (lightweight mode)
 
+Full worker unavailable: <missing native subagent tool | permission denial | exhausted nesting depth — actual diagnostic>
+
 Files written:
 - <the check or standard, with how it was proven, when one was written>
 - <root>/solutions/[category]/[filename].md, when a doc was written
@@ -52,7 +55,7 @@ a one-line mention helps agents find the shared vocabulary.
 
 Note: This was created in lightweight mode. For richer documentation
 (cross-references, detailed prevention strategies, specialized reviews,
-semantic grounding validation), re-run <rendered invocation> in a fresh session.
+semantic grounding validation), re-run <rendered invocation> in this same source session when native delegation is available.
 ```
 
 **No subagents are launched. No parallel tasks. The chosen form, plus at most one learning, is the deliverable** (Phase 2.4's update-only vocabulary capture may also change an existing `CONCEPTS.md`).

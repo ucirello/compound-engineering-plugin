@@ -1,6 +1,6 @@
 # Choosing the model for a native worker
 
-Read this before dispatching the first native implementation worker. It decides the model each worker runs on. The orchestrator keeps the session model, and so does every unit that runs inline. A cross-model unit takes its model from its route, not from this file.
+Read this before dispatching the first native implementation worker. It decides the model each worker runs on. The orchestrator keeps the session model, and so does every unit that runs inline. A cross-model unit takes its model from its route, not from this file. Check model override permission separately from delegation and depth. When overrides are forbidden, omit the argument and use the inherited model only when suitable; report any unmet fixed requirement.
 
 **Pick the tier per unit, from the unit itself.** Decide it while you plan the wave and record it with the unit in the task list, so each dispatch passes the tier you chose for that unit.
 
@@ -17,6 +17,6 @@ If the user's or project's active instructions or the live prompt name a model f
 
 **No model selector.** On a host whose subagent tool takes no model or custom-agent selector, omit the override and let every worker inherit the session model. Naming a model in the worker's prompt does not change the model it runs on.
 
-**Refused model.** When the host refuses the requested model or effort, dispatch that worker once more with no override, so it inherits the session model. That retry is the one correction a pre-launch rejection gets in `references/execution-strategy.md`. Do not try a different model. Mention the refused model in the run summary. A dispatch refused because the host is at its agent limit is a capacity problem, which that file's dispatch rules handle.
+**Refused model.** When a model or effort argument is rejected before launch, retry once without an override only if the inherited model is suitable and delegation is permitted. This is the one correction allowed by `references/execution-strategy.md`. Mention the rejected request and any unmet requirement in the run summary. A depth/capacity limit, delegation denial or missing tool is a different failure; do not retry it as a model correction.
 
 **Escalate once on reasoning, not on environment.** Escalate when a mid-tier worker reports it could not work out how to build the unit, or when its change fails verification and the failure is not caused by a missing credential, tool, service, or other fact outside the code. Retire that worker without sending it a correction, and give the unit to one fresh worker on the session model. That worker starts from the first worker's changes in the workspace and gets the unit packet plus what the first worker reported. It may undo those changes within the unit's files. A step the first worker held because the environment blocked it is not a reason to escalate.

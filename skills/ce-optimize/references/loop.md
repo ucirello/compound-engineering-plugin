@@ -107,26 +107,21 @@ The Phase 3 blocks below each set `SKILL_DIR` inline as well (the loaded `ce-opt
 
 **One dispatch recipe, per experiment.** The backend changes where the experiment runs and how its result comes back, not what the worker is told.
 
-1. **Isolate.** For `worktree` and `codex`, create the experiment worktree on the optimization branch:
+1. **Isolate.** Take the requested verified revision (the unique full commit ID at the local best bookmark for an experiment; the original baseline or exact candidate for a confirmation). Detect existing isolation first: keep an appropriate verified existing workspace under its current name and respect harness ownership; concurrent experiments need separate roots. For a new experiment, use an absolute destination under `"$workspace_root/.tmp/rocketclaw/ce-optimize/workspaces/"`. Capture the local date once and record a name such as `20261008-optimize-query-latency-exp-001`, using the same name for the directory basename. Validate the spec slug and numeric index; normalize supplied names without double prefixing. Check both registration and destination; use `-2`, `-3`, etc. for collisions, and keep the recorded identity on retry/resume. Never reset existing files. If the harness owns creation, use its supported colocated JJ capability and verify the identity; report missing colocation or naming support without bypassing it.
    ```bash
-   SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-   WORKTREE_PATH=$(bash "$SKILL_DIR/scripts/experiment-worktree.sh" create "<spec_name>" <exp_index> "optimize/<spec_name>" <shared_files...>)  # creates optimize-exp/<spec_name>/exp-<NNN>
+   (cd "$workspace_root" && jj workspace add --colocate --name "$experiment_name" --revision "$base_sha" "$experiment_root")
+   (cd "$experiment_root" && jj git colocation status)
    ```
-   Apply port parameterization if configured (set env vars for the measurement script). For `remote`, isolation is the worker's own checkout: record `base_sha` (`git rev-parse optimize/<spec_name>`) and make sure that commit is pushed to the remote the worker will fetch from.
+   Verify the exact parent with `jj log -r '@-'` from the experiment root, and record name, absolute path, base ID, and ownership in `<state-root>/workspaces.yaml` before starting workers. Ensure the local `.tmp/` parent resolves inside the source root and is ignored before creating anything. Copy required shared files and `.env*` (except `.env.example`) from the source root, only after validating that relative paths and resolved sources and destinations stay within their respective roots, avoid metadata/symlink escapes, and will not overwrite unexpected files. Record what was copied, keep secrets out of bookmarks and evidence, and fail readiness if required inputs are missing. Apply configured port environment variables. Use this same isolation procedure for separate baseline or integration measurements. For `remote`, require the worker to verify colocation and the same exact base in its own checkout; verify the base is available on the authorized remote before dispatch, without pushing without authorization. See the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
 2. **Brief.** Fill the experiment prompt template (`references/experiment-prompt-template.md`): iteration number and spec name; hypothesis description and category; current best and baseline metrics; mutable and immutable scope; constraints and approved dependencies; the rolling window of the last 10 experiments as concise summaries; the source digest; and the current best's relevant `worst_cases`, from its kept entry or the baseline before any keep. For `remote`, append the template's measure-and-report delta with `base_sha`, the result ref `optimize-exp/<spec_name>/exp-<NNN>`, the measurement command, and the paired sample count the current ladder step needs.
 3. **Dispatch** by `execution.backend`, then record the return shape.
 
 | Backend | Dispatch | What returns |
 |---|---|---|
-| `worktree` | A subagent with the filled prompt, working in the experiment worktree | The subagent's completion, with its edits in the worktree |
-| `codex` | Write the filled prompt to a temp file and run `cat /tmp/optimize-exp-XXXXX.txt \| codex exec --skip-git-repo-check - 2>&1`, with the security posture from `execution.codex_security` (ask once per session when unset) | The process exit, with its edits in the worktree |
+| `worktree` | A native OpenCode subagent with the filled prompt and verified absolute experiment root. Require the worker to use that root for every read, edit, and command. | The subagent's completion, with its edits in that workspace |
 | `remote` | The detached-worker dispatch the body's Execution Surface names, with the filled prompt; when no such capability is in the tool list, use the `worktree` row for the whole run and log the fallback | A receipt naming the launch. The result is the pushed result ref (`result.yaml` at its root) or, when the host delivers results as a store file or terminal message, that file or message |
 
-**Codex delegation condition.** Delegate to `codex exec` only when this session is not itself running inside a Codex sandbox and `.git` is writable; otherwise use the `worktree` row for that experiment and log the fallback. A set sandbox marker in your environment is proof you are inside one; an unset marker proves nothing on its own, which is why the writable-`.git` check stays in the test:
-```bash
-# any true branch means: do not delegate this experiment to codex
-test -n "${CODEX_SANDBOX:-}" || test -n "${CODEX_SESSION_ID:-}" || test ! -w .git
-```
+For a saved `codex` backend, use the native `worktree` route and log the compatibility mapping; legacy security options cannot alter native permissions. If that changes a saved approval's capacity or spend assumptions, reapply the approval gate.
 
 **Return shape.** A dispatch returns either a **result** (the work is done and its edits are where the table says) or a **receipt** (a handle for work that will finish after this call returns). A result goes straight to 3.3. A receipt is a pending wait: record it in `run_state.pending_waits` as `references/persistence.md` specifies, including the observable that will carry the result and the action to take (collect it through 3.3), and verify the write before dispatching the next experiment. Collect a receipt's result when that observable arrives, never by polling in a foreground loop.
 
@@ -205,24 +200,33 @@ After all experiments in the batch have been measured:
 4. **If the winner's deciding result is `keep` with `next_measurement: none`: KEEP**
    - For a `remote` winner, the deciding result is the independent decision from step 3. For any other winner, it is the last `decide.mjs` result from 3.3.
    - A `keep` has already passed held-out confirmation when the spec configures one; an entry whose last decision is `promising` with `next_measurement: holdout` is not a keep until the holdout pair is collected and the script decides again
-   - Commit the experiment branch first so the winning diff exists as a real commit before any merge or cherry-pick (a `remote` winner is already a commit at `head_sha`; merge `head_sha`, not the result ref's tip, which only adds `result.yaml`)
-   - Include only mutable-scope changes in that commit; if no eligible diff remains, treat the experiment as non-improving and revert it
-   - Merge the committed experiment branch into the optimization branch
-   - Use the message `optimize(<spec-name>): <hypothesis description>` for the experiment commit
-   - After the merge succeeds, clean up the winner's experiment worktree and branch; the integrated commit on the optimization branch is the durable artifact
+   - Snapshot the winning measured change, verify its diff against `base_sha` contains only mutable-scope edits, and give it a description using the Commit Messages rule below. Finalize it with an empty working-copy child before bookmarking it, so subsequent edits cannot move best. Protect the exact candidate with a run-owned recovery bookmark. A remote winner is already at `head_sha`; use that revision, never the result marker's child. If separating out incidental changes changes measured bytes, remeasure before keeping; if no eligible diff remains, record a non-improving outcome.
+   - If the best still equals `base_sha` and the winner is its verified direct descendant, move only `optimize/<spec-name>` to the winner with `jj bookmark set`. Otherwise integrate a copy of the validated delta in isolation with `jj duplicate -d "$verified_best" "$candidate_revision"` and remeasure the combined state before advancing best. Check the exact diff, conflicts, ancestry and bookmark target after integration. Do not rewrite source or PR bookmarks.
+   - After integration proof and read-back of the recorded evidence, apply the cleanup procedure in `references/wrap-up.md`.
    - This is now the new baseline for subsequent batches
 
 5. **Check file-disjoint runners-up** (up to `max_runner_up_merges_per_batch`):
    - For each runner-up that also improved, check file-level disjointness with the kept experiment
    - **File-level disjointness**: two experiments are disjoint if they modified completely different files. Same file = overlapping, even if different lines.
-   - If disjoint, cherry-pick the runner-up onto the new baseline and run the same decide loop as step 3.3 against a fresh sample set for that combined snapshot. Do not reuse the standalone experiment's accumulated samples; they were measured against the previous baseline. Collect further measurement whenever `next_measurement` is not `none`. Persist the combined pairing as `kind: integrated` on that same log entry without replacing the standalone comparison. Keep the original standalone log entry for audit.
-   - Keep the cherry-pick only when that result is eligible and `next_measurement` is `none` (outcome: `runner_up_kept`); then clean up that runner-up's experiment worktree and branch
-   - Otherwise revert the cherry-pick, log it as "promising alone but neutral/harmful in combination" (outcome: `runner_up_reverted`), then clean up the runner-up's experiment worktree and branch
+   - If disjoint, duplicate the validated runner-up change onto the new baseline with `jj duplicate -d "$verified_best" "$candidate_revision"` from the absolute integration workspace root. Measure that combined snapshot using the same decide loop as step 3.3 and a fresh sample set. Do not reuse standalone samples. Collect each requested measurement and persist `kind: integrated` alongside the standalone comparison.
+   - Advance best only when that result is eligible and `next_measurement` is `none` (outcome: `runner_up_kept`). Otherwise leave best unchanged and log `runner_up_reverted` as "promising alone but neutral/harmful in combination". Apply the cleanup procedure in `references/wrap-up.md`.
    - Stop after first failed combination
 
 6. **Handle deferred dependencies.** Experiments that need unapproved dependencies get outcome `deferred_needs_approval`
 
-7. **Close the rest.** Cleanup worktrees; a `remote` result ref may be deleted once its entry is verified in the log and its `result.yaml` copy is in `<state-root>`. `kept` and `runner_up_kept` are only for diffs on the optimization branch. Eligible candidates that were not integrated become `not_selected`. Leave `inconclusive`, `censored`, and `degenerate` as `decide.mjs` returned them.
+7. **Close the rest.** Apply the cleanup procedure in `references/wrap-up.md`. Retire an authorized disposable remote result bookmark only after verifying the log entry and reading back its external `result.yaml` copy, and only if no pending receipt or recovery still needs it. `kept` and `runner_up_kept` require verified integration into the best bookmark. Eligible candidates that were not integrated become `not_selected`. Leave `inconclusive`, `censored`, and `degenerate` as `decide.mjs` returned them.
+
+**Commit Messages.** At each composition site (including remote worker descriptions, integration descriptions if changed, and the final report change), read the full [Go CommitMessage guide](https://go.dev/wiki/CommitMessage) and several recent relevant full descriptions from the verified task-history anchor, e.g. `(cd "$target_root" && jj log --no-graph -r "::$history_anchor" -n 10 -T 'description ++ "\n"')`. Compare subjects and bodies. Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards. Repository syntax wins; when no relevant history exists, use explicit project instructions and compatible Go guidance. Preserve the change's meaning and human/source attribution without automated bylines.
+
+Go source guidance: “it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).” Its example:
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
 
 ### 3.5 Update State (CP-4)
 
@@ -277,7 +281,7 @@ If none is met, cross the tick boundary.
 
 ### 3.7 Cross-Cutting Concerns
 
-**Codex failure cascade**: Track consecutive Codex delegation failures. After 3 consecutive failures, auto-disable Codex for remaining experiments and fall back to subagent dispatch. Log the switch.
+**Bounded recovery:** Track consecutive non-permission launch failures for the optional detached route. After three, disable that route for the remaining experiments and log the authorized native workspace fallback. Do not retry permission denials or evade exhausted nesting depth; checkpoint with the blocker when no authorized independent route remains.
 
 **Error handling**: Classify a failed measurement from what `measure.sh` actually signaled. The censored stderr marker (with exit 125) is `censored`. Exit 124 is `timeout`. Any other non-zero exit (including 125 without that marker) is `error`. Log that outcome with the error message, revert the experiment, and continue the batch.
 

@@ -31,10 +31,10 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Commit, push, and open a PR, or write a PR description | `ce-commit-push-pr` |
 | Address feedback already left on a PR | `ce-resolve-pr-feedback` |
 | Watch a PR, fix comments and CI, and judge whether an old PR still belongs | `ce-babysit-pr` |
-| Work in an isolated git worktree | `ce-worktree` |
+| Work in an isolated JJ workspace | `ce-worktree` |
 | Run browser tests for the current change | `ce-test-browser` |
 | Refine the UX of a working feature with live feedback | `ce-polish` (manual) |
-| Have an agent test the branch in a browser and fix small breaks | `ce-dogfood` (manual) |
+| Have an agent test the current change in a browser and fix small breaks | `ce-dogfood` (manual) |
 | Share or edit markdown in Proof | `ce-proof` |
 | Continue work in another session or agent | `ce-handoff` |
 | Rewrite, check, or draft prose with no AI tells | `ce-noslop` |
@@ -42,7 +42,7 @@ Recommend one skill. Bring in a second when the situation falls between two skil
 | Turn a Riffrec recording, video, or notes into feedback | `ce-riffrec-feedback-analysis` |
 | Check tools and repo config, or scaffold a pack or review docs | `ce-setup` |
 | Retune a skill collection for a new model | `ce-retune` (manual) |
-| Get oriented in CE | `ce-help` (manual) |
+| Get oriented in RocketClaw | `ce-help` (manual) |
 
 ## Skills that sound alike
 

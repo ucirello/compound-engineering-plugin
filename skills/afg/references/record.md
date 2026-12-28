@@ -103,7 +103,7 @@ Record each answer on the term or gap it answers: add an `answered` field that h
 
 ## Where receipts live
 
-Receipts stay out of `compound.yaml`. The draft and the saved copies live where git ignores them. That is `.context/compound-engineering/afg/record/` in the repository's main checkout when git ignores that folder, and otherwise a private folder outside any checkout. Never edit an ignore file to make room for them.
+Receipts stay out of `compound.yaml`. Keep private drafts and source copies in the workspace's ignored `.tmp/rocketclaw/afg/record/` directory. Verify that the root `.gitignore` excludes `.tmp/` without a later negation, that the draft and copies resolve inside that ignored directory without symlinks, and that JJ lists neither them nor any tracked ancestor in the working copy or its parents. Never edit an ignore file to make room for them. Before publishing, inspect the export and the exact JJ diff or revision to be published: include only the sanitized receipts export, with no private quotes, source paths, draft files, or source copies. Withhold publication if separation cannot be verified.
 
 A quote is private unless its source is a file tracked in this repository. Mark one `private: false` only when everyone who can read this repository can already read the original at `where`. The script refuses a private quote when the draft, or the saved copy the quote came from, sits where git could commit it.
 

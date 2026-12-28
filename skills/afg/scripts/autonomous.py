@@ -16,8 +16,8 @@ Where a subcommand accepts --dry-run (check <subcommand> --help), it previews wi
 performing the requested action, but may still update run bookkeeping (for example,
 clean --dry-run renews the lease and records worktrees while removing nothing).
 
-Store: <main checkout>/.context/compound-engineering/afg/, shared by every
-linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
+Store: <main checkout>/.context/afg/, shared by every
+linked workspace; state belongs to the default JJ workspace.
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
                 main-check, looked, blocked, chose, audit, flags,
@@ -54,6 +54,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import contract  # noqa: E402  the files beside this one
 import page  # noqa: E402
+import repository  # noqa: E402
 import upstream  # noqa: E402
 import usage  # noqa: E402
 
@@ -145,7 +146,7 @@ TOKEN_HEX = 16
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
     ("judge", rf"^(?:{re.escape(contract.PATH)}|{re.escape(contract.OLD)})$|^\.github/promises\.svg$"),
-    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|compound-engineering|claude|codex|cursor|agents|vscode|devcontainer)/"),
+    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|rocketclaw|claude|codex|cursor|agents|vscode|devcontainer)/"),
     ("judge", r"(^|/)(\.gitlab-ci\.ya?ml|\.travis\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|appveyor\.yml|\.drone\.yml)$|(^|/)\.githooks/"),
     ("judge", r"(^|/)(karma\.conf\.[^/]+|\.mocharc[^/]*|\.eslintrc[^/]*|phpunit\.xml[^/]*|[^/]*\.workspace\.[^/]+|jest\.setup\.[^/]+|tsconfig[^/]*\.json|turbo\.json|nx\.json|build\.gradle[^/]*|\.swcrc|biome\.jsonc?)$"),
     ("judge", r"(^|/)(\.pnpmfile\.c?js|pnpm-workspace\.yaml|build\.rs|gradlew[^/]*|pom\.xml|noxfile\.py|cmakelists\.txt|taskfile\.ya?ml|deno\.jsonc?|\.?mise\.toml|\.envrc|\.cursorrules|claude\.local\.md|action\.ya?ml|\.releaserc[^/]*)$|(^|/)(\.yarn|\.cargo|\.mvn)/"),
@@ -223,7 +224,10 @@ def _env():
 
 def run(args, cwd=None, timeout=180):
     try:
-        p = subprocess.run(args, cwd=cwd, env=_env(), capture_output=True, timeout=timeout)
+        env = _env()
+        if args[0] == "gh":
+            cwd, env = repository.gh_scope(cwd, env)
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=timeout)
         # Decoded here so a carriage return inside a line is kept, not turned into a line end.
         p.stdout, p.stderr = (x.decode("utf-8", "surrogateescape") for x in (p.stdout, p.stderr))
         return p
@@ -232,10 +236,11 @@ def run(args, cwd=None, timeout=180):
 
 
 def git(*args, cwd=None, check=True):
-    r = run(["git", *args], cwd=cwd)
-    if check and r.returncode != 0:
-        raise Failure(f"git {' '.join(args[:3])}: {r.stderr.strip()}")
-    return r
+    """Present exact JJ facts in the ledger's existing internal record shapes."""
+    code, out = repository.query(args, cwd=cwd)
+    if check and code:
+        raise Failure(f"repository query {' '.join(args[:3])}: {out.strip()}")
+    return subprocess.CompletedProcess(args, code, out if not code else "", out if code else "")
 
 
 def gh(*args):
@@ -275,10 +280,8 @@ def gh_list(repo, kind, number, what):
 
 class Repo:
     def __init__(self):
-        common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-        self.common = os.path.realpath(common)
-        first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
-        self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
+        self.common = repository.read("git", "root").rstrip("\n")
+        self.main = repository.main()
         self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
         self.beginning = False
 
@@ -291,7 +294,7 @@ class Repo:
 
     def origin(self):
         """Origin's URL matched as (1: host, 2: owner/name), or None when it is not a repository URL."""
-        url = git("config", "--get", "remote.origin.url", check=False).stdout.strip()
+        url = repository.origin()
         return re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
 
     @property
@@ -340,31 +343,29 @@ class Repo:
         if self.onto == self.default:
             return self.policy_tip(fresh)
         if fresh or self._land_tip is None:
-            ref = f"refs/remotes/origin/{self.onto}"
-            git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{self.onto}:{ref}")
-            self._land_tip = git("rev-parse", ref).stdout.strip()
+            self._land_tip = repository.fetch_bookmark(self.onto)
         return self._land_tip
 
     def policy_tip(self, fresh=False):
         """The tip of the default branch, where policy, the contract and maps are read."""
         if fresh or self._tip is None:
-            ref = f"refs/afg/parent/{self.default}" if self.upstream else f"refs/remotes/origin/{self.default}"
             kept = upstream.kept_tip(sys.modules[__name__], self) if self.upstream else None
             if kept:
                 self._tip = kept
                 return kept
-            if self.upstream:
-                upstream.plain(sys.modules[__name__], ref)
-            git("fetch", "--quiet", "--no-tags", self.upstream["parent_url"] if self.upstream else "origin", f"+refs/heads/{self.default}:{ref}")
-            self._tip = git("rev-parse", ref).stdout.strip()
+            self._tip = upstream.live_tip(sys.modules[__name__], self) if self.upstream else repository.fetch_bookmark(self.default)
         return self._tip
 
     def fetch_pr(self, number, expected):
-        ref = f"refs/afg/pr-{number}"
-        git("fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:{ref}")
-        got = git("rev-parse", ref).stdout.strip()
-        if got != expected:
-            raise Failure(f"fetched head {got[:12]} is not {expected[:12]}")
+        details = gh_json("pr", "view", str(number), "-R", self.name, "--json", "headRefOid")
+        if details.get("headRefOid") != expected or not SHA.fullmatch(expected):
+            raise Failure(f"PR {number} no longer has the verified head {expected}")
+        try:
+            if repository.commit_id(expected) == expected:
+                return
+        except OSError:
+            pass
+        raise Failure(f"exact PR head refs/pull/{number}/head ({expected}) is unavailable in this workspace")
 
 
 # --- policy ------------------------------------------------------------------
@@ -534,12 +535,12 @@ def load_policy(repo):
     global ONTO
     ONTO, repo._onto = None, repo.default
     tip = repo.policy_tip()
-    path = ".compound-engineering/config.yaml"
+    path = ".rocketclaw/config.yaml"
     listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
     team_text = git("show", f"{tip}:{path}").stdout if listed else ""
     local_text = ""
     if repo.main:
-        local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml")
+        local = os.path.join(repo.main, ".rocketclaw", "config.local.yaml")
         if os.path.isfile(local):
             with open(local, encoding="utf-8") as f:
                 local_text = f.read()
@@ -706,7 +707,7 @@ def level_for(policy, motion, author, landed):
 
 def store_dir(repo, create=True):
     base = repo.main or repo.common
-    parts = ([".context"] if repo.main else []) + ["compound-engineering", "afg"]
+    parts = ([".context"] if repo.main else []) + ["afg"]
     path = base
     for part in parts:
         path = os.path.join(path, part)
@@ -751,7 +752,7 @@ def read_state(repo):
 
 def write_state(repo, state):
     d = store_dir(repo)
-    fd, tmp = tempfile.mkstemp(dir=d)
+    fd, tmp = tempfile.mkstemp(dir=repository.atomic_staging(os.path.join(d, "state.json")))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             json.dump(state, f)
@@ -823,7 +824,10 @@ def machine_turn(repo, token, seconds, alone=False):
     """
     if fcntl is None or not hasattr(os, "getuid"):
         raise Failure("file locking is unavailable")
-    path = os.path.join(os.environ.get("AFG_TURN_DIR") or "/tmp", f"afg-line-{os.getuid()}.lock")
+    turn_dir = os.environ.get("AFG_TURN_DIR") or os.path.join(
+        os.environ.get("ROCKETCLAW_HOME") or os.path.expanduser("~/.rocketclaw"), "afg")
+    os.makedirs(turn_dir, mode=0o700, exist_ok=True)
+    path = os.path.join(turn_dir, f"afg-line-{os.getuid()}.lock")
     more, fd, ticket = [], os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), 0o600), None
     try:
         if os.fstat(fd).st_uid != os.getuid():
@@ -2011,8 +2015,9 @@ def cmd_begin(a, repo):
 
 
 def worktrees():
-    for block in git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[1:]:
-        yield dict(x.partition(" ")[::2] for x in block.splitlines())
+    for name, path, revision in repository.workspaces():
+        if name != "default" and path:
+            yield {"worktree": path, "HEAD": revision, "workspace": name}
 
 
 def holders(sha, base):
@@ -2049,22 +2054,17 @@ def cmd_clean(a, repo):
             in_use.add(lines.get("branch"))
             continue
         if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
-            # Without --force, git itself refuses a tree with changed or untracked files.
-            if not a.dry_run and git("worktree", "remove", tree, check=False).returncode != 0:
-                left.append({"worktree": tree, "head": head})
-                in_use.add(lines.get("branch"))
-                continue
-            paths.append(tree)
+            left.append({"workspace": lines["workspace"], "worktree": tree, "head": head,
+                         "reason": "verify ownership, integration, evidence and session location before JJ removal"})
+            in_use.add(lines.get("branch"))
         else:
             in_use.add(lines.get("branch"))
     for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
         ref, sha = row.split(" ")
         if (ref, sha) not in ours or ref in in_use or ref in (f"refs/heads/{repo.default}", f"refs/heads/{repo.onto}"):
             continue
-        if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
-            left.append({"branch": ref, "head": sha})
-            continue
-        paths.append(ref)
+        left.append({"bookmark": ref.removeprefix("refs/heads/"), "head": sha,
+                     "reason": "verify the bookmark is no longer needed before deleting"})
     store = store_dir(repo)
     for name in os.listdir(store):
         path = os.path.join(store, name)
@@ -2074,7 +2074,6 @@ def cmd_clean(a, repo):
             paths.append(path)
     if a.dry_run:
         return emit({"candidates": paths, "removed": [], "left": left, "tip": tip})
-    git("worktree", "prune", check=False)
     return emit({"removed": paths, "left": left, "tip": tip})
 
 
@@ -2585,8 +2584,7 @@ def cmd_adopt(a, repo):
             return deny("job-missing")
         mine = [r for r in rows if r["event"] == "adopt" and r["job"] == a.job]
         callees = CALLEES.get(job["motion"], ["lfg"])
-        named = {f"compound-engineering:{c}": c for c in callees}
-        via = sorted({named.get(v, v) for v in a.via})
+        via = sorted(set(a.via))
         if not mine and not set(via) & set(callees):
             # Asked once per job: a later head is a fix or a rebase of the same work.
             return deny("callee-missing", callees=callees)
@@ -2642,19 +2640,13 @@ def is_own(a, repo, policy, rows):
 
 
 def short_temp_dir(prefix):
-    """Put check temp dirs under /tmp when the caller's temp path would make TMPDIR too long for UNIX sockets."""
-    if os.name == "posix" and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK | os.X_OK) \
-            and len(os.path.join(tempfile.gettempdir(), prefix + "XXXXXXXX", "t")) > 36:
-        try:
-            return tempfile.mkdtemp(prefix=prefix, dir="/tmp")
-        except OSError:
-            pass
-    return tempfile.mkdtemp(prefix=prefix)
+    """Keep all check data within the repository's ignored scratch area."""
+    return tempfile.mkdtemp(prefix=prefix, dir=repository.scratch())
 
 
 def scrubbed_env(tmp):
     env = {k: v for k, v in os.environ.items()
-           if not re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|^GH_|^GITHUB_|^SSH_", k, re.I)
+           if not re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|^GH_|^GITHUB_|^SSH_|^GIT_DIR$|^GIT_WORK_TREE$", k, re.I)
            # Nor anything that could point a test at a service in use or at its environment.
            and not re.search(r"DATABASE|REDIS|MONGO|(^|_)(DB|DSN)(_|$)|^PG[A-Z]+$|^MYSQL_|^(RAILS|RACK|NODE|APP)_ENV$|_(URL|URI)$", k, re.I)}
     subtmp = os.path.join(tmp, "t")
@@ -2666,11 +2658,9 @@ def scrubbed_env(tmp):
 
 def still_at(tree, head):
     """The checked-out files are still exactly the commit under test."""
-    at = git("rev-parse", "HEAD", cwd=tree, check=False).stdout.strip()
-    hidden = git("ls-files", "-v", cwd=tree, check=False).stdout
-    dirty = git("status", "--porcelain", "--untracked-files=no", cwd=tree, check=False)
-    return at == head and dirty.returncode == 0 and not dirty.stdout.strip() \
-        and not any(x[:1].islower() or x[:1] == "S" for x in hidden.split("\n") if x)
+    result = repository.jj("diff", "--from", head, "--to", "@", "--name-only", cwd=tree)
+    parents = repository.commits("@-", cwd=tree).splitlines()
+    return parents == [head] and result.returncode == 0 and not result.stdout
 
 
 def kill_group(proc):
@@ -2687,20 +2677,23 @@ def prepare_check_retry(tree, head, env, deadline, out):
     calm = min(deadline, time.monotonic() + 600)
     while time.monotonic() < calm and not machine_calm():
         time.sleep(min(5, max(0, calm - time.monotonic())))
-    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        try:
-            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                    env=env, capture_output=True, text=True, timeout=remaining)
-        except subprocess.TimeoutExpired:
-            out.write(b"Could not prepare check retry: deadline exceeded.\n")
-            return False
-        if result.returncode:
-            out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
-            return False
-    return True
+    try:
+        repository.remove_check_workspace(repository.root(), tree, head)
+    except OSError as exc:
+        out.write(f"First attempt workspace retained: {exc}\n".encode())
+    if time.monotonic() < deadline:
+        return repository.add_check_workspace(repository.root(), os.path.dirname(tree), head, env)
+    return None
+
+
+def finish_check_workspace(source, scratch, tree, head):
+    try:
+        repository.remove_check_workspace(source, tree, head)
+        if not any(path and os.path.commonpath((scratch, path)) == scratch
+                   for _, path, _ in repository.workspaces(source)):
+            shutil.rmtree(scratch)
+    except OSError as exc:
+        print(f"incomplete cleanup: {exc}", file=sys.stderr)
 
 
 def cmd_test(a, repo):
@@ -2736,23 +2729,23 @@ def cmd_test(a, repo):
             # Nothing tested on the old tip could land.
             return deny("base-moved", base=base)
         tmp = short_temp_dir("afg-test-")
-        tree, log, proc, code = os.path.join(tmp, "tree"), os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
+        tree, log, proc, code = None, os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
         ran = []
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, interrupted)
         try:
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
+            tree = repository.add_check_workspace(repo.main, tmp, head, env)
             print(f"log: {log}", file=sys.stderr, flush=True)
             with open(log, "wb") as out:
                 deadline = time.monotonic() + a.timeout
                 first = []
                 for attempt in (1, 2):
-                    if attempt == 2 and not prepare_check_retry(tree, head, env, deadline, out):
-                        break
+                    if attempt == 2:
+                        retry = prepare_check_retry(tree, head, env, deadline, out)
+                        if not retry:
+                            break
+                        tree = retry
                     for index, command in enumerate(commands):
                         start = out.tell()
                         if time.monotonic() >= deadline:
@@ -2797,8 +2790,7 @@ def cmd_test(a, repo):
         finally:
             if proc is not None:
                 kill_group(proc)
-            git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-            shutil.rmtree(tmp, ignore_errors=True)
+            finish_check_workspace(repo.main, tmp, tree, head)
     with locked(repo):
         require_lease(repo, a.token)
         append(repo, "receipt", kind="test", subject=subject, head=head, base=base, ok=code == 0, exit=code,
@@ -2864,31 +2856,24 @@ def cmd_check(a, repo):
         with locked(repo):
             require_lease(repo, a.token)
     head, tmp, proc, ran, replayed = repo.tip(), short_temp_dir("afg-check-"), None, [], False
-    tree, log = os.path.join(tmp, "tree"), os.path.join(tmp, "log")
+    tree, log = None, os.path.join(tmp, "log")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
         with machine_turn(repo, a.token if a.saved else None, MACHINE_WAIT):
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
+            tree = repository.add_check_workspace(repo.main, tmp, head, env)
             # A recorded failure decides something, so the ordered checks are tried once more on a clean tree.
             for attempt in (1, 2) if a.saved else (1,):
                 if attempt == 2:
                     # Earlier checks may install dependencies used by later ones.
                     # Recreate the entire ordered sequence after cleaning the tree.
-                    prepared = True
-                    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                                env=env, capture_output=True)
-                        if result.returncode != 0:
-                            prepared = False
-                            break
-                    if not prepared or not still_at(tree, head):
+                    with open(log, "ab") as out:
+                        retry = prepare_check_retry(tree, head, env, time.monotonic() + a.timeout, out)
+                    if not retry or not still_at(retry, head):
                         # Keep the failed first pass instead of retrying in an uncleaned tree.
                         break
+                    tree = retry
                 attempt_ran = []
                 for command in a.run:
                     if a.saved:
@@ -2914,8 +2899,7 @@ def cmd_check(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        finish_check_workspace(repo.main, tmp, tree, head)
     ok = all(x["exit"] == 0 for x in ran)
     if a.saved:
         with locked(repo):
@@ -3013,25 +2997,29 @@ def cmd_guard(a, repo):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     tmp, proc = short_temp_dir("afg-guard-"), None
-    tree, patch, out_path = (os.path.join(tmp, n) for n in ("tree", "patch", "log"))
+    tree = None
+    patch, out_path = (os.path.join(tmp, n) for n in ("patch", "log"))
     missed = []
     try:
         env = scrubbed_env(tmp)
-        add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                             cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-        if add.returncode != 0:
-            raise Failure(f"worktree: {add.stderr.strip()}")
+        tree = repository.add_check_workspace(repo.main, tmp, head, env)
         with open(patch, "w", encoding="utf-8", newline="") as f:
             f.write(v["probe"])
-        put = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "apply", "--index", patch], cwd=tree, env=env,
-                             capture_output=True, text=True)
-        if put.returncode != 0:
-            return record("probe-does-not-apply", error=put.stderr.strip())
-        names = git("diff", "--cached", "--name-only", "--no-renames", "-z", head, cwd=tree).stdout.split("\0")
-        modes = [row.split(" ")[:2] for row in git("diff", "--cached", "--raw", "--no-renames", "-z", head, cwd=tree).stdout.split("\0") if row.startswith(":")]
-        if any(new != "100644" and (new != "100755" or old != ":100755") and new != "000000" for old, new in modes):
+        try:
+            probe_paths = repository.apply_text_probe(tree, patch, env)
+        except OSError as exc:
+            return record("probe-does-not-apply", error=str(exc))
+        snapshot = repository.jj("log", "--no-graph", "-r", "@", "-T", "commit_id", cwd=tree)
+        if snapshot.returncode:
+            return record("probe-does-not-apply", error=snapshot.stderr.decode("utf-8", "replace"))
+        changes = list(repository.diff_entries(head, snapshot.stdout.decode().strip(), cwd=tree))
+        names = {name for _, old, _, _, new, _, _ in changes for name in (old, new) if name}
+        if not names or not names <= probe_paths:
+            return record("probe-touches-unexpected-files", files=sorted(names - probe_paths))
+        if any(new != "100644" and (new != "100755" or old != "100755") and new != "000000"
+               for _, _, old, _, _, new, _ in changes):
             return record("probe-changes-a-mode")
-        bad = [n for n in names if n and (TEST_FILE.search(n.lower()) or n == a.file or judge_hits(policy, [n]) or is_guard(n)
+        bad = [n for n in sorted(names) if n and (TEST_FILE.search(n.lower()) or n == a.file or judge_hits(policy, [n]) or is_guard(n)
                                           or any(re.search(p, n.lower()) for k, p in HARD_PATHS if k == "judge")
                                           or MANIFEST.search(n.lower()) or LOCKFILE.search(n.lower()))]
         if bad:
@@ -3052,8 +3040,7 @@ def cmd_guard(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        finish_check_workspace(repo.main, tmp, tree, head)
     return record(*missed, exit=code, tail=text[-3000:])
 
 
@@ -3255,7 +3242,7 @@ def cmd_direct(a, repo):
         if repo.tip(fresh=True) != base:
             return deny("base-moved")
         append(repo, "land-intent", sha=head, motion=job["motion"], head=head, base=base)
-        git("-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:refs/heads/{repo.default}")
+        repository.push_fast_forward(repo.default, base, head)
         settle(repo, ledger(repo))
         if not any(r["event"] == "land" and r.get("merge_sha") == head for r in ledger(repo)):
             return deny("not-confirmed-landed")

@@ -20,15 +20,7 @@ Read this before Phase 0 and follow it for the whole run. The body states the in
 
 ### The State Root
 
-`<state-root>` is the directory that holds the run's ledger. Resolve it once, in Phase 0, by the body's Execution Surface rule: when the harness names a durable state root, `<state-root>` is `<that location>/ce-optimize/<spec-name>/`, placed where that location's own conventions keep working state rather than user-facing documents; otherwise it is `.context/compound-engineering/ce-optimize/<spec-name>/` in the repo checkout, which is gitignored and survives a local resume only on this machine. A run's root is wherever its log already is: never move a ledger mid-run, and a resume that finds the log at one root uses that root even when the other is now available. Give every subagent and worker the resolved path, not the rule.
-
-Examples of what the three capabilities look like on some harnesses. This table is not a tool list; the body's rule decides.
-
-| Harness | Durable state root | Wake after turn end | Detached worker |
-|---|---|---|---|
-| A coordinator harness with a persistent agent store (for example Cursor Projects' Agent Store) | The store path named in your context | Event subscriptions or a timer subscription that re-invokes the agent | A cloud-agent launch that returns a receipt and lands its work as a pushed branch or a store file |
-| Grok (CLI/TUI) | None named; `.context/` | `scheduler_create --durable` | None; `worktree` |
-| Claude Code, Codex, Cursor CLI sessions | None named; `.context/` | Whatever scheduling or wake tool the session lists; when it lists none, cron running the resume invocation is the user's escalation | None; `worktree` (or `codex` when the spec says so) |
+`<state-root>` holds the run's ledger. Resolve it once in Phase 0: use `<explicit durable location>/ce-optimize/<spec-name>/` when available; otherwise use ignored `.tmp/rocketclaw/ce-optimize/<spec-name>/` in the absolute source workspace. Never move a ledger mid-run: a legacy log already under `.context/ce-optimize/<spec-name>/` stays the source of truth. Keep new local temporary files under ignored `.tmp/`. Give every worker the resolved path. For recovery, record exact workspace names, absolute roots, ownership, base IDs, shared input inventories and any recovery bookmarks; only recover markers from verified run-owned locations.
 
 When the harness shows the user a status surface for this run, write a one-line run status there at CP-4 and at each stop, in addition to the log.
 
@@ -60,6 +52,7 @@ Anything the branch's readers need durably must be exported to a tracked path; t
 |------|---------|-------------|
 | `spec.yaml` | Optimization spec (fixed once the Phase 1 approval gate is cleared) | Phase 0 (CP-0) |
 | `experiment-log.yaml` | Full history of all experiments, the approval record, and `run_state` | Initialized at CP-1, appended at first CP-3, updated on later samples and at CP-4 |
+| `workspaces.yaml` | Workspace identities, full base IDs, ownership, shared input inventories, recovery bookmarks and cleanup outcomes | Record planned identity before creation and verify/write ownership after creation, before dispatch; update and read back at retirement |
 | `strategy-digest.md` | Compressed learnings for hypothesis generation | Written at CP-4 after each batch |
 | `source-digest.md` | What experiment workers need to know about the target's material and current approach | Phase 2.1; rewritten only when a keep changes what it describes |
 | `judge-cache.yaml` | Per-run judge results keyed by item content hash and measurement run number, so identical output is scored once per numbered run (`references/experiment-log-schema.yaml`, JUDGE CACHE) | Phase 3.3, as each judge batch lands |
@@ -79,7 +72,7 @@ Automatic resumption requires registered wakes for pending results and a timer w
 
 Write and verify `run_state` whenever a wait is registered or cleared and at CP-4. It also carries `active_seconds` (time spent inside ticks), `phase3_started_at` (the calendar anchor), the completed `tick` count, and `status` (`running`, `waiting`, `blocked`, `final`). Use `blocked` when progress needs an external change other than an outstanding result or a manual resume; report the blocker instead of spinning.
 
-**User-runnable resume syntax.** When this reference tells you to print or copy a resume invocation, default to `/ce-optimize <state-root>/spec.yaml`. Use `$ce-optimize <state-root>/spec.yaml` only when the active harness is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
+**User-runnable resume syntax.** Print `/ce-optimize <state-root>/spec.yaml` as one inline invocation, with the resolved spec path.
 
 ### On Resume
 

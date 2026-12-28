@@ -2,7 +2,7 @@
 
 For a fork of a project the owner does not maintain. Its maintainers owe this account nothing, and their reading time is what a run spends. One fix they merge without a question is worth more than five they must judge.
 
-`references/run.md` holds for beginning, jobs, the shared machine, parking, cleaning and ending. Its board, Advance and Land sections, its alternating of new and in-flight work, its `drop`, which needs a landing, and its `ce-compound` step do not: this file says what happens instead, and nothing a run or an answer teaches is written into the project, so step 4 of `references/answers.md` does not apply either. The level is always `report`, because nothing lands. The tip, issues, PRs and checks are the parent's, and work starts from `refs/afg/parent/<default branch>`, which `begin` sets and the run keeps. A worker's end state is a local commit. It never pushes, comments, reacts, names an account, asks for a review, reopens anything or runs a `gh` command that writes. The commit holds the change and its test, and nothing the skills it runs would add, such as a plan or a learning. Tell it all of this, and give it `-R <parent>` for reading. `lfg` always runs as `lfg mode:local-only <request>`. Nothing is published: what a run finishes waits on this machine for the owner to push and open. Every command below except `upstream` takes `--token`.
+`references/run.md` holds for beginning, jobs, the shared machine, parking, cleaning and ending. Its board, Advance and Land sections, its alternating of new and in-flight work, its `drop`, which needs a landing, and its `ce-compound` step do not: this file says what happens instead, and nothing a run or an answer teaches is written into the project, so step 4 of `references/answers.md` does not apply either. The level is always `report`, because nothing lands. The tip, issues, PRs and checks are the parent's. Configure a named JJ remote whose URL matches the verified parent; work starts from the exact parent tip recorded by `begin`. A worker's end state is a local commit. It never pushes, comments, reacts, names an account, asks for a review, reopens anything or runs a `gh` command that writes. The commit holds the change and its test, and nothing the skills it runs would add, such as a plan or a learning. Tell it all of this, and give it `-R <parent>` for reading. `lfg` always runs as `lfg mode:local-only <request>`. Nothing is published: what a run finishes waits on this machine for the owner to push and open. Every command below except `upstream` takes `--token`.
 
 ## Read the rules first
 
@@ -14,7 +14,7 @@ For a fork of a project the owner does not maintain. Its maintainers owe this ac
 
 `gate-not-a-check` means the owner must save that command as a check, or with `for` a check that stands for it on this machine: park `setting:upstream-gate`. Text that leaves this machine names the command that ran, never the one it stands for. Before a job, read `scope` again; what the project does not ask for is not work here. Features, taste and refactors are not.
 
-**No text that leaves this machine says which model did the work.** The disclosure names the tool. A field that asks for the model stays empty for the owner, and a project that asks is recorded `model: asked`, so the owner fills it.
+Where the project requires a nonempty disclosure, use the neutral identity `AI Assistant` without naming a model or harness. Leave a field that asks for the model empty for the owner and record `model: asked`.
 
 ## Tend
 
@@ -23,6 +23,8 @@ Before any bug, take every own PR in `own_prs` with something under `attention`,
 ## Bugs
 
 Sources: the parent's open issues that nobody is working on, then `ce-ideate mode:return-to-caller` about correctness, robustness, and documentation that disagrees with the code. Rank by how many users meet it, then by how small the fix is. Take only the strongest. `--origin issue:<n>` when an issue reports it, otherwise `--origin internal`.
+
+Only ordinary behavioral defects enter the reproduction steps below. Treat reports needing vulnerability reproduction, exploit development, intrusion, or cryptanalysis as private findings and route them to the owner without running or delegating those steps.
 
 1. `search --job <id> --term <phrase>` with two or more phrases a reporter would have used. Read each hit, then `judge --job <id> --number <n> --is different|same|answers --why "<reason>"`. `answers` is for the issue this job is for. What a maintainer turned down is `same` whatever its wording, when this would do it too. `same` ends the job, and what was turned down stands for every later one.
 2. Reproduce on the tip before fixing. Documentation needs the code that contradicts it instead. A fix needs its test in a file of its own, because the script runs the test without the fix. When it does not reproduce, or cannot be tested so, end the job.

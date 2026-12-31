@@ -9,13 +9,13 @@ Read this before dispatching the first native implementation worker. It decides 
 
 Do not use a model cheaper than mid-tier. Cheaper models take more turns on multi-step work and end up costing more. When the session model is itself mid-tier or cheaper, every worker gets the session model with no override.
 
-**Take the model name from the host, not from memory.** Choose the mid-tier model from the models the current dispatch tool says it accepts, such as the values its model parameter lists or an allowlist it reports. Do not copy a model name from a skill, an earlier session, or your own knowledge without checking it against that list, because hosts change which models they accept. When the host states no accepted models, use the plain tier alias its dispatch tool documents, if it has one. Otherwise omit the override.
+**Take the model name from OpenCode's native model discovery and active configuration.** Respect configured agent models before the skill's default tier choice. Verify the candidate and variant against current native availability before requesting an override; otherwise omit it.
 
 When the dispatch tool takes a reasoning effort, pass one together with the model. A model passed without an effort runs at that model's default effort, which can be much lower than the session's. Pass the session's own effort.
 
 If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
 
-**No model selector.** On a host whose subagent tool takes no model or custom-agent selector, omit the override and let every worker inherit the session model. Naming a model in the worker's prompt does not change the model it runs on.
+**No model override.** Permission to dispatch and permission to select a model are independent of each other and of nesting depth. If the native tool lacks a selector or overrides are forbidden, use an appropriate inherited/configured-model worker when delegation is permitted and record any unmet fixed-model or cross-model coverage. Naming a model in a prompt does not select it.
 
 **Refused model.** When the host refuses the requested model or effort, dispatch that worker once more with no override, so it inherits the session model. That retry is the one correction a pre-launch rejection gets in `references/execution-strategy.md`. Do not try a different model. Mention the refused model in the run summary. A dispatch refused because the host is at its agent limit is a capacity problem, which that file's dispatch rules handle.
 

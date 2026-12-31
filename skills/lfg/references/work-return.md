@@ -18,7 +18,7 @@ Also require the fields that record which route actually ran: `implementation_en
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the return's `changed_files` are committed so no newly added file is missed by review. If any are not, commit only those run-owned changes using the owned-path procedure in `references/shipping.md` and continue once scope is verified. Preserve unrelated work.
 
 ## Verification evidence
 

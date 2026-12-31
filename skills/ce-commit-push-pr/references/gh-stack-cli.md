@@ -7,11 +7,15 @@ does not work; it prints top-level help.)
 Only the behavior that changes a decision in stack mode is listed. This file is self-contained on
 purpose: do not depend on the user having a separate `gh-stack` skill installed.
 
+## JJ interoperation
+
+Use `context.md`'s absolute-root and `GIT_DIR` convention for every command. Commands that move the checkout or edit refs run only in a clean, verified colocated JJ workspace, after checking filesystem-only content and preserving recoverable refs. Prefer read-only classification. Export the exact JJ bookmarks the manager will adopt with `jj git export`, verify the backing refs match the captured IDs, and use an explicit branch/PR argument wherever supported. When a manager operation depends on the checked-out branch, verify it is the intended one before running; a detached backing checkout is not proof. If the CLI cannot prove or select the right context without endangering local work, stop with a stack residual.
+
+After a manager operation that changes refs or the checkout, synchronize with `jj git import`, recheck `jj status`, and reconcile the actual JJ and manager bookmark IDs before proceeding. Do not let a checkout change redefine the source range. Stop for conflicts, divergent tips, or unexpected changes and report the exact residual.
+
 ## Classifying a parent
 
-```bash
-gh stack checkout "<parent-pr-number>"
-```
+`gh stack checkout "<parent-pr-number>"` (only under the interoperation conditions above).
 
 Resolve a parent by **PR number** whenever one exists — that is what pulls a stack down from
 GitHub. A bare branch name resolves against **local** stacks only, so a branch-only parent can be
@@ -28,10 +32,11 @@ Branch on the exit code; status text goes to stderr and must not be parsed.
 | 9 | Stacked PRs unavailable | Not enabled on this repository; tell the user and stop |
 
 ```bash
-gh stack view --json    # JSON on stdout: trunk, currentBranch,
-                        # branches[] { name, head, base, isCurrent, isMerged, needsRebase,
-                        #              pr { number, url, state } }
+(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh stack view --json)
 ```
+
+JSON on stdout includes `trunk`, `currentBranch`, and `branches[]` with `name`, `head`, `base`,
+`isCurrent`, `isMerged`, `needsRebase`, and `pr { number, url, state }`.
 
 `base` is the parent SHA the branch was last known to contain, not the parent's current tip;
 `needsRebase` is true when that tip is no longer an ancestor. There is no field naming the top of
@@ -42,13 +47,15 @@ the stack and no documented branch ordering, so do not derive position from this
 
 `gh pr view "<n>" --json headRefName,headRefOid,author` identifies the head; `headRefName` alone
 does not, because a same-repo name can be absent or stale locally and can collide with an unrelated
-branch. Create a local branch at `headRefOid`, fetching `refs/pull/<n>/head` when that commit is not
-reachable — reachability leaves the commit with no branch to name.
+branch. Match the head repository to a known remote, fetch its exact branch with
+`jj git fetch --remote "<head-remote>" --branch "<headRefName>"`, and compare its tip to `headRefOid`.
+If the exact commit is present and the name is unused, create the local bookmark at that commit.
+If the OID cannot be materialized or the local name conflicts, stop with a residual.
 
 ## Building
 
 ```bash
-gh stack init [--base "<trunk>"] "<branch>"...
+(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh stack init --base "<trunk>" "<bottom-bookmark>" "<next-bookmark>")
 ```
 
 Processes branches bottom to top and checks out the **last** one. **Existing branches are adopted;
@@ -57,21 +64,21 @@ There is no separate adopt mode: existence decides. `--base` selects a non-defau
 parent branch can serve as the trunk without joining the stack.
 
 ```bash
-gh stack add "<branch>"
+(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh stack add "<branch>")
 ```
 
 Must run from the **top** branch of the stack (or the trunk while it is still empty); anywhere else
 exits **5**. Exit 5 here means "you are not on the top", and moving there with `gh stack top` is a
 decision, not a fix: it changes which layer the new branch is parented to. Whether that is correct
-belongs to the caller — when a specific parent was named, it is not. Without `-Am`, `add` does not
-touch the working tree, so staged and unstaged changes follow onto the new branch.
+belongs to the caller — when a specific parent was named, it is not. Do not use `-Am`;
+prepare layer content and descriptions through the scoped JJ construction recipe first.
 
 ```bash
-gh stack submit --auto [--open]
+(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh stack submit --auto --open)
 ```
 
 `--auto` avoids a title prompt per new PR. `--open` creates PRs ready for review instead of drafts,
-and also marks pre-existing drafts ready.
+and also marks pre-existing drafts ready. Omit it when those existing drafts were not authorized to open.
 
 ## Never
 

@@ -15,7 +15,7 @@ Each group carries one identity: the plan's file name without its extension plus
 - **built** when an unpublished branch carries it and holds the group's finished work: every unit of the group is present and its verification passes. A branch carries the marker before its work is done, so a branch without finished work is a build in progress: resume its unfinished units on that branch;
 - **unbuilt** otherwise.
 
-Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. A branch is visible only in the checkout or session that made it. Treat a group with no PR and no visible branch as unbuilt only when no session started for this plan, by this run or an earlier one, may still be building it. An earlier run's report names those sessions; when you cannot rule one out, stop and report rather than build the group again. When the evidence conflicts or you cannot tell, stop and report what you found: rebuilding a group duplicates its PR, and skipping one ships the plan with a hole.
+Squash merges leave no ancestry, so commit history is not evidence of a merged group. Skip merged and open groups, and do not rebuild a built one. JJ bookmarks are shared by workspaces of the same repository; independently hosted sessions can still have unpublished state that is not visible here. Treat a group with no PR and no verified bookmark as unbuilt only when no session may still be building it. If earlier session evidence is missing or contradictory, stop and report rather than duplicate a group. Run any repository-scoped `gh` call in the verified absolute workspace with `GIT_DIR=$(jj git root)` scoped to that call.
 
 ## Which groups to build
 
@@ -41,7 +41,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Where OpenCode offers a permitted long-lived session in a verified colocated JJ workspace, it may own a group through CI, review and merge. An ordinary subagent cannot substitute for a durable session. For `ce-worktree` use the persisted dated caller name and matching destination from `references/workspace-setup.md`; adopt the verified absolute workspace and preserve any existing isolation. Follow that reference for any authorized cleanup.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 

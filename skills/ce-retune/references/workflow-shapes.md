@@ -2,12 +2,13 @@
 
 Which orchestration shape fits each phase, and what breaks when you pick the wrong one.
 
-Two primitives are assumed, both platform-neutral:
+Use native OpenCode dispatch:
 
-- **A dispatch primitive** that launches an independent agent with its own context window and returns a result to the orchestrator (in one host it is a subagent-spawning tool; in another a job runner). Only two properties matter: fresh context per agent, and a result the orchestrator can read.
-- **A concurrency cap** the host enforces on how many agents run at once (often around 10). Dispatches above the cap queue rather than fail, so a 31-unit fan-out is three waves, not one. Plan the wave count; do not assume flat cost.
+- Use native subagents for independent contexts and read their returned results. Use the shell for deterministic local processing, never to launch another harness as a dispatch fallback.
+- Discover available models with native OpenCode model discovery (`opencode models`, or the exposed model lookup). Preserve the loaded configuration's model and tier choices. Select a model only when the host permits the override; otherwise use a capable inherited-model worker and report any unmet fixed-tier or cross-model coverage. Two separate contexts can use the same model; that does not establish cross-model independence.
+- Honor the host's actual concurrency and nesting limits. Plan waves against available slots and let admitted queued work finish. Check effective remaining depth separately from delegation and model-selection permission.
 
-Classify a rejected dispatch by whether an agent launched. Correct a pre-launch argument rejection once, and leave capacity-limited work queued. Any other launch failure follows the phase's own failure direction. In the corpus audit, the proposal and defense contexts must be independent for the audit to mean anything, so a launch failure there is a blocker: stop the audit rather than running the missing side inline.
+This skill explicitly requests dispatch where the workflow calls for subagents. That satisfies a user-or-skill delegation rule without another approval; an unconditional prohibition or actual denial still applies. Classify a failed launch from the actual result: missing tool, denied delegation, rejected model selection, or exhausted depth or concurrency. Correct an ordinary pre-launch argument error once, or omit a rejected model override if the inherited model can meet the requirement. Do not retry denied delegation or bypass a nesting limit. Follow the phase's failure direction when no permitted launch is possible. The corpus audit requires independent proposal and defense contexts: stop and report incomplete coverage rather than running either side inline.
 
 ## The shapes
 

@@ -1,10 +1,18 @@
 # One run
 
-Every command below is `"$PY" "$SKILL_DIR/scripts/autonomous.py" <subcommand>`, run from the main checkout or any worktree of it, with the assignments from SKILL.md in the same shell call. Each prints JSON. Exit 1 is a denial with `reasons`; exit 3 means a fact could not be read, which is also a denial.
+Every command below is `"$PY" "$SKILL_DIR/scripts/autonomous.py" <subcommand>`, run from the main checkout or any JJ workspace of it, with the assignments from SKILL.md in the same shell call. Each prints JSON. Exit 1 is a denial with `reasons`; exit 3 means a fact could not be read, which is also a denial.
+
+## Workspace and dispatch
+
+Run JJ in the absolute target workspace root. For repository-scoped GitHub CLI calls use `(cd "$workspace_root" && export GIT_DIR="$(jj git root)" && gh ...)`, with the explicit repository arguments below.
+
+Check for existing isolated OpenCode workspace support first. Reuse a workspace only after verifying its absolute root, exact base, ownership and colocation; preserve its registered name and source bookmark. For a new workspace, capture the local date once and persist one `YYYYMMDD-meaningful-slug` as both workspace name and destination basename under the originating workspace’s ignored `.tmp/`. Normalize a supplied name once and check both registrations and paths for collisions; append `-2`, `-3`, etc. Keep the selected identity on retry. From the absolute source root run `(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$verified_base" "$destination")`. From the absolute destination, verify `jj git colocation status` and read back the exact base; an empty `@` directly above that base is expected. If supported isolation cannot be verified, park with `--needs access`. See the [JJ workspace commands](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+
+Use OpenCode native model discovery (`opencode.models`) and subagents. Read the configured model/tier and the owner’s provider limits before dispatch. Delegation, model override and nesting depth are separate permissions. If delegation is allowed and model override is denied, use a suitable inherited-model worker and report any fixed- or cross-model coverage it cannot supply. Distinguish missing tools/models, permission denial and depth exhaustion using the actual error; take the existing park or coverage path without substituting the author for an independent reviewer. Use OpenCode’s background shell for mechanical checks and waits, and read their returned receipts.
 
 ## Begin
 
-Run `begin` before making a branch or worktree so a run that finds the lock leaves nothing behind.
+Run `begin` before making a branch or JJ workspace so a run that finds the lock leaves nothing behind.
 
 - On `locked`, report the `holder` and when the lease `expires`, then stop without a board or digest. The work in flight belongs to the holder. Settle or close this thread only if this run alone uses it. A schedule may reuse one thread, and settling it ends the run that holds the lock.
 - In `mode: contribute`, the settings do not authorize this account to land work here. It cannot push here or this is a fork of the repository that has the contract. Read `references/contribute.md` instead. Nothing lands from here.
@@ -19,7 +27,7 @@ Use `heartbeat --token <t>` during long waits. The lease expires after three hou
 
 Run `"$PY" "$SKILL_DIR/scripts/board.py"` right after `begin` and again before `end` to check that nothing the run can move remains. Refresh it once more after `end` so the board no longer shows the run as active. Use `--all` to refresh every registered repository.
 
-The command prints a summary for each repository it refreshes. In `repos[]`, `run` is an array of items assigned to the run. `owner` is the number of items assigned to the owner. The full board combines GitHub and ledger records for this account's open pull requests, unfinished jobs, unlanded commits and parked items. It is saved in `~/.compound-engineering/afg/board.md` and alongside it as `board.json`. Each entry in `board.json` under `repos[].items` gives the next step (`step`) and who takes it (`who`).
+The command prints a summary for each repository it refreshes. In `repos[]`, `run` is an array of items assigned to the run. `owner` is the number of items assigned to the owner. The full board combines GitHub and ledger records for this account's open pull requests, unfinished jobs, unlanded commits and parked items. It is saved in `~/.rocketclaw/afg/board.md` and alongside it as `board.json`. Each entry in `board.json` under `repos[].items` gives the next step (`step`) and who takes it (`who`).
 
 A pull request this mode opened is its own to finish: landed, or closed with a reason. Before starting a job, take the next step of each item the board gives to the run, oldest first; `job-end` what is gone or superseded, and re-park what no longer holds, or `drop` the idea a later landing finished. A run does not end while one of them can move.
 
@@ -36,7 +44,7 @@ A PR whose `job` is set is this repository's own autonomous work; finish it befo
 | `handling` | What to do |
 |---|---|
 | `own`, `land` | On `direct`, treat as a source (SKILL.md). Otherwise babysit until checks settle, then land it |
-| `babysit` | `ce-babysit-pr mode:pipeline <url>` from a worktree on that branch; never land |
+| `babysit` | `ce-babysit-pr mode:pipeline <url>` from a JJ workspace on that branch; never land |
 | `diff-only` | `ce-code-review mode:agent <url>` from this checkout, then park with its verdict as the recommendation |
 
 Babysit only a PR that needs it: failing checks, unanswered review feedback, or a conflict. Take a place first with `worker --what "<one line>"`, and release it with `worker-end --worker <id>`; a denial leaves it for a later run. After a worker pushes to an own PR, adopt its new head. `own-moved` means the head is not one this account recorded: read what changed since the recorded head, adopt it only when a worker or `update` made it, and otherwise park it. Adopt any `unfinished_jobs` entry whose PR exists, and `job-end` one that never produced a PR.
@@ -44,10 +52,10 @@ Babysit only a PR that needs it: failing checks, unanswered review feedback, or 
 ## Start a job
 
 1. `job --motion <m> --what "<one line>"`, with `--kind <k>` from the policy's `kinds` where there is a contract, with `--gap <id>` where that kind fits a map (`references/map.md`), with `--opens-pr` when the result will be a PR (never on `direct`), and `--origin issue:<n>` or `--origin pr:<n>` when a person's request led to it. Use `--origin external` for any other outside report, and `--origin internal` only when you found the work yourself. A job taking up a parked idea that the run found itself passes `--origin idea:<slug>`, so adopting its work clears it unless it was ever a question for the owner, and it comes back when every job that took it up since it was last parked ended with nothing landed or rejected; a question still open refuses the job. When this run closes its own PR for it and the idea is still wanted, park it again. Nobody asked for the work of a `climb` or `create` job, so it also passes `--decision "<one sentence>"`, which says what its result would change in the form "if this comes out X we do Y, otherwise Z"; `decision-missing` refuses it without one. Write it so the two outcomes lead to different actions: when either result would leave the same next step, the job is not worth starting. `digest` lists the sentence under `decided` beside what became of the job, so the owner can see whether the result changed anything. `follow-up-limit` refuses a third `climb` or `create` job in a row that takes up the same idea while another idea the run parked for itself has never been taken up. The refused idea is parked again with what its jobs learned, and `untried` names the ones to take up instead. When there is none, the third job starts; Keep going still forbids inventing work to continue. A denial ends that job; Keep going says which ones end the run.
-2. Give it to a worker in its own worktree, never in the main checkout, through the host's own delegation when it gives a separate checkout, does not stop at host prompts, and does not exceed this run's permissions; if none qualifies for a larger job, park with `--needs access` and take other work. The running agent may do a small job itself the same way, but never reviews its own work or gives its guard verdict; where the project's instructions allow no reviewer this run may start, park the commit with `--needs access`. Pass the worker:
+2. Use OpenCode native subagents and give each worker its own verified JJ workspace, never the main checkout. Delegate only within this run’s permissions; if none qualifies for a larger job, park with `--needs access` and take other work. The running agent may do a small job itself the same way, but never reviews its own work or gives its guard verdict; where the project's instructions allow no reviewer this run may start, park the commit with `--needs access`. Pass the worker:
    - the job, its sources, the callee from `references/motions.md` and the end state, with the `landing_branch` from `observe` as the base of any PR it opens;
    - the Authority section of SKILL.md, and what always waits for a person (`references/welcome.md`, question 2), so it reports a need for one as soon as it sees it and stacks nothing on that work;
-   - the repository for every `gh` command (`-R <origin owner/name>`), because in a fork `gh` picks the upstream;
+   - the repository for every `gh` command (`-R <origin owner/name>`) and the scoped `GIT_DIR` command above, because in a fork `gh` can pick upstream;
    - the Shared machine section below, word for word;
    - and every reviewer too, the owner's limit on models or providers, where there is one: it binds everything they start, including what a skill they run would send to another provider by default, such as a cross-model review;
    - and every reviewer too, that within the owner's limit, each native helper runs on the model chosen by the skill that starts it. A helper that cannot be held to that limit is not started. The recipient does its part at the depth the skill asks for, unless the helper was to judge the recipient's own work: that part is reported as not done;
@@ -55,13 +63,44 @@ Babysit only a PR that needs it: failing checks, unanswered review feedback, or 
 3. When a worker stops because a provider reported a usage limit, hand the job to another provider the host offers and the owner allows. When none is available, park it with `--needs later` and end the run.
 4. Do not trust a worker's account of where things stand. Read the result back, check that its head is the one reported, then `adopt --job <id> --pr <n> --head <sha>`, or `--sha <sha>` for direct landing, with `--via <skill>` for each skill the worker ran. A job's first adoption needs its motion's callee. A job that produces neither ends with `job-end`.
 
-Before the first job of a run, read `references/trail.md`. It says which choices the `chose` command records as the run and its workers make them, and what happens before `end`; nothing here repeats it.
+When a worker will compose a change description, pass the Change descriptions section below with the brief. Before the first job of a run, read `references/trail.md`. It says which choices the `chose` command records as the run and its workers make them, and what happens before `end`; nothing here repeats it.
+
+## Change descriptions
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and compare several recent subjects and bodies from the verified history anchor for the actual work, using `(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')`. Observe prefixes, package names, casing, tense, subject/body layout, wrapping and issue references. Explicit project instructions and the established local syntax win; use compatible Go guidance to improve clarity. If no history exists, use explicit project/user instructions and the Go guide. Preserve the change’s purpose and any permitted issue reference, without adding assistant attribution.
+
+Quoted Go source guidance (the example is illustrative, subordinate to repository standards):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
 
 ## Shared machine
 
 Other work uses this machine, live copies of this project included.
 
-- Keep scratch files in a folder of your own. Stop processes by the ids you started, never by name, and delete by exact literal path, never through a variable or pattern, nor in a command that reassigns `HOME`: others use similar names. A refused delete is left and reported, not rephrased. Before returning, confirm that everything you started has stopped; anything made to load the machine ends itself after a set time.
+- Keep scratch files in an owned folder under the target workspace’s ignored `.tmp/`. Stop processes by the ids you started, never by name, and delete by exact literal path, never through a variable or pattern, nor in a command that reassigns `HOME`: others use similar names. A refused delete is left and reported, not rephrased. Before returning, confirm that everything you started has stopped; anything made to load the machine ends itself after a set time.
 - Run the tests your change needs. Whole suites run only through `test`, or through `turn` when measuring. Anything heavy, such as browser checks, goes through `turn --run "<command>"`, which waits in the machine's line and removes its own `$TMPDIR` when done; a measurement adds `--alone`, because the line opens a second lane when processors look idle, which is what a measurement leaves (keep outputs in your own scratch folder); nothing else takes that lock.
 - Before you or a skill you run boots the project, read what booting does to fixed ports, processes, files and services. When it would touch one in use, boot isolated or not at all.
 - Run tests without this shell's service credentials and addresses, as `test` does. Never print an environment, your own or another process's, or a file that holds credentials.
@@ -78,7 +117,7 @@ When a denial needs a person, `park --item pr:<n>|issue:<n>|commit:<sha>|main|id
 
 ## Keep going
 
-After each item, `observe` again and take the next, alternating in-flight work with a new job while `job` allows one. A parked item, a failed job, a slow test or a finished report is a reason to take another item, not to end. While a worker, test or review runs, start or advance something else; wait only when nothing else can move. Never end a turn with nothing set to wake it: a worker that reports back, or the next `job` in the background, one at a time, with `--wait 3600` and a longer limit on the host's side; a waiter that outlives its run still starts its job, so stop it before ending. It starts the job once a place is free (`machine-busy`, `jobs-at-once`, `allowance-spent`), keeps the lease meanwhile, and answers any other denial at once. `room` only says when one could start. Where the host settles a thread once its linked PRs have merged, see that yours is still open after the last one lands, while work remains. Run `test` and `guard` in the background, because they wait in the machine's line. A wrong belief about this repository that the run corrected outside a job's `lfg`, such as which check is flaky, how it lands or what its boot touches, goes to `ce-compound mode:non-interactive` in a worktree once no job waits on review or a landing, and what that writes lands by the rule in `references/motions.md`, Between jobs; when that cannot happen in this run, name the lesson in the digest.
+After each item, `observe` again and take the next, alternating in-flight work with a new job while `job` allows one. A parked item, a failed job, a slow test or a finished report is a reason to take another item, not to end. While a worker, test or review runs, start or advance something else; wait only when nothing else can move. Never end a turn with nothing set to wake it: a worker that reports back, or the next `job` in the background, one at a time, with `--wait 3600` and a longer limit on the host's side; a waiter that outlives its run still starts its job, so stop it before ending. It starts the job once a place is free (`machine-busy`, `jobs-at-once`, `allowance-spent`), keeps the lease meanwhile, and answers any other denial at once. `room` only says when one could start. Where the host settles a thread once its linked PRs have merged, see that yours is still open after the last one lands, while work remains. Run `test` and `guard` in the background, because they wait in the machine's line. A wrong belief about this repository that the run corrected outside a job's `lfg`, such as which check is flaky, how it lands or what its boot touches, goes to `ce-compound mode:non-interactive` in a JJ workspace once no job waits on review or a landing, and what that writes lands by the rule in `references/motions.md`, Between jobs; when that cannot happen in this run, name the lesson in the digest.
 
 End only when one of these holds, and name it first in the digest:
 
@@ -95,7 +134,8 @@ Where the host shows remaining usage, read it before each new job and name it in
 
 Nothing this run started outlives its use. As soon as an item is landed, closed, parked or ended:
 
-- `clean` removes worktrees and local branches of landed work, and old logs, and lists what it may not remove. It never touches uncommitted work, a parked branch, or anything not recorded when its commit was adopted, so adopt while the worker's worktree still holds it.
+- `clean` expires old logs and reports candidate workspace and bookmark identities for integrated work. Adopt while the worker’s workspace still holds the commit. Retire a candidate only when the run owns it and is authorized to remove it. Stop its workers and processes, move the active OpenCode session and shell to a surviving workspace, and verify the exact registered name, absolute path, adopted head and required integration. Preserve recovery bookmarks; copy required evidence to a durable location outside the candidate and read it back. Inspect tracked changes, conflicts, ignored and untracked content. Leave dirty, parked, shared, ambiguously owned, or still-referenced work in place.
+- From the surviving absolute workspace root use `(cd "$surviving_root" && jj workspace remove "$verified_name")`. Verify both deregistration in `jj workspace list` and disappearance of the exact absolute directory. Report any failed or partial removal and preserve remaining state. Use `jj workspace forget` only to unregister while retaining files. Treat bookmark deletion separately: remove only an authorized, exact run-owned bookmark after verifying its current target and that it is no longer needed. Preserve shared and recovery bookmarks.
 - Stop its servers and databases, and delete its scratch folder.
 - Settle or close each worker and review thread as soon as its result is recorded, where the host has threads, also one the host made for a delegate. Keep one open only while it works or holds work to resume; a question for the owner lives on the board and in the digest, not in an open thread.
 - Before `end`, list the unsettled threads of this run and settle every finished one. Then settle earlier threads of this repository's runs, schedule firings included, that are finished and hold no lease, after recording on the board what they still leave to anyone. Read the final report first when the thread did work. Never settle a person's own thread or one that another run uses.

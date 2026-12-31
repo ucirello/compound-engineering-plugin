@@ -44,7 +44,7 @@ Emit a one-line failure reason. In `mode:agent`, return JSON: `{"status":"failed
 |------------|-------------|
 | **Default** | Report-only markdown (pipe-delimited finding tables) + Actionable Findings summary |
 | **Explicit local apply** | The same markdown report plus verified local fixes and an Applied section |
-| **`mode:agent`** | One JSON object (see ## JSON output format below) + the same `/tmp/.../ce-code-review/<run-id>/` artifacts |
+| **`mode:agent`** | One JSON object + the same workspace-local `.tmp/rocketclaw/ce-code-review/<run-id>/` artifacts |
 
 Default and `mode:agent` are **report-only**. `mode:agent` changes only the serialization from markdown to JSON for programmatic callers; it does not change reviewer selection, merge logic, or scope rules. `apply:local` is separate mutation authority, not an output mode. The default markdown is the human view; keep it ASCII-safe (pipe tables, `->` not middot `·`, no box-drawing) so it degrades gracefully across terminals.
 
@@ -91,8 +91,8 @@ Every run, lite, focused, or full, leaves its receipt (`review.json` in `mode:ag
 ```json
 {
   "run_id": "<run-id>",
-  "branch": "<git branch --show-current at dispatch time>",
-  "head_sha": "<git rev-parse HEAD at dispatch time>",
+  "branch": "<verified scope bookmark, or null>",
+  "head_sha": "<pinned JJ head commit ID at dispatch time>",
   "verdict": "<Ready to merge | Ready with fixes | Not ready>",
   "completed_at": "<ISO 8601 UTC timestamp>"
 }
@@ -117,9 +117,10 @@ Minimum shape:
   "scope": {
     "base": "<merge-base sha, pr:NNN marker, or base: ref>",
     "branch": "<current branch name>",
-    "head_sha": "<git rev-parse HEAD>",
+    "head_sha": "<pinned JJ head commit ID>",
     "pr_url": "<url or null>",
-    "files_changed": 0
+    "files_changed": 0,
+    "generated_files": []
   },
   "intent": "<2-3 line summary>",
   "intent_confidence": "explicit | inferred | uncertain",
@@ -133,13 +134,15 @@ Minimum shape:
   "deployment_notes": [],
   "residual_risks": [],
   "testing_gaps": [],
-  "coverage": {"depth": "lite | focused | full"},
+  "coverage": {"depth": "lite | focused | full", "generated_files": [], "generated_review": "<sampling or omission detail>"},
   "artifact_path": "<resolved-run-dir>",
   "run_id": "<run-id>"
 }
 ```
 
-`peer` tells a caller whether a different-provider peer actually reviewed the change. It is not part of the minimum shape: add it only when this run selected the adversarial lens (the full roster selected it, or the focused path ran), and never on lite. Its shape:
+All depths copy `generated_files` from the scope helper into both `scope` and `coverage`, retaining an empty list when none are known. `coverage.generated_review` names the material generated inputs, representative outputs, and omissions, or explains unknown generated classification. In default mode list the generated paths and the same evidence or omissions in Coverage.
+
+`peer` tells a caller whether a different-provider peer actually reviewed the change. Add it only when the adversarial lens was selected. Its shape:
 
 ```json
 "peer": {"outcome": "folded | in-process-fallback | not-run | no-usable-output | failed", "coverage": "<the Coverage sentence for this outcome>"}

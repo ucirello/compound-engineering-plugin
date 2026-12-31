@@ -6,30 +6,34 @@ Read this before dispatching scouts. It defines how the Ground step (SKILL.md Ph
 
 Dispatch is tiered by task shape, never hardcoded to a model name:
 
-- **Extraction tier** — the project-grounding scout and the precedent-&-activity scout: search-and-quote work. Use the platform's cheapest capable model when the harness exposes a known override; otherwise inherit.
-- **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
+- **Extraction tier** — the project-grounding scout and the precedent-&-activity scout: search-and-quote work. Prefer the cheapest capable model.
+- **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Prefer a capable mid-tier model.
 - **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Resolve desired models from the user's or project's instructions and the live prompt first, then the role settings in the applicable `.rocketclaw/config.yaml` / `config.local.yaml`, then the defaults above. A role may be named by tier or prompt asset. Use OpenCode model discovery (`opencode.models`, or `opencode models` through the shell) to resolve supported model IDs and tiers.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
+**Dispatch scouts through OpenCode's native subagent tool.** Assess these checks separately:
 
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+1. **Delegation:** These explicit scout instructions satisfy a host rule allowing delegation when the user or an applicable loaded skill requests it. No second approval is needed under that rule. Honor prohibitions, missing tools, and actual denials.
+2. **Model selection:** If the host requires an explicit user model request before allowing overrides, configuration and this skill do not grant that permission. Omit the optional `model` argument and use a suitable inherited model with the same read budget. Disclose unmet fixed-model requirements rather than treating the inherited model as equivalent.
+3. **Nesting and capacity:** Use `opencode debug paths` / `opencode debug paths config` to identify active configuration and check the effective `experimental.subagent_depth` with configuration precedence. The installation floor is 3, independent of the current session's remaining depth. Use the native tool's actual error to distinguish depth exhaustion, transient capacity, denial, rejected arguments, and a missing tool. Leave a natively queued scout queued; do not launch a duplicate.
+
+When a launch fails, check whether an agent started. Correct a recoverable prelaunch argument error once if permitted. Do not retry denials or bypass nesting through shell or another harness. Where a scout cannot run, gather its bounded evidence inline if reachable, disclose the fallback and lower stated confidence. If an evidence leg remains unavailable, keep the applicable evidence floor.
 
 Create the scratch dir once, and reuse the echoed path for every scout this run:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
-echo "$SCRATCH_DIR";
+scratch_root="$workspace_root/.tmp/rocketclaw/ce-pov"
+[ ! -L "$workspace_root/.tmp" ] && [ ! -L "$workspace_root/.tmp/rocketclaw" ] &&
+  [ ! -L "$scratch_root" ] || exit 1
+(umask 077; mkdir -p "$scratch_root") || exit 1
+[ -O "$scratch_root" ] && [ ! -L "$scratch_root" ] || exit 1
+chmod 700 "$scratch_root" || exit 1
+SCRATCH_DIR="$(umask 077; mktemp -d "$scratch_root/run.XXXXXXXX")" || exit 1
+echo "$SCRATCH_DIR"
 ```
+
+Use the absolute root from `jj workspace root` as `workspace_root` (run JJ from the project's absolute directory); outside JJ use the absolute local project directory. Confirm `.tmp/` is ignored via `.gitignore` in a JJ workspace and resolve any missing ignore rule under the project's permissions before writing temporary material. If local private scratch is unavailable, report it and use permitted bounded inline grounding where possible.
 
 **Scoping applies on both paths.** Use the project's active instructions already in context. If the candidate cannot be scoped from the frame and existing context, allow one targeted root or workspace probe. This holds whether this phase dispatches scouts or resolves the facts with bounded inline reads.
 

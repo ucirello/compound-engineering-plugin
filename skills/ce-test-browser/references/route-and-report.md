@@ -19,7 +19,7 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 
 ## Determine the port and verify the dev server is running
 
-`scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
+Run the shell tool from the absolute target workspace root. `scripts/resolve-port.sh` resolves the port and prints it alone on stdout, so the shell call that needs it captures the value instead of a later step re-typing a printed number. Append the explicit port as an argument when you have one.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -51,7 +51,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** perform the action, then inspect the resulting state. A check counts only when that state was read.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Screenshot files go in OS temp, never in the repository under test.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Save screenshot files under the target workspace’s ignored `.tmp/rocketclaw/ce-test-browser/` directory, using a separate subdirectory for each run.
 
 ## Human verification (when required)
 

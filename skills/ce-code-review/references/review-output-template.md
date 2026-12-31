@@ -27,7 +27,7 @@ This is the **canonical skeleton** for *which sections appear and in what order*
 | 7 | `orders_controller.rb:88` (+test) | Tightened export file perms `0644 -> 0600` (security-posture — verify in diff) | security |
 
 Validation: export tests 11 -> 13; suite 214 pass, lint clean.
-Committed: `fix(review): cover empty-format branch + tighten export perms` (working tree was clean before review).
+Local fix commit recorded (working tree was clean before review).
 
 ### Triage Groups
 
@@ -91,6 +91,8 @@ Detail lines for Pre-existing and history-dependent P0/P1 findings may include t
 - Rollback: keep the old export path available until the backfill has been validated
 
 ### Coverage
+
+- Generated files: `web/client.gen.ts` (checked its generator input and sampled output)
 
 - Suppressed: 2 findings below anchor 75 (1 at anchor 50, 1 at anchor 25)
 - Removable surface: ~40 lines / 1 file across findings #5 (signal only, not a target)

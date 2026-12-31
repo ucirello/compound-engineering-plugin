@@ -114,4 +114,4 @@ Rules:
 - The `ambiguous` flag on items helps the orchestrator identify noisy evaluations without forcing bad scores
 - For singleton evaluation, the orchestrator provides cluster summaries (not full contents) to keep judge context lean
 - Each sub-agent evaluates one batch independently -- sub-agents do not see each other's results
-- **That independence is required, not merely preferred.** These scores decide accept or revert, so a judge must be a separate context from the one that authored the hypothesis and ran the experiment. Where no dispatch is available, block the judge pass rather than scoring inline. An orchestrator grading its own experiment is not a measurement.
+- **That independence is required.** Dispatch native OpenCode subagents in separate contexts from the author and experiment runner using the skill's model, delegation, and depth rules. Where dispatch is unavailable, record the blocker and leave the judge pass incomplete. Inherited-model judges can provide independent contexts; they do not fulfill a required different-model route.

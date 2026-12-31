@@ -4,6 +4,8 @@ Load this file when the active run uses a confirmed managed stack (`manager_stat
 
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
+Run scoped manager calls from the verified absolute JJ workspace with `GIT_DIR=$(jj git root)`. Before a manager mutation, prove that the installed command supports this workspace layout and can preserve JJ bookmarks and the working copy. If it cannot, leave a managed-stack residual; do not substitute an unmanaged history rewrite. After a manager-owned ref mutation, import with `jj git import` only when local state is proven safe and re-probe all affected bookmarks and remote tips before any new mutation or claim of readiness.
+
 ## After an owned push on the active layer (dependents exist)
 
 ```bash
@@ -13,13 +15,9 @@ gh stack push --remote <tracking-remote>
 
 Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
-## Check out a layer on a fresh checkout
+## Align a layer in a JJ workspace
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the same exact head/remote bookmark alignment as in `references/setup.md`. Read manager data for the PR number without switching Git branches. If the newly aligned layer is not positively confirmed in the manager, stop stack-wide continuation rather than importing or guessing at the stack.
 
 ## Discover order / next open layer
 

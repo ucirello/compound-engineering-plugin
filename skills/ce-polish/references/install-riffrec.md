@@ -28,7 +28,7 @@ Follow riffrec's own README when it names a different mount point for the framew
 
 ## Commit
 
-Commit the dependency change, the lockfile, and the mount edit as one setup commit on the current branch through `ce-commit`, with a message that says it adds riffrec live mode for polish sessions. Keep its hash: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
+Load `ce-commit` with OpenCode's native skill tool and follow its JJ scope and message-composition instructions. Pass the dependency change, lockfile, and mount edit as the scope of one setup commit on the current feature line. Tell `ce-commit` that the change adds riffrec live mode for polish sessions, and supply the installed version as context for the message. Keep the resulting commit ID: the live-mode report names it, including when the riffer later declines the consent screen and no session runs (the commit stays; riffrec remains in the app after the session, as disclosed).
 
 ## When it fails
 

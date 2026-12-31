@@ -1,4 +1,4 @@
-# Moving work through CE
+# Moving work through RocketClaw
 
 Two questions get separate answers. The state of the work decides where it starts. The user's preference decides how hands-on they stay from there.
 
@@ -40,10 +40,12 @@ What the choice comes down to:
 - `ce-work` also reaches a PR, so a PR is not a reason to choose `lfg`. Someone who wants to read the code before anything is pushed can ask `ce-work` to commit only.
 - `lfg` does not wait for approval of the plan, diff, or findings, and it pushes without asking. Merging normally stays with the user. `afg` is the scheduled form: it picks the work itself, starts `lfg` and other skills for it, and may merge within the tolerances the user saved.
 
-The `lfg` guide page owns how it handles each starting point and what each stage does, so fetch it before describing them.
+The `lfg` guide page owns how it handles each starting point and what each stage does, so read it before describing them.
 
 ## What already runs on its own
 
 Do not send someone to repeat a step a skill runs itself. `ce-work` handles simplification, verifies review evidence, and ships the PR. Its guide explains the default review, project review receipts, skips, and the post-PR watch. `ce-debug` can carry a fix through review and a PR. `ce-plan` reviews its own plan. `ce-setup` ends by offering to commit its changes and open a PR with `ce-commit-push-pr`, and a non-interactive run opens the PR itself. Asked to create or update the coding standards, `ce-compound` hands that to `ce-setup`. `ce-retro` applies the environment fixes it finds and hands code lessons to `ce-compound`, standards overhauls to `ce-setup`, and product changes to `ce-plan`. Check the recommended skill's guide page for its current chain and thresholds.
+
+For workspace setup or retirement, route to `ce-worktree` and use its guide for details. Reuse verified isolation under its existing name when possible. For a new workspace, pass the task, PR, or revision to `ce-worktree` so it can use the same persisted `YYYYMMDD-meaningful-slug` for the JJ workspace name and destination basename, create it with `jj workspace add --colocate`, and verify it with `jj git colocation status` from the new workspace's absolute root. Let `ce-worktree` handle authorized retirement, including verifying ownership and preserving recovery state before `jj workspace remove`; unregistering alone with `jj workspace forget` retains the files.
 
 `ce-compound` is the exception on the `ce-work` route: the user runs it when the work taught something the final code does not show. `lfg` can run it, and a standing instruction can make it automatic. Refreshing existing learnings is a job of `ce-compound`. A refresh never edits an instruction file that contradicts a learning; it reports it and names `ce-retro` as the owner of that fix.

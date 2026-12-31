@@ -1,6 +1,6 @@
 # Shipping (LFG steps 9–11)
 
-The shipping steps are the last stretch of the run: commit, push, PR, CI, and close-out. LFG's SKILL.md defines the shipping precondition (the `git remote` check and `mode:local-only`) and the two invocation strings. This file defines everything else: which handoff runs, what LFG passes into it, what it does with the result, and how the run closes out.
+The shipping steps are the last stretch of the run: commit, push, PR, CI, and close-out. LFG's SKILL.md defines the shipping precondition (the `jj git remote list` check and `mode:local-only`) and the two invocation strings. This file defines everything else: which handoff runs, what LFG passes into it, what it does with the result, and how the run closes out.
 
 ## Step 9 — a project-defined process may replace the default handoff
 
@@ -12,9 +12,42 @@ The project's active instructions may name a process for that handoff: a named s
 
 Pass the recorded plan path from step 1 into the `ce-commit-push-pr` invocation, along with any proceeded-and-flagged `settled_decision_conflicts` entries from step 2, so the PR body can include its settled-decisions provenance line and its note that work proceeded under a flagged conflict. On a one-pass statement there is no plan and no brief: pass the statement as PR-description context instead. On the defect route there is no plan and no brief: pass the debug return's `root_cause` and `issue_of_record` as PR-description context instead, per `references/debug-return.md`, so the PR body carries the diagnosis and links or closes the ticket. Also pass step 6's `## Unapplied review findings` section, when one exists, as PR-description context to be rendered as a dedicated section verbatim. That section is the record of unapplied findings; a run that opened a PR without it has lost them. When step 2 recorded `reported_decisions` entries, compose a `## Decisions made during implementation` section with one bullet per entry that states the choice, the alternative, and why it was rejected, and pass it as PR-description context to be rendered as a dedicated section verbatim. Check the plan's execution profile for whether it ships as one PR or several. When it ships as several, ask for a stack and name its layers: one per PR group, bottom to top in merge order, each with its units and, when its `Waits on:` line names a deployment that must be live first, that deploy dependency as PR-description context. `ce-commit-push-pr` picks the stack's babysit posture from land intent in this request, so the merge grant is decided here. When the user granted merging, include land intent so it hands off `posture:stack-land`. When any layer carries a deploy dependency, leave land intent out so it hands off `posture:stack-ready`, because no skill observes deployments; the close-out then lists each layer whose deployment the user must confirm before it merges. The stack handoff in step 10 then applies.
 
-This commits any remaining changes, pushes the branch, and opens a pull request, non-interactively because of the `mode:pipeline` token. If it prints a `New concepts:` trailer after the PR URL, record the concept name(s) for step 11. If a PR already exists for the branch (check with `gh pr view --json number,url,state 2>/dev/null`), skip PR creation but still commit and push any uncommitted changes. Pipeline mode leaves an existing PR body alone by default, so the description context above would be lost there; after the push, invoke `ce-commit-push-pr mode:pipeline` again in its description-update mode on that PR with the same context, so the record reaches the reviewer without a confirmation prompt.
+This commits any remaining changes, pushes the bookmark, and opens a pull request non-interactively. If it prints a `New concepts:` trailer after the PR URL, record the concept name(s) for step 11. For an existing PR, verify the head repository, bookmark, remote, and commit; use an explicit verified PR identifier or head bookmark when looking it up with `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr_ref" --json number,url,state,headRefName,headRefOid,headRepository)`. Skip PR creation but still commit and push the run-owned changes. Pass the same description context to authorized PR maintenance in step 10 so the factual refresh preserves unrelated user-authored text and issue links, without a second approval or a standalone description-update invocation. If monitoring was opted out and there is no explicit authorization to apply the refresh, retain the current body and carry unapplied findings in the durable close-out. A standalone description-only request stays draft-only; an optional rewrite needs approval and declining it does not block otherwise authorized monitoring.
 
-**Per the shipping precondition, when no remote is configured, do NOT invoke `ce-commit-push-pr` or a project-defined shipping process.** The default's commit step pushes unconditionally (`git push -u origin HEAD`), so a literal invocation would still hit the impossible push. Instead commit the files this run changed, by name (the work source's files, the review fixes, and any captured learning), and skip the push and PR creation entirely. Never `git add -A`: a file that was already dirty before the run, or one the defect route's `pre_fix_scope` lists, stays uncommitted and is named in the report.
+**Per the shipping precondition, in a local-only run do not invoke `ce-commit-push-pr` or a project-defined shipping process.** Commit the remaining run-owned files by name (the work source's files, the review fixes, and any captured learning), using the procedure below. A file that was already dirty before the run, or one the defect route's `pre_fix_scope` lists, stays uncommitted and is named in the report.
+
+### Owned-path commits for implementation recovery, review fixes, and local shipping
+
+Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.
+
+Before composing, read the full Go guide and verify the history head relevant to this work. From the absolute workspace root run `(cd "$workspace_root" && jj log --no-graph -r "::$history_head" -n 10 -T 'description ++ "\n"')`; compare several subjects and bodies for prefixes, casing, tense, separation, wrapping, and issue-reference placement. Follow project syntax and use compatible Go guidance for clarity and structure. With no history use explicit project/user instructions and the guide without inventing precedent. Describe the actual owned changes and their reason.
+
+Go source guidance (illustrative, subordinate to the repository's observed pattern):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+>
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Review `(cd "$workspace_root" && jj status)` and the exact owned diff. If there is no owned change, skip the commit. Pass only verified workspace-relative file paths to `(cd "$workspace_root" && jj commit -m "$message" -- "${owned_paths[@]}")`. Preserve unrelated edits in `@` and verify the committed revision and remaining working-copy scope before any push. If owned changes share a path with pre-existing edits, stop unless their scopes can be separated without discarding or publishing any unrelated work.
 
 ## Step 10 — stack handoff from step 9
 
@@ -22,7 +55,7 @@ If step 9's `ce-commit-push-pr` completed a stack-mode submit and handed off `ce
 
 - Do **not** start a second bare `mode:pipeline` babysit on the current-branch URL. A second run can replace the stack-aware one with a run that watches only the current PR, or watch the wrong layer of the stack.
 - Prefer the structured result already returned from that handoff when it reflects a completed pipeline stop.
-- If step 9 only confirmed babysit **started** (or no structured result is available), re-invoke `ce-babysit-pr mode:pipeline <bottom-pr-url> posture:<same>` and wait for its pipeline completion — never treat "started" as DONE.
+- If step 9 only confirmed babysit **started** (or no structured result is available), verify the pushed head and active watch, then resume or re-arm the same authorized `ce-babysit-pr mode:pipeline <bottom-pr-url> posture:<same>` and wait for pipeline completion. Apply the same opt-out and clean-alignment rules as the default handoff. Never treat "started" as DONE.
 - Record the bottom PR URL and posture for step 11's user-facing resume line.
 - Collect `{ status, fixes_applied, residuals }` and proceed to step 11.
 
@@ -30,7 +63,7 @@ If step 9's `ce-commit-push-pr` completed a stack-mode submit and handed off `ce
 
 Otherwise invoke `ce-babysit-pr mode:pipeline <pr-url>` on the current open PR. It runs the bounded pipeline loop: it watches CI, repairs real (convergent) failures via `ce-debug mode:pipeline` without ever weakening, skipping, or mocking an assertion, resolves any review comments that arrived via `ce-resolve-pr-feedback mode:pipeline`, and stops when CI is decided or its budget (default 3 fix rounds) is hit. This replaces LFG's former hand-rolled CI loop; do not reimplement CI-watching here.
 
-Invoke it unconditionally whenever an open PR exists **and** step 9 did not already hand off stack babysit. That includes a run under a standing `auto_babysit: false`: that setting opts out of the open-ended watch handed off after a PR is opened, not of this bounded loop that produces the pipeline's "CI decided" result. A run whose CI looks likely-clean is not a reason to skip babysit and poll `gh pr checks` yourself. Green CI at one instant is not this step's goal: babysit also resolves review comments across the PR's life, so a passing check while advisory checks (e.g. Bugbot) are still pending or comments are unhandled is not "done" and never substitutes for the invocation.
+Invoke it whenever monitoring is authorized for an open PR and step 9 did not already hand off stack babysit. Respect standing opt-outs for the relevant watch mode; `auto_babysit: false` opts out of an automatic open-ended watch, while an otherwise authorized bounded pipeline result is separate. If monitoring was opted out, report that CI was not watched. For an authorized watch, verify the exact pushed head's repository, bookmark, remote, and commit before aligning a clean JJ workspace or starting/re-arming monitoring; neither needs extra approval. An empty `@` directly above that head is already aligned. Preserve unrelated tracked and ignored work; stop on dirty or conflicted state, uncertain targets, denied permissions, or unknown push authority. A likely-clean run is not a reason to substitute a check poll: advisory checks and unhandled review comments still matter.
 
 Collect its structured result (`{ status, fixes_applied, residuals }`).
 
@@ -46,7 +79,7 @@ Everything below happens before LFG outputs `<promise>DONE</promise>`. Write the
 
 ### Rendering the user-runnable invocations
 
-For the two handoffs below, default to `/ce-explain <name>` / `/ce-babysit-pr <pr-url>`. Use `$ce-explain <name>` / `$ce-babysit-pr <pr-url>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
+For the two handoffs below, use OpenCode's `/ce-explain <name>` and `/ce-babysit-pr <pr-url>`. Render only the invocation as inline code.
 
 ### New concepts
 

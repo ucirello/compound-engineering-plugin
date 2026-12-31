@@ -4,7 +4,7 @@ Analyze a product feedback source.
 
 Supported sources: Riffrec zip or unpacked capture directory, standalone
 video, standalone audio, and meeting notes text/markdown. The script extracts
-transcript, high-signal video frames when available, and CE-friendly markdown
+transcript, high-signal video frames when available, and Markdown
 artifacts.
 """
 
@@ -20,9 +20,14 @@ import sys
 import tempfile
 import zipfile
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+# The bundled helper must not create bytecode beside the installed scripts.
+sys.dont_write_bytecode = True
+from sweep_scratch import staging_root
 
 
 COMPLAINT_CUES = (
@@ -154,7 +159,7 @@ def validate_raw_destination(raw_dir: Path) -> None:
 
 def promote_raw_snapshot(staging_dir: Path, raw_dir: Path) -> None:
     validate_raw_destination(raw_dir)
-    previous_dir = raw_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.parent / "previous"
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary raw snapshot path already exists: {previous_dir}")
 
@@ -186,7 +191,7 @@ def validate_frames_destination(frames_dir: Path) -> None:
 
 def promote_frames_snapshot(staging_dir: Path, frames_dir: Path) -> None:
     validate_frames_destination(frames_dir)
-    previous_dir = frames_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.parent / "previous"
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary frames snapshot path already exists: {previous_dir}")
 
@@ -202,6 +207,23 @@ def promote_frames_snapshot(staging_dir: Path, frames_dir: Path) -> None:
 
     if had_previous:
         shutil.rmtree(previous_dir, ignore_errors=True)
+
+
+@contextmanager
+def snapshot_staging(destination: Path):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    scratch = staging_root(destination)
+    transaction = Path(tempfile.mkdtemp(prefix=f"{destination.name}-", dir=scratch))
+    staging_dir = transaction / "new"
+    try:
+        staging_dir.mkdir(mode=0o700)
+        yield staging_dir
+    finally:
+        if staging_dir.exists() and not staging_dir.is_symlink():
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        # Never delete the old snapshot if promotion could not restore it.
+        if not any(transaction.iterdir()):
+            transaction.rmdir()
 
 
 def default_output_dir(source_path: Path) -> Path:
@@ -364,17 +386,10 @@ def populate_source_snapshot(source_path: Path, snapshot_dir: Path, source_kind:
 
 def prepare_source(source_path: Path, raw_dir: Path, source_kind: str | None = None) -> dict[str, Any]:
     source_kind = source_kind or classify_source(source_path)
-    raw_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{raw_dir.name}.staging-", dir=raw_dir.parent)
-    )
-    try:
+    validate_raw_destination(raw_dir)
+    with snapshot_staging(raw_dir) as staging_dir:
         source = populate_source_snapshot(source_path, staging_dir, source_kind)
         promote_raw_snapshot(staging_dir, raw_dir)
-    except BaseException:
-        if staging_dir.exists() and not staging_dir.is_symlink():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        raise
 
     for key in ("recording_path", "transcription_path"):
         staged_path = source[key]
@@ -653,12 +668,8 @@ def select_moments(
 
 
 def extract_frames(recording_path: Path | None, frames_dir: Path, moments: list[dict[str, Any]]) -> None:
-    frames_dir.parent.mkdir(parents=True, exist_ok=True)
     validate_frames_destination(frames_dir)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{frames_dir.name}.staging-", dir=frames_dir.parent)
-    )
-    try:
+    with snapshot_staging(frames_dir) as staging_dir:
         if not recording_path or not recording_path.exists():
             for moment in moments:
                 moment["screenshot"] = None
@@ -692,10 +703,6 @@ def extract_frames(recording_path: Path | None, frames_dir: Path, moments: list[
                     moment["screenshot"] = None
                     moment["screenshot_status"] = compact_text(result.stderr or result.stdout, 300)
         promote_frames_snapshot(staging_dir, frames_dir)
-    except BaseException:
-        if staging_dir.exists() and not staging_dir.is_symlink():
-            shutil.rmtree(staging_dir, ignore_errors=True)
-        raise
 
 
 def event_counts(events: list[dict[str, Any]]) -> dict[str, int]:
@@ -833,7 +840,7 @@ def write_analysis_md(
     lines.append("- Open each selected screenshot and name the exact visible control or state.")
     lines.append("- Tie transcript language to the closest click or visible UI state.")
     lines.append("- Promote only confirmed product problems into requirements.")
-    lines.append("- Use repo-relative screenshot paths when moving evidence into a CE requirements document.")
+    lines.append("- Use repo-relative screenshot paths when moving evidence into a requirements document.")
     output_path.write_text("\n".join(lines) + "\n")
 
 
@@ -1220,6 +1227,9 @@ def main() -> int:
     except SourceInputError as exc:
         print(f"Invalid source: {exc}", file=sys.stderr)
         return 2
+    except OSError as exc:
+        print(f"Cannot publish raw snapshot: {exc}", file=sys.stderr)
+        return 2
     source_kind = source["source_kind"]
     session = source["session"]
     events = source["events"]
@@ -1248,7 +1258,7 @@ def main() -> int:
         ]
     try:
         extract_frames(source["recording_path"], frames_dir, moments)
-    except SourceInputError as exc:
+    except (SourceInputError, OSError) as exc:
         print(f"Invalid output: {exc}", file=sys.stderr)
         return 2
     findings = summarize_candidate_findings(moments, transcript.get("text", ""))
@@ -1297,7 +1307,7 @@ def main() -> int:
     print("Analysis complete. Ready to brainstorm the findings.")
     print(f"Source materials: {display_path(source_materials_md, repo_root)}")
     print(f"Problem statements: {display_path(problem_analysis_md, repo_root)}")
-    print(f"Brainstorm handoff: $compound-engineering:ce-brainstorm {display_path(kickoff_md, repo_root)}")
+    print(f"Brainstorm handoff: /ce-brainstorm {display_path(kickoff_md, repo_root)}")
     print("Brainstorm should first confirm whether the captured requirements are complete and correctly grouped, then write the durable unified plan under the plans artifact directory.")
     return 0
 

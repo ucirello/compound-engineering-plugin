@@ -1,46 +1,62 @@
 # Committing and pushing
 
-If `references/stack-submit.md` already built and committed the stack layers before this step, skip the ordinary single-branch commit and push and continue to Step 4 (compose the PR title and body); `gh stack submit` in Step 5 (apply and report) pushes the stack.
+If stack mode already built the layers, continue to Step 4; Step 5 owns stack submission. On the default line or with bookmarkless work, follow `branch-creation.md` first.
 
-If you are on the default branch, creating the feature branch has to handle three things: a stale local `<base>`, unpushed commits on local `<base>`, and uncommitted changes that collide with the fresh remote base. Read `references/branch-creation.md` and follow its decision flow before continuing.
+## Compose each change description
 
-Scan changed files for naturally distinct concerns. If they clearly group into separate logical changes, create separate commits (2-3 max). Group at file level only — no `git add -p`. When ambiguous, one commit is fine.
+**Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.**
 
-Stage and commit each group. **Avoid `git add -A` and `git add .`** — they sweep in `.env`, build artifacts, and generated files. **Honor `exclude:<paths>` when the invocation carries it.** The caller names files that must stay uncommitted, typically the user's own in-progress edits it could not separate from its work. Never stage or commit them, and say in the report that they were left out. When a plan Implementation Unit ID is already in hand for this commit (conversation, caller, or the files belong to one unit), append that unit's U-ID in parentheses — `(U3)` means unit 3. Do not hunt for a plan. Omit when the commit spans units, the unit is unclear, or no plan is in hand.
-
-Add your commits on top of other people's commits on this branch; never rewrite theirs in a way that drops their author or trailers, such as squashing them into yours. When a commit you create carries someone else's work that will not otherwise land under their name (ported from their branch or PR, or applied from their patch), end its message with a `Co-authored-by: Name <email>` trailer for each person that work credits: its commit authors and anyone their `Co-authored-by` trailers name. Copy each identity exactly from those commits or the patch. Never guess an email: when none is recorded, name them in the message body instead.
-
-Stage and commit as two calls per commit group, the full message — subject line, blank line, optional body — on stdin:
+Before writing anything, read the full Go guide and examine several recent subjects **and bodies** from verified task history:
 
 ```bash
-git add file1 file2 file3
+(cd "$workspace_root" && jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"')
 ```
+
+Resolve the history head from the task: for example, the verified parent of the first new change or the relevant base tip for a new line. Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue placement. Project instructions and observed repository syntax always win; apply compatible Go guidance to clarity and structure within that syntax. Without history, use explicit instructions and compatible Go guidance without claiming precedent.
+
+The following is quoted source guidance from the Go guide; the example is not a repository template:
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
+```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Describe the actual group, and identify its plan Implementation Unit if exactly one unit is already known. Do not hunt for a plan. Preserve credit for real contributors whose ported or applied work would otherwise lose authorship. Use the project's credit conventions; copy recorded identities exactly and never invent email addresses. Keep existing authors and their trailers on their original commits.
+
+## Commit scoped groups and publish
+
+Inspect all changed paths. Group clearly distinct work by whole file into two or three changes at most; use one when unclear. Never select the whole working copy implicitly. Honor `exclude:<paths>` and report what stayed out. Include both old and new paths for a rename where needed. Stop on conflicts or mixed ownership within a selected file.
+
+For each group, pass the full composed description as one argument and the chosen paths as separate literal filesets:
 
 ```bash
-git commit -F - -- file1 file2 file3 <<'CE_COMMIT_MESSAGE_END'
-type(scope): subject line
-
-Optional body.
-CE_COMMIT_MESSAGE_END
+(cd "$workspace_root" && jj commit -m "<message composed from the standards above>" -- "file:<owned-path>")
 ```
 
-The quoted delimiter keeps the message literal, `$` and backticks included.
+Record the finalized commit ID and verify its files against the group. `jj commit` leaves other files in the new working-copy change above it. Advance the verified feature bookmark to the last authorized finalized commit, using `jj bookmark move "exact:<feature>" --from "<old-tip-id>" --to "<commit-id>"` only after confirming this is a forward move from the expected tip. Never push `@` by assumption; it may be empty or contain unrelated work.
 
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<message>
-'@ | git commit -F - -- file1 file2 file3
-```
-
-The trailing path list on `git commit` matters. A bare `git commit` takes the whole index, so anything already staged before this run (a caller's `exclude:` paths, or work the user staged and did not name) would end up in the commit. Naming the paths commits exactly the group and leaves other index entries alone.
-
-Then apply the **Project publishing gate**. Immediately before pushing, re-confirm you are on the intended feature branch with `git branch --show-current`. The branch gathered in Context is a hint, and Step 1 (resolve branch and PR state) may have created or switched branches since. Push the live `HEAD` so it reflects the current checkout, never a stale branch name:
+Re-fetch the exact head bookmark when it exists, verify the head remote and PR identity, and inspect the entire outgoing range. Confirm the move is a fast-forward unless a specific history rewrite was approved. Apply the **Project publishing gate** to the exact resulting commit state. Then push only the intended bookmark from the absolute workspace root:
 
 ```bash
-git push -u origin HEAD
+(cd "$workspace_root" && jj git push --remote "<head-remote>" --bookmark "exact:<feature>")
 ```
 
-If the working tree is clean and all commits are already pushed, this step is a no-op.
+Verify the pushed head ID and record whether the remote actually advanced; a clean, already-pushed line is a no-op. A moved remote, uncertain push authority, or rejected update stops with a residual. Preserve unrelated work and do not retry with a forced update.

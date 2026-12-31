@@ -204,10 +204,30 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     read_record(path)
 
 
+def workspace_root() -> Path | None:
+    cwd = Path.cwd()
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], cwd=cwd, capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        return None
+    return Path(result.stdout.strip()).resolve() if result.returncode == 0 else None
+
+
 def github_json(host: str, endpoint: str) -> dict:
+    root = workspace_root()
+    env = os.environ.copy()
+    if root is not None:
+        result = subprocess.run(
+            ["jj", "git", "root"], cwd=root, capture_output=True, text=True, check=False,
+        )
+        require(result.returncode == 0 and bool(result.stdout.strip()),
+                result.stderr.strip() or "could not resolve the workspace Git backing store")
+        env["GIT_DIR"] = result.stdout.strip()
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
-        capture_output=True, text=True, encoding="utf-8", check=False,
+        cwd=root or Path.cwd(), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
     return object_value(json.loads(result.stdout), "GitHub response")
@@ -257,7 +277,12 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            scratch = (workspace_root() or Path.cwd()) / ".tmp"
+            scratch.mkdir(exist_ok=True)
+            path = Path(tempfile.mkdtemp(prefix="pending-feedback-", dir=scratch)) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

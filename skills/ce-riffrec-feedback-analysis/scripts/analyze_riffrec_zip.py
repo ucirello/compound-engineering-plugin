@@ -4,7 +4,7 @@ Analyze a product feedback source.
 
 Supported sources: Riffrec zip or unpacked capture directory, standalone
 video, standalone audio, and meeting notes text/markdown. The script extracts
-transcript, high-signal video frames when available, and CE-friendly markdown
+transcript, high-signal video frames when available, and structured markdown
 artifacts.
 """
 
@@ -152,9 +152,65 @@ def validate_raw_destination(raw_dir: Path) -> None:
             raise SourceInputError(f"Raw output contains a symlink and cannot be replaced safely: {existing}")
 
 
+def jj_workspace_root(directory: Path) -> Path | None:
+    for candidate in (directory, *directory.parents):
+        marker = candidate / ".jj"
+        if marker.is_symlink():
+            raise SourceInputError(f"JJ workspace metadata must not be a symlink: {marker}")
+        if marker.is_dir():
+            break
+    else:
+        return None
+
+    try:
+        result = subprocess.run(
+            ["jj", "root"], cwd=candidate, capture_output=True, text=True, check=True, timeout=10
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise SourceInputError(f"Cannot resolve JJ workspace root at {candidate}: {exc}") from exc
+    root = Path(result.stdout.rstrip("\r\n"))
+    if not root.is_absolute() or root.resolve() != candidate:
+        raise SourceInputError(f"Unexpected JJ workspace root at {candidate}: {root}")
+    return candidate
+
+
+def snapshot_scratch(output_dir: Path, source_path: Path) -> Path:
+    local_dir = Path.cwd().resolve()
+    local_root = jj_workspace_root(local_dir) or local_dir
+    output_parent = next(path for path in (output_dir, *output_dir.parents) if path.exists())
+    output_device = output_parent.stat().st_dev
+    # Publishing and restoring a directory with os.replace requires the same filesystem.
+    for directory in (local_root, output_parent):
+        root = local_root if directory == local_root else jj_workspace_root(directory)
+        if root is None:
+            continue
+        scratch = root / ".tmp"
+        if scratch.is_symlink() or (scratch.exists() and not scratch.is_dir()):
+            raise SourceInputError(f"Workspace scratch must be a real directory: {scratch}")
+        if source_path.is_dir() and scratch.is_relative_to(source_path):
+            continue
+        if (scratch if scratch.exists() else root).stat().st_dev == output_device:
+            scratch.mkdir(exist_ok=True)
+            if scratch.resolve() != scratch:
+                raise SourceInputError(f"Workspace scratch resolves outside its expected path: {scratch}")
+            return scratch
+    raise SourceInputError(
+        f"No eligible workspace .tmp directory on the same filesystem as {output_dir}; "
+        "choose an output on the workspace scratch filesystem or in a JJ workspace on the target filesystem."
+    )
+
+
+def snapshot_staging_dir(destination: Path, scratch: Path) -> Path:
+    if scratch.resolve() != scratch or not scratch.is_dir():
+        raise SourceInputError(f"Workspace scratch is no longer a real directory: {scratch}")
+    if scratch.stat().st_dev != destination.parent.stat().st_dev:
+        raise SourceInputError(f"Workspace scratch and output are on different filesystems: {scratch}, {destination}")
+    return Path(tempfile.mkdtemp(prefix=f".{destination.name}.staging-", dir=scratch))
+
+
 def promote_raw_snapshot(staging_dir: Path, raw_dir: Path) -> None:
     validate_raw_destination(raw_dir)
-    previous_dir = raw_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.with_name(staging_dir.name.replace(".staging-", ".previous-", 1))
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary raw snapshot path already exists: {previous_dir}")
 
@@ -186,7 +242,7 @@ def validate_frames_destination(frames_dir: Path) -> None:
 
 def promote_frames_snapshot(staging_dir: Path, frames_dir: Path) -> None:
     validate_frames_destination(frames_dir)
-    previous_dir = frames_dir.parent / staging_dir.name.replace(".staging-", ".previous-", 1)
+    previous_dir = staging_dir.with_name(staging_dir.name.replace(".staging-", ".previous-", 1))
     if previous_dir.exists() or previous_dir.is_symlink():
         raise SourceInputError(f"Temporary frames snapshot path already exists: {previous_dir}")
 
@@ -362,12 +418,10 @@ def populate_source_snapshot(source_path: Path, snapshot_dir: Path, source_kind:
     }
 
 
-def prepare_source(source_path: Path, raw_dir: Path, source_kind: str | None = None) -> dict[str, Any]:
+def prepare_source(source_path: Path, raw_dir: Path, scratch: Path, source_kind: str | None = None) -> dict[str, Any]:
     source_kind = source_kind or classify_source(source_path)
     raw_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{raw_dir.name}.staging-", dir=raw_dir.parent)
-    )
+    staging_dir = snapshot_staging_dir(raw_dir, scratch)
     try:
         source = populate_source_snapshot(source_path, staging_dir, source_kind)
         promote_raw_snapshot(staging_dir, raw_dir)
@@ -652,12 +706,10 @@ def select_moments(
     return deduped
 
 
-def extract_frames(recording_path: Path | None, frames_dir: Path, moments: list[dict[str, Any]]) -> None:
+def extract_frames(recording_path: Path | None, frames_dir: Path, moments: list[dict[str, Any]], scratch: Path) -> None:
     frames_dir.parent.mkdir(parents=True, exist_ok=True)
     validate_frames_destination(frames_dir)
-    staging_dir = Path(
-        tempfile.mkdtemp(prefix=f".{frames_dir.name}.staging-", dir=frames_dir.parent)
-    )
+    staging_dir = snapshot_staging_dir(frames_dir, scratch)
     try:
         if not recording_path or not recording_path.exists():
             for moment in moments:
@@ -833,7 +885,7 @@ def write_analysis_md(
     lines.append("- Open each selected screenshot and name the exact visible control or state.")
     lines.append("- Tie transcript language to the closest click or visible UI state.")
     lines.append("- Promote only confirmed product problems into requirements.")
-    lines.append("- Use repo-relative screenshot paths when moving evidence into a CE requirements document.")
+    lines.append("- Use repo-relative screenshot paths when moving evidence into a requirements document.")
     output_path.write_text("\n".join(lines) + "\n")
 
 
@@ -968,7 +1020,7 @@ def write_requirements_kickoff(
             "",
             "## Next Steps",
             "",
-            "-> Resume `/ce-brainstorm` to confirm candidate findings and replace generic R-items with product-specific requirements.",
+            "Load `ce-brainstorm` with this kickoff and `source-materials.md` to confirm candidate findings and replace generic R-items with product-specific requirements.",
         ]
     )
     output_path.write_text("\n".join(lines) + "\n")
@@ -1207,16 +1259,17 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    output_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = output_dir / "raw"
     frames_dir = output_dir / "frames"
     try:
+        scratch = snapshot_scratch(output_dir, source_path)
         validate_frames_destination(frames_dir)
-    except SourceInputError as exc:
+        output_dir.mkdir(parents=True, exist_ok=True)
+    except (OSError, SourceInputError) as exc:
         print(f"Invalid output: {exc}", file=sys.stderr)
         return 2
     try:
-        source = prepare_source(source_path, raw_dir, source_kind)
+        source = prepare_source(source_path, raw_dir, scratch, source_kind)
     except SourceInputError as exc:
         print(f"Invalid source: {exc}", file=sys.stderr)
         return 2
@@ -1247,7 +1300,7 @@ def main() -> int:
             for index, timestamp in enumerate(fallback_times[: args.max_moments], start=1)
         ]
     try:
-        extract_frames(source["recording_path"], frames_dir, moments)
+        extract_frames(source["recording_path"], frames_dir, moments, scratch)
     except SourceInputError as exc:
         print(f"Invalid output: {exc}", file=sys.stderr)
         return 2
@@ -1297,7 +1350,7 @@ def main() -> int:
     print("Analysis complete. Ready to brainstorm the findings.")
     print(f"Source materials: {display_path(source_materials_md, repo_root)}")
     print(f"Problem statements: {display_path(problem_analysis_md, repo_root)}")
-    print(f"Brainstorm handoff: $compound-engineering:ce-brainstorm {display_path(kickoff_md, repo_root)}")
+    print(f"Brainstorm handoff: load `ce-brainstorm` with {display_path(kickoff_md, repo_root)} and {display_path(source_materials_md, repo_root)}.")
     print("Brainstorm should first confirm whether the captured requirements are complete and correctly grouped, then write the durable unified plan under the plans artifact directory.")
     return 0
 

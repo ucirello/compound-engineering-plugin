@@ -1,14 +1,16 @@
 # Completion reports
 
+**Delegated Full capture.** The worker returns the ordinary non-interactive terminal report, with concrete paths, all writes, evidence or coverage gaps, and any eligible discoverability or pack-destination offer as a proposal only. The interactive parent relays that report and path; it does not recapture, revalidate, refresh, or re-edit the worker's result. The parent may surface discoverability or eligible pack routing with the user's consent; applying a destination change to a completed capture requires a separate user-authorized operation. For an interactive Full-to-Lightweight fallback, state why delegation was unavailable and give the retry in the same source session.
+
 ## Success Output
 
-**User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
+**User-runnable refresh rendering.** Print `/ce-compound refresh <scope>` as inline code.
 
 ### Non-interactive mode
 
 Emit a structured terminal report as the last thing this skill writes. No "What's next?" question, no blocking prompt. The report ends this skill, not the turn. When a caller invoked this skill, its next step follows the report in the same session; otherwise end the turn. End with `Documentation complete` as the terminal signal so callers can detect completion.
 
-For `depth:lightweight`, use this lower-overhead report after the Lightweight Mode workflow:
+For explicit `depth:lightweight`, use this lower-overhead report after the Lightweight Mode workflow. For an interactive fallback, use the interactive report in `references/lightweight.md` and name the concrete delegation blocker.
 
 ```
 ✓ Documentation complete (non-interactive lightweight mode)
@@ -40,6 +42,7 @@ Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated | high — moved up a form>
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
+Session evidence: <source verified | limitation and reason>
 Instruction-file edit: <none needed | gap noted, not applied>
 CONCEPTS.md: <scanned, no qualifying terms | created with N entries (M seeded from the learning's area) | updated — N added, N refined, N folded, N scrubbed>
 Refreshed: <none | <learning path> (<Keep | Update | Consolidate | Replace | Delete | marked stale>): <what changed, or why nothing did>>
@@ -123,7 +126,7 @@ File updated:
 
 | ❌ Wrong | ✅ Correct |
 |----------|-----------|
-| Subagents write product files into `docs/` or edit tracked paths | Subagents write only scratch artifacts under `<run-dir>/` and return the path; orchestrator writes the final form |
+| Research subagents edit tracked paths | Research subagents write only scratch artifacts under `<run-dir>`; the capture owner writes the final form |
 | Subagent returns a long prose body only as its inline response | Subagent writes full output to its run artifact; orchestrator Reads it back (inline return is fallback only) |
 | Research and assembly run in parallel | Research completes → then assembly runs |
 | Non-interactive Discoverability Check edits AGENTS.md/CLAUDE.md | non-interactive Full reports `Instruction-file edit: gap noted, not applied`; non-interactive Lightweight emits a discoverability tip; only interactive Full applies the edit after consent |

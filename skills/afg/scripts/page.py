@@ -52,12 +52,11 @@ def build(core, repo, policy, rows, number, sha, shots):
         hard, promised = facts["hard_limits"], facts.get("promised")
     reasons = list(dict.fromkeys(reasons))
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
-    files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
-        files.append(name)
+    mb = core.vcs.merge_base(base, head)
+    lines = core.changed_lines(mb, head)
+    add = sum(sign == "+" for sign, _ in lines)
+    cut = sum(sign == "-" for sign, _ in lines)
+    files = core.vcs.names(mb, head)
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("The tests", "not run on this version")]
@@ -73,7 +72,8 @@ def build(core, repo, policy, rows, number, sha, shots):
             "why_you": [WHY[x] for x in reasons if x in WHY],
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            "undo": "Reverse the verified landed change on the current landing tip and review the result. "
+            "For a merge, reverse its net change relative to its first parent." if undoable
             else "If this changes data or publishes something, reverting the code does not undo it."}, []
 
 

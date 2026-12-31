@@ -6,7 +6,7 @@ Before dispatching, make sure the `pulse_*` values in hand are current: if the i
 
 ## Dispatch
 
-Run these in **parallel** (different tools, no shared load):
+Discover the configured read-only data tools through OpenCode. Run these in **parallel** through the native tool interface (different tools, no shared load):
 
 - Product analytics query (primary event count, value-realization count, completions, conversion ratios) over the window
 - Application tracing query (error counts by category, latency distribution, top error signatures) over the window
@@ -15,6 +15,8 @@ Run these in **parallel** (different tools, no shared load):
 Run these **serially**, after the parallel batch:
 
 - Read-only database queries, only when `pulse_db_enabled` is `true`. One at a time. Tight, scoped queries only. Never full-table scans on large tables. If a DB query would be expensive, skip it and note "DB query skipped (estimated cost too high)".
+
+If a source tool is missing, denied, or fails, identify the affected source in the report and distinguish missing data from a verified zero. Continue with the available sources. Put any temporary query material under the workspace's `.tmp/`.
 
 ## Optional: sample quality scoring
 

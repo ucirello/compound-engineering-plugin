@@ -4,13 +4,17 @@ This reference owns checkout safety, server startup, reachability, and browser h
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Resolve the current absolute workspace root with `jj workspace root`. Run subsequent repository commands from the absolute root of the workspace they inspect: `(cd "$workspace_root" && jj ...)`. Use `jj bookmark list --all-remotes` and `jj git remote list` to resolve bookmark identity and the configured remote. Establish the repository's default bookmark from authoritative remote metadata before selecting a feature target; for GitHub, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh repo view "$repo" --json defaultBranchRef)`, where `repo` is the verified repository.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+For a PR, use its URL or combine its number with the verified base repository: `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh pr view "$pr" --repo "$repo" --json state,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,url)`. Verify the head repository, remote, bookmark, and exact commit; if necessary, fetch the verified bookmark with `(cd "$workspace_root" && jj git fetch --remote "$head_remote" --bookmark "$head_bookmark")` and check the resulting revision against `headRefOid`. Do not substitute a same-named bookmark from another remote.
+
+For a named PR or branch, inspect `jj workspace list` before changing the current working copy. Determine whether a registered workspace is already working on the target by verifying its path and examining its working-copy revision, parent and feature bookmark ancestry. JJ has no checked-out branch flag: an empty `@` directly above the verified target is aligned, and a local descendant counts as the same line of work only when the feature identity is unambiguous. If one workspace already owns the target, use OpenCode's native session-move capability to adopt its verified absolute root and confirm the new cwd. If it cannot adopt that workspace, ownership is ambiguous, or another session has conflicting work there, report the blocker and stop.
+
+Only when no other workspace owns a named target may you switch the current workspace. Confirm the current working copy is empty and conflict-free, and inspect ignored and untracked content for anything the switch could overwrite. If it is safe and not already aligned, use `(cd "$workspace_root" && jj new "$verified_target")` to put a fresh working-copy change above the verified feature revision. With no argument, stay in the current workspace and resolve the feature bookmark from its working-copy ancestry, including `@-` for an empty `@`. Confirm that the resulting line of work belongs to an identified feature bookmark and is not the default bookmark. Stop if you cannot verify the target, ownership, or safe alignment; do not create another workspace, change bookmark identity, or move uncommitted user changes.
 
 ## Resolve the start command
 
-The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
+The commands below execute scripts bundled with this skill. Run them with the selected absolute JJ workspace root as the shell cwd, using absolute project paths where supplied. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
 First inspect the repo-root launch configuration:
 
@@ -48,7 +52,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "$scratch_root/server-XXXXXX"` using the private scratch preamble below.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 
@@ -64,4 +68,21 @@ Tell the user:
 ```text
 Dev server running on <verified-actual-url>
 Browse the feature and tell me what could be better.
+```
+
+## Private workspace scratch
+
+Use the selected absolute JJ workspace root for all run logs and live state, including recovery. Ensure `.tmp/` is excluded by the workspace's ignore rules and the scratch paths are untracked before writing. Set `workspace_root` to that verified root in each fresh shell. Validate each parent before creating its child; stop on an unsafe or unavailable path, including a scratch ancestor writable by other users.
+
+```bash
+: "${workspace_root:?Set workspace_root to the verified absolute JJ workspace root}"
+scratch_root="$workspace_root/.tmp/rocketclaw/ce-polish-$(id -u)"
+for dir in "$workspace_root/.tmp" "$workspace_root/.tmp/rocketclaw" "$scratch_root"; do
+  if [ -L "$dir" ] || ! (umask 077; mkdir -p "$dir") ||
+     [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -O "$dir" ] || [ ! -w "$dir" ]; then
+    printf 'Unsafe scratch directory: %s\n' "$dir" >&2
+    exit 1
+  fi
+done
+chmod 700 "$scratch_root" || exit 1
 ```

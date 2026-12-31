@@ -18,6 +18,8 @@ These are a floor plus a goal, not an algorithm. You are smart enough to read th
 Detect the reachable access method by **category**, never by assuming a specific binary exists:
 
 - **GitHub** — the `gh` CLI, or a GitHub MCP server (tools matching `mcp__github__*`).
+
+  Run repository-scoped CLI calls from the absolute target JJ workspace root, using `(cd "$workspace_root" && GIT_DIR=$(jj git root) && [ -n "$GIT_DIR" ] && export GIT_DIR && gh ...)`. If JJ cannot resolve that context, use a reachable tracker interface with an explicitly verified repository identity or report unavailability.
 - **Linear** — a Linear MCP server, or the `orca linear` CLI.
 - **Jira** — a Jira MCP server, or a documented Jira CLI.
 

@@ -12,7 +12,7 @@ Work the tasks in dependency order. Mark a task completed only after each of the
 
 Then mark the task completed in the task tracker and decide whether to commit it (Incremental Commits, below).
 
-When the selected engine is cross-model execution, this loop still decides unit order, the evidence strategy, inspection of what actually changed, authoritative verification, and incremental canonical commits; the worker's authoring follows the serial external-unit protocol in `references/cross-model-execution.md`. A detached worker process finishing proves only that authoring finished; do not mark the task complete until the controller records the host-owned canonical commit. A unit whose workspace was preserved, or whose restoration is blocked, stops this loop before any fallback, retry, or next unit.
+When the selected engine is cross-model execution, this loop still decides unit order, evidence strategy, actual scope inspection, authoritative verification, and incremental canonical commits. Follow the bounded native session protocol in `references/cross-model-execution.md`. A worker finishing proves only that authoring finished; mark complete only after recording the reconciled host-owned canonical commit. Unreconciled work or blocked restoration stops the loop before fallback, retry or a dependent unit.
 
 **Build what was asked.** The plan's units and scope, or the request itself when there is no plan, define what gets built. Add a mechanism neither asked for, such as a guard, retry, fallback, validation layer, option, mode, abstraction, or support on another interface, only when an existing contract requires it or one of these holds:
 
@@ -62,36 +62,11 @@ After completing each task, decide whether to commit. Never commit while its tes
 
 If the plan has Implementation Units, use them as a starting guide for commit boundaries — but adapt based on what you find during implementation. A unit might need multiple commits if it's larger than expected, or small related units might land together. Use each unit's Goal to inform the commit message.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins.
+**Compose the description at runtime.** Read the full [Go Commit Message guide](https://go.dev/wiki/CommitMessage) and inspect several recent complete descriptions (subjects **and bodies**) from the verified history anchor, using `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'` from the absolute workspace root. User direction and project syntax win, then observed history; apply compatible Go guidance. If a required input cannot be read, report the missing evidence instead of guessing project conventions.
 
-Preserve the full resolved message as data through the selected engine's canonical commit owner. If that owner cannot accept the full message, stop and report the blocker rather than truncate it or bypass the owner's protocol. Cross-model commits follow the controller integration contract in `references/cross-model-execution.md`.
+> Go's subject names the affected package before the colon; use a short, lowercase verb phrase after it that completes “this change modifies Go to ___”, with no trailing period. Keep subjects short (roughly 72 characters or less). Separate subject and body with a blank line. Explain what changed and why; wrap body prose around 72 columns when practical. Put a valid issue-closing line below a blank line when applicable. Go uses plain text and omits Signed-off-by, Co-authored-by and Assisted-by lines; respect any project-specific trailer requirements.
 
-For native host-owned Git commits, pass the full resolved message to Git on stdin, as below, so the shell never interprets message text.
-
-**Native Git commit workflow:**
-```bash
-# 1. Verify tests pass (use project's test command)
-# Examples: bin/rails test, npm test, pytest, go test, etc.
-
-# 2. Stage only files related to this logical unit (not `git add .`)
-git add <files related to this logical unit>
-
-# 3. Commit with the resolved message, limited to those same paths
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
-```
-
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
-```
-
-**Note:** Incremental commits add no plugin-generated attribution. The final Phase 4 handoff passes `branding:on` so `ce-commit-push-pr` can add generic Compound Engineering branding to the PR.
+**Host-owned JJ commit.** After verification, compare actual `jj diff --summary` and the full scoped diff to the ownership and exclusions. Pass the complete resolved description as a single argument to `jj commit -m "$message" -- <exact owned filesets>` from the absolute canonical root. Use literal path filesets, including both endpoints of a rename; never use an empty list or broad fileset. Preserve unrelated WIP in the new working copy and verify the recorded commit and remaining diff. Advance only the verified feature bookmark to that exact commit when needed, using the recorded prior target as a precondition. If full description or scope cannot be preserved, stop. For cross-model units also follow the fail-stop transaction in `references/cross-model-execution.md`.
 
 **Workers:** worker commits follow the **No canonical commits** rule in `references/execution-strategy.md`; only the orchestrator makes canonical commits.
 
@@ -105,7 +80,7 @@ If **`ce-simplify-code`** is available, invoke it with `mode:pipeline` at phase 
 
 When the plan carries `session-settled:`-labeled KTDs or Key Decisions, pass the plan path as context for which structures must stay as they are, not as the simplification scope, with the one-line constraint that labeled entries are settled decisions the simplification must preserve (e.g., deliberate duplication stays duplicated).
 
-In return-to-caller mode, commit the pass's edits once its checks pass, then record that commit's SHA (HEAD when the pass changed nothing) as `simplified_through`. The caller's own simplify step then covers only what came after it. A later pass replaces the recorded SHA. Reviewing the files yourself records nothing.
+In return-to-caller mode, commit the pass's edits once its checks pass, then record that commit ID (the verified canonical commit when the pass changed nothing) as `simplified_through`. The caller's own simplify step covers only what came after it. A later pass replaces the recorded ID. Reviewing the files yourself records nothing.
 
 4. **UI Verification** (if applicable)
 

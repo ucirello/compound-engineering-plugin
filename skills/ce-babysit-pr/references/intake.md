@@ -8,12 +8,14 @@ A PR whose base has moved under it can rebase cleanly and still not belong anymo
 
 Run it once per fresh invocation, after the PR is resolved and before the checkout gate in Step 1. A run that continues an existing invocation (a checkpoint resume, a scheduler re-entry, or a stack transition) skips it, so a long watch does not change verdicts mid-run. A live user message mid-watch that asks to update, rebase, or reassess the PR runs it again: stop the watcher, run this step, then continue.
 
-Run the bundled overlap check against fresh refs. Pass the local remote whose URL is the PR's base repository (the repository in the PR's URL); in a fork checkout that is often not `origin`:
+Run the bundled overlap check against fresh refs. Resolve both named JJ remotes from `jj git remote list` and the current base and head refs and OIDs from the PR's repositories. In a fork checkout the two remotes differ. Use an isolated evidence repository under the target workspace's `.tmp/rocketclaw/ce-babysit-pr/` when fetching would move a user bookmark, when the verified fork remote is absent locally, or when the target history is shallow: initialize a new JJ repository at a unique private absolute path, enter it, and add only the verified base/head URLs using `jj git remote add`. Run the helper and its follow-up inspections there. Do not add an uncertain remote to the user's workspace. If the head branch is unavailable, the remote identity is uncertain, or history is still incomplete, report overlap as unknown; don't substitute a similarly named branch or an old local OID.
 
 ```bash
 SKILL_DIR="<absolute path of this skill's directory>";
 PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c '' >/dev/null 2>&1 && { echo "$c"; break; }; done)"; [ -n "$PY" ] || { echo "no working Python 3 interpreter on PATH" >&2; exit 1; };
-"$PY" "$SKILL_DIR/scripts/intake-overlap" --repo-dir "$(git rev-parse --show-toplevel)" --remote "<base-remote>" --base "<baseRefName>" --pr "<N>"
+"$PY" "$SKILL_DIR/scripts/intake-overlap" --repo-dir "$EVIDENCE_ROOT" \
+  --remote "$BASE_REMOTE" --base "$BASE_BOOKMARK" --base-oid "$BASE_OID" \
+  --head-remote "$HEAD_REMOTE" --head "$HEAD_BOOKMARK" --head-oid "$HEAD_OID" --pr "<N>"
 ```
 
 Assess the PR when the output's `overlap` is `true` or `"unknown"`, or when the user asked to update or rebase it or asked whether it is still worth keeping. Otherwise skip to the checkout gate; babysit behaves as it always has. Age, commits behind, and time since last activity never trigger the assessment and never count as evidence for a verdict.
@@ -46,7 +48,7 @@ Intake itself never merges the base into the PR; on a CLEAN PR that would be the
 
 **Close.** Close only with the user's explicit permission. That permission covers closing with one comment that carries the evidence and thanks the contributor (`gh pr close "<N>" --repo "<[host/]owner/repo>" --comment "<text>"`, against the PR's base repository).
 
-**Rework.** When the user asks for the rework, write the rework you described (goal, scope, PR link, how to verify it) to a new plan file in OS temp, invoke `ce-work mode:return-to-caller <that path>` on the PR head checkout, push its commits under babysit's ordinary push authority, then start a fresh invocation on the PR. Return-to-caller mode keeps `ce-work` from opening a second PR or watcher. When you cannot push to the PR, offer a takeover (`references/takeover.md`) instead.
+**Rework.** When the user asks for the rework, write the rework you described (goal, scope, PR link, how to verify it) to a new plan file in the workspace's `.tmp/`, invoke `ce-work mode:return-to-caller <absolute plan path>` on the verified PR head workspace, push its commits under babysit's ordinary push authority, then start a fresh invocation on the PR. Return-to-caller mode keeps `ce-work` from opening a second PR or watcher. When you cannot push to the PR, offer a takeover (`references/takeover.md`) instead.
 
 **Unattended result.** Mirror the auto-merge-setting stop in `references/setup.md`: return `{ status: "needs-human", fixes_applied: [], residuals: [<one residual>] }`, where the residual is `type: "needs-human"` with `sources: []`, `thread_urls: []`, and a `decision_context` whose `quoted_feedback` names the verdict, `investigation` carries the report evidence below, `decision_reason` says why an unattended run cannot decide it, `options` are rework, close, and keep as is with their tradeoffs, and `recommendation` is the verdict.
 
@@ -60,16 +62,16 @@ A check that reached Update on its own does not ask and does not rebase. A moved
 
 Run it after the first snapshot bootstrap and before Step 2 acts on any `branch_currency` item, so the new invocation has already superseded any older watcher and classified the PR's chain; the rewritten head makes that item stale, and the next snapshot recomputes it. Do not rewrite a confirmed managed stack layer, a PR under `probe-error`, or a PR whose head another open PR uses as its base; continue with the ordinary watch and say why. Rewriting needs push access to the head branch and a clean checkout.
 
-1. **Record the starting point.** Read the head SHA from the head repository's branch through the remote `gh pr checkout` set as the branch's upstream (not the base repository's `refs/pull/<N>/head` mirror, which can lag), and keep that commit under a private local ref so it stays recoverable.
-2. **Rebase in a temporary worktree** at the recorded head onto the freshly fetched base. Resolve each conflict by the PR's intent and the base's newer rules. A conflict that reveals a product or architecture disagreement stops the rebase and reopens the verdict: decide again under Verdict with the new evidence. A user's rewrite grant does not carry over to a different verdict.
-3. **Compare before pushing.** Compare the old and new commit series with `git range-diff` and read the final diff. Confirm no intended change disappeared and nothing the base already landed came back. The comparison shows merges of the base into the PR as dropped; that is expected, not lost work. Never push when:
+1. **Record the starting point.** Fetch and verify the actual tracking remote's head bookmark; preserve its exact OID under a unique private local recovery bookmark that will not be pushed. Record the base OID, old fork point and series.
+2. **Rebase in a temporary JJ workspace** by loading `ce-worktree`: create a run-owned colocated workspace at the recorded head, verify colocation, and use its absolute root. Use `jj duplicate --onto <verified-base-OID> <proven-PR-series>` to replay proved PR commits while retaining the original history. Record the mapping and verify the new parent chain; account for any base-only merge before replay so it cannot bring old base content back. Resolve conflicts only in the copied series by the PR's intent and the base's newer rules. A conflict that reveals a product or architecture disagreement stops the rebase and reopens the verdict. A rewrite grant does not carry over to a different verdict.
+3. **Compare before pushing.** Read old and new commit descriptions, inspect their per-commit changes with `jj diff --from <parent> --to <commit>`, then compare the old fork-point-to-head diff with the new base-to-head diff. Trace each intended change, including legitimate base-only merges, and verify that nothing the base already landed came back. Never push when:
    - the rebase leaves an empty diff, or drops a PR commit as already applied upstream — reopen the verdict, because the base absorbing the PR is evidence for Close;
    - the series contains a merge of any branch other than the base — fall back to the ordinary watch and say why.
-4. **Run focused checks** for the touched area. Name checks that could not run in the temporary worktree as unverified; CI in the watch covers them after the push.
-5. **Push with a lease** on the recorded head SHA: `git push --force-with-lease=<head-branch>:<recorded-sha>` to that upstream remote. A refused push means someone pushed meanwhile: refetch, record the new head as the starting point, and redo steps 2-5 once. A second refusal reports that the branch is actively being pushed to and stops.
-6. **Bring the checkout along.** Move the user's checkout to the new head only when its tip still equals the recorded old head. Any other tip holds work that is not yours: stop and report.
+4. **Run focused checks** for the touched area on the verified candidate. Name checks that could not run in the temporary workspace as unverified; CI in the watch covers them after the push.
+5. **Push the exact head bookmark with JJ's lease.** Immediately revalidate the remote, local and remote-tracking bookmark at the recorded old OID, local workspace safety and PR identity. Move the local bookmark to the verified candidate, then `jj git push --remote "exact:$HEAD_REMOTE" --bookmark "exact:$HEAD_BOOKMARK"`; JJ checks against its recorded remote state. Avoid concurrent fetches of this bookmark during the lease operation. Re-read the branch after push. On a confirmed remote race, preserve recovery and retry once from the newly observed head after revalidating all gates; never force past a rejection. On denial or uncertainty preserve recovery and stop.
+6. **Bring the checkout along.** Align to an empty `@` atop the new head only when the user's workspace is still clean atop the recorded old head and the new head is proven. Any other tip may hold unrelated work: stop and report.
 
-Remove the temporary worktree whenever the update ends, whether or not it pushed.
+Use `ce-worktree`'s authorized run-owned removal procedure after verification and recovery readback. If cleanup cannot be proven safe, retain the workspace and report its path.
 
 ## Report
 

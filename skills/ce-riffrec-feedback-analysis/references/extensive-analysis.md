@@ -1,6 +1,6 @@
 # Extensive analysis path
 
-Use this path when the input is a longer recording (over ~60 seconds), contains multiple issues, requirements, or workflow walkthroughs, or the user explicitly wants requirements material. The goal is a full Compound Engineering-compatible artifact set that feeds `ce-brainstorm`.
+Use this path when the input is a longer recording (over ~60 seconds), contains multiple issues, requirements, or workflow walkthroughs, or the user explicitly wants requirements material. The goal is a complete feedback evidence set that feeds `ce-brainstorm`.
 
 ## Workflow
 
@@ -21,17 +21,17 @@ Use this path when the input is a longer recording (over ~60 seconds), contains 
 
    Each numbered item should describe the problem, location, UI element, frame reference, and relevant transcript context when available. Focus on WHAT is wrong, not HOW to fix it.
 
-6. Convert evidence into requirements. Keep these categories distinct:
+6. Convert evidence into requirements using `references/rocketclaw-feedback-format.md`. Keep these categories distinct:
 
    - **Observed facts:** transcript quotes, click targets, request statuses, screenshot contents.
    - **Inferences:** likely user intent, likely broken control, suspected missing state.
    - **Requirements:** product behavior needed to resolve the problem.
 
-7. When the current workspace contains the product source code, run a source-mapping pass before or during brainstorm. Use the transcript language, visible UI labels, screenshot paths, route names, and generated requirements to search the codebase for likely components, controllers, services, models, tests, and state stores. For larger sessions, split this mapping by product area and use sub-agents when available so independent areas can be inspected in parallel.
+7. When the current workspace contains the product source code, run a source-mapping pass before or during brainstorm. Use the transcript language, visible UI labels, screenshot paths, route names, and generated requirements to search the codebase for likely components, controllers, services, models, tests, and state stores. For larger sessions, this skill calls for native OpenCode subagents to map independent product areas in parallel when permitted. Pass each worker the absolute workspace path and its assigned area and have it return read-only file and evidence notes. Use inherited models; no model override is needed. If delegation is unavailable, denied, or depth-limited, map the areas locally and identify any coverage gaps.
 
 8. Add source mapping to the brainstorm material as suspected implementation surfaces, not as proven root cause unless the code clearly proves it. Include confidence levels and short evidence notes explaining why each file or component is relevant.
 
-9. Unless the user explicitly asked only to extract or analyze artifacts, announce that analysis is complete and invoke `ce-brainstorm` with `requirements-kickoff.md` plus `source-materials.md` as its evidence manifest. The callee owns requirements confirmation and the durable requirements-only unified plan.
+9. Unless the user explicitly asked only to extract or analyze artifacts, announce that analysis is complete and load `ce-brainstorm` using OpenCode's native skill tool. Continue with `requirements-kickoff.md` plus `source-materials.md` as its evidence manifest. The loaded workflow owns requirements confirmation and the durable requirements-only unified plan. If loading fails, report the handoff blocker and both artifact paths.
 
 ## Capture scale
 
@@ -75,7 +75,7 @@ The analyzer writes:
 - `problem-analysis.md`: a categorized problem statement scaffold for visual, functional, requirement, and UX findings.
 - `review-prompt.md`: a filled prompt containing screenshot paths and transcript for a deeper visual analysis pass.
 - `source-materials.md`: a manifest linking the original source location, local-only raw files, transcript locations, chunks, local-only frames, and generated artifacts.
-- `requirements-kickoff.md`: a CE-friendly requirements starter with Problem Frame, Actors, Key Flows, R-IDs, Acceptance Examples, Success Criteria, Scope Boundaries, Questions, and Next Steps.
+- `requirements-kickoff.md`: a requirements starter with Problem Frame, Actors, Key Flows, R-IDs, Acceptance Examples, Success Criteria, Scope Boundaries, Questions, and Next Steps.
 - `analysis.json`: structured session, event, transcript, moment, and artifact metadata.
 - `frames/`: extracted PNG screenshots for selected moments. Local-only by default.
 - `raw/`: normalized capture contents and copied standalone media. Local-only by default.

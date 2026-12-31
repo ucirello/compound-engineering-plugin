@@ -51,6 +51,8 @@ Detection is reasoning-based. Do not maintain an enumerated checklist of files t
 
 ## Probe timing and caching
 
+Run repository-scoped `gh` probes and issue commands below from the target's absolute JJ workspace root. Resolve the backing Git directory there with `jj git root` and set `GIT_DIR` for each call, for example `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh repo view --json hasIssuesEnabled)`. If repository context cannot be verified, treat that sink as unavailable rather than probing or writing to a guessed repository.
+
 Availability probes run **at most once per session** and **only when Defer execution is imminent**. Never speculatively at review start, never per-Defer, never per-walk-through-finding. The cached tuple is reused for every Defer action in the same run.
 
 Typical probe sequence:

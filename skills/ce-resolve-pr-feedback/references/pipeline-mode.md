@@ -6,6 +6,8 @@ Read this when the invocation carries `mode:pipeline` — set by an orchestrator
 
 For any reason. The run is unattended. A blocking question would stall the calling orchestrator's loop; no user is there to answer it.
 
+Proceed with fixes, publication, replies, resolution, and eligible checklist ticks already authorized by the caller's active maintenance workflow. Return authority blockers as residuals rather than asking for approval or inferring additional permission. Return control to the caller for any PR-description refresh beyond the saved checklist ticks, workspace alignment, or monitoring handoff; preserve the caller's standing monitoring opt-outs.
+
 ## 2. Preserve the typed decision residual
 
 Nobody reads an interactive summary in an unattended run, so the PR thread is where the record lives. For each `needs-human` item, post its `decision_context` **on its thread as the reply**, condensed: what the item is, why it needs a human call, the options, and your lean. Then leave every thread the item covers open. The open thread with that reply is the durable record, in the place a human will look. Never resolve a `needs-human` thread. Never write a PR-body section of your own that lists open decisions. Ticking an `## Unapplied review findings` bullet that a fix closed is a different thing and stays allowed; SKILL.md defines that rule. Post a reply only to carry that analysis, never merely to note that a thread is open.

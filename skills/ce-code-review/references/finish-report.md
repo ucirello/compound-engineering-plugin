@@ -41,9 +41,9 @@ Local apply does not authorize reversing a settled decision. When a retained def
 - If a reviewer item is useful information with no defect, code contract change, or test gap, report it as advisory only after it passes the same admission rule. Do not patch it or describe it as a missed defect; omit information without a present benefit.
 If this self-review changes files, rerun the affected tests or lint for those follow-up edits before committing or reporting; the earlier validation only covers the original autofix diff.
 
-**Commit when the pre-review tree was clean.** Before applying, note whether the working tree already had uncommitted changes (`git status --porcelain`). The step that makes a change permanent is the **push**, not the commit; a local commit is private and reversible (`git reset --soft HEAD~1`).
+**Commit when the pre-review tree was clean.** Before applying, use `jj status` and pin the exact pre-apply commit ID; `jj diff --from @- --to @ --name-only` must be empty (and the tree conflict-free) to qualify as clean. Review and verify the exact pre-apply-to-`@` diff. A local commit does not authorize publication.
 
-- **Clean before the review:** after applying and verifying, commit the fixes as one isolated, review-labeled fix commit: `fix(review): <summary>`, or the repo's nearest convention if `review` isn't an allowed scope. Labeled and reversible, returning the tree to a known state.
+- **Clean before the review:** after applying and verifying, follow `ce-commit` for one isolated review fix commit. Compose using project syntax, the full Go guide at https://go.dev/wiki/CommitMessage, and recent full subjects and bodies read with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Apply this guidance at composition: describe what changed and why, keep the subject concise and imperative where consistent with project history, and put the consequential context in the body. Verify the result against the pre-apply commit.
 - **Dirty before the review:** apply but do **not** commit. The fixes interleave with the user's in-flight work and ride along with the commit they were already going to make. The Applied section lists what changed.
 - **Never push, open a PR, or file tickets.** That is the outward-facing step the user decides on.
 
@@ -96,7 +96,7 @@ After the final artifact write returns, emit the final response immediately. The
 
 ### JSON output format (`mode:agent` only)
 
-The shape is defined once, in `references/modes-and-output.md` (## JSON output format). On the full path fill every field there from the merged findings and Coverage; `reviewers` lists the dispatched roster.
+The shape is defined in `references/modes-and-output.md`. Copy generated paths into `scope.generated_files` and `coverage.generated_files`; in both modes Coverage names the generated paths and what was sampled or omitted. `reviewers` lists the dispatched roster.
 
 ## Quality Gates
 

@@ -46,7 +46,7 @@ These reviewers cover specialized runtime behavior. Structural and maintainabili
 |---------|-------|---------------------------|
 | `frontend-races` | `frontend-races-reviewer` | Browser UI code in any framework (React, Turbo/Stimulus, plain DOM, or others) whose changed behavior can race: async fetches or polling that update UI state, timers or animation loops, event listeners, component or controller lifecycle and cleanup, or interactions that can overlap |
 
-## CE Conditional Local Prompt Assets (migration-specific)
+## Conditional Local Prompt Assets (migration-specific)
 
 Use `deployment-verification-agent` when the migration-artifact condition (selection rule 5 below) applies **and** the change is risky (destructive DDL, backfills, NOT NULL without default, column renames/drops). Schema drift and migration safety belong to the `data-migration` persona — not a separate typed agent.
 

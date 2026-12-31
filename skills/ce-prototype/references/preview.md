@@ -2,7 +2,7 @@
 
 Load this when serving a local web prototype. Isolated web runs start the helper with annotation on; `references/annotation-loop.md` owns the wait loop and when chat is the fallback.
 
-This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that. The file is a byte-identical copy of brainstorm's helper.
+This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that.
 
 Use the bundled helper when the current platform can run a bundled skill script. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded (the Bash tool's cwd is the user's project, not the skill dir), and re-set it in the same command on each call since shell vars do not persist between Bash invocations. Do not resolve the helper from the user's project CWD.
 
@@ -10,26 +10,33 @@ Resolve the question directory once, at the start of the run, and reuse the abso
 
 `RUN_SLUG` is `<date>-<short-question-slug>` for the run; `QUESTION_SLUG` is `NN-<question-slug>` for the question being built. A run that covers a second related question resolves a second question directory under the same run directory.
 
-Settle durability before you run this block; it reads both decisions once and there is no second pass. Set `RUN_KEEP="no"` when the user asked that this run not be left in the repo, and run the block as it stands — it sends the run to OS temp and nothing else changes. Otherwise, when the run is inside a git repository, probe the repo root for `.context/compound-engineering/`; if it is not covered, offer to append that one line to the repo-root `.gitignore`, appending only if the user agrees and leaving the rest of the file alone. A run that is headed for OS temp either way gets no offer.
+Resolve the absolute project directory before changing directories. Use `(cd "$PROJECT_DIR" && jj workspace root)` to find the containing JJ workspace. If JJ reports that the project is outside a workspace, use the local fallback. If workspace discovery fails for another reason, report the error. In a JJ workspace, verify the effective ignore rules for `.context/` and `.tmp/` using the workspace's ignore configuration (including root `.gitignore` and any applicable exclusions and negations). From the absolute workspace root, use `(cd "$WORKSPACE_ROOT" && jj file list --ignore-working-copy .context/ce-prototype .tmp/rocketclaw/ce-prototype)` to check for tracked paths in the candidate prototype trees; the tracked listing alone does not prove a path is ignored.
+
+Set `RUN_KEEP="yes"` for a durable run only when `.context/` is ignored and the prototype tree contains no tracked paths. When `.context/` is not covered and the run can otherwise be durable, offer to append `.context/` to the workspace-root `.gitignore`. Append only if the user agrees, preserve the rest of the file, then recheck coverage. In other cases use `RUN_KEEP="no"`. Set `TEMP_OK="yes"` only if `.tmp/` is ignored and its prototype tree contains no tracked paths, or if there is no JJ workspace. A run already headed to temporary storage gets no offer to add `.context/`. If no permitted, ignored local root can be used, report the blocker.
 
 ```bash
 RUN_SLUG="<YYYY-MM-DD>-<run-slug>";
-RUN_KEEP="yes";
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)";
-TEMP_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$TEMP_ROOT" ] && (umask 077; mkdir -p "$TEMP_ROOT") 2>/dev/null && [ ! -L "$TEMP_ROOT" ] && [ -O "$TEMP_ROOT" ] && [ -w "$TEMP_ROOT" ] || TEMP_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then TEMP_ROOT="$(cygpath -m "$TEMP_ROOT")"; fi;
-if [ "$RUN_KEEP" = yes ] && [ -n "$REPO_ROOT" ] && [ ! -L "$REPO_ROOT/.context" ] && [ ! -L "$REPO_ROOT/.context/compound-engineering" ] && git -C "$REPO_ROOT" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-ROOT="$REPO_ROOT/.context/compound-engineering";
+RUN_KEEP="<yes or no after the durability check>";
+TEMP_OK="<yes or no after the temporary storage check>";
+PROJECT_DIR="<absolute project directory>";
+WORKSPACE_ROOT="<absolute JJ workspace root, or empty outside JJ>";
+TEMP_PARENT="${WORKSPACE_ROOT:-$PROJECT_DIR}/.tmp";
+TEMP_ROOT="$TEMP_PARENT/rocketclaw";
+if command -v cygpath >/dev/null 2>&1; then
+TEMP_PARENT="$(cygpath -m "$TEMP_PARENT")" || exit 1;
+TEMP_ROOT="$TEMP_PARENT/rocketclaw";
+fi;
+if [ "$RUN_KEEP" = yes ] && [ -n "$WORKSPACE_ROOT" ]; then
+ROOT="$WORKSPACE_ROOT/.context";
 else
 ROOT="$TEMP_ROOT";
 fi;
 while :; do
 BASE="$ROOT/ce-prototype";
 if [ -L "$ROOT" ]; then echo "unsafe root symlink: $ROOT" >&2;
+elif [ "$ROOT" = "$TEMP_ROOT" ] && { [ "$TEMP_OK" != yes ] || [ -L "$TEMP_PARENT" ] || { [ -e "$TEMP_PARENT" ] && [ ! -O "$TEMP_PARENT" ]; }; }; then echo "temporary storage is not usable: $TEMP_PARENT" >&2;
 elif ! (umask 077; mkdir -p "$ROOT"); then echo "could not create $ROOT" >&2;
 elif [ -L "$ROOT" ] || [ ! -O "$ROOT" ]; then echo "root is not owned by the current user: $ROOT" >&2;
-elif ! chmod 700 "$ROOT"; then echo "could not restrict $ROOT" >&2;
 elif [ -L "$BASE" ]; then echo "unsafe base symlink: $BASE" >&2;
 elif ! (umask 077; mkdir -p "$BASE"); then echo "could not create $BASE" >&2;
 elif [ ! -O "$BASE" ]; then echo "base is not owned by the current user: $BASE" >&2;
@@ -48,7 +55,7 @@ chmod 700 "$RUN_DIR" || exit 1;
 echo "$RUN_DIR"
 ```
 
-Three things this block is careful about. The symlink and ownership checks run against both the **root** — the directory sitting in a shared or world-writable location — and the `ce-prototype` directory beneath it, because that one survives between runs: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target rather than anything inside the validated root. Every check is inside the retry loop, so an unsafe in-repo path at either level falls back to OS temp rather than aborting — a hostile or misconfigured `.context` costs the run its durability, not the run itself, and only a temp root that also fails is fatal.
+The symlink and ownership checks cover both the selected root and the `ce-prototype` directory beneath it; the temporary path also rejects a symlinked `.tmp` parent. The retry loop falls back from an unsafe `.context` to workspace-local `.tmp`, and stops if temporary storage also fails. Only the prototype-specific directory and its run directories are restricted to mode `700`.
 
 Creating the directory is how it is claimed — never test whether the name is free and then write, which two runs starting together both pass. There is no rejoin: this block runs once per invocation, so a second question never re-derives the run directory and can neither split into a suffixed sibling nor adopt a finished run's directory.
 
@@ -94,7 +101,7 @@ A default start reloads only when the newest screen changes; it must not continu
 Write screens under:
 
 ```text
-<repo>/.context/compound-engineering/ce-prototype/<YYYY-MM-DD>-<run-slug>/
+<repo>/.context/ce-prototype/<YYYY-MM-DD>-<run-slug>/
   decisions.md               # run capsule for the next skill; not a plan
   01-<question-slug>/
     screens/
@@ -108,7 +115,7 @@ Write screens under:
     state/
 ```
 
-The fallback root takes the same shape under `/tmp/compound-engineering-<uid>/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
+The fallback root takes the same shape under `.tmp/rocketclaw/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
 
 ## Handoff
 

@@ -16,7 +16,7 @@ required_fields:
   name:
     type: string
     pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for git refs and worktree paths)"
+    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for bookmark names and workspace paths)"
     example: "improve-issue-clustering"
 
   description:
@@ -184,7 +184,7 @@ required_fields:
               - cheap    # the host's fastest, lowest-cost tier
               - strong   # the host's most capable tier
             default: cheap
-            description: "Capability tier for the judge. The active harness resolves the tier to a concrete model; the spec never names one. Legacy values haiku and sonnet read as cheap and strong."
+            description: "Capability tier for the judge. OpenCode resolves the tier to a concrete model subject to model-selection permissions; the spec names a tier. Legacy values haiku and sonnet read as cheap and strong."
           confirmation_seed:
             type: integer
             default: null
@@ -415,8 +415,8 @@ optional_fields:
       backend:
         type: enum
         values:
-          - worktree  # git worktrees for isolation (default)
-          - codex     # Codex sandboxes for isolation
+          - worktree  # colocated JJ workspaces and native OpenCode subagents (default)
+          - codex     # saved legacy value only; use the worktree route
           - remote    # detached workers with their own checkout; results arrive as a pushed ref or store file
         default: worktree
         description: "Where experiments run. remote needs a detached-worker capability (SKILL.md Execution Surface); without one the run falls back to worktree. remote workers measure paired on their own machine, so it requires a relative or paired comparison."
@@ -424,7 +424,7 @@ optional_fields:
         type: integer
         default: 4
         minimum: 1
-        description: "Maximum experiments to run in parallel. Capped at 6 for worktree backend. 8+ only valid for Codex or remote backends. For remote this caps dispatched workers, not local worktrees."
+        description: "Maximum experiments to run in parallel. Cap local workspace execution at 6, including legacy and remote fallbacks. For detached remote runs this caps dispatched workers, not local workspaces."
       max_experiments_per_tick:
         type: integer
         default: null
@@ -433,10 +433,10 @@ optional_fields:
       codex_security:
         type: enum
         values:
-          - full-auto                                # --full-auto (workspace write)
-          - yolo                                     # --dangerously-bypass-approvals-and-sandbox
+          - full-auto
+          - yolo
         default: null
-        description: "Codex security posture. If null, user is asked once per session."
+        description: "Legacy saved-spec field only; ignored at execution. OpenCode permission settings are authoritative."
 
   parallel:
     type: object
@@ -543,8 +543,8 @@ validation_rules:
   - "scope.immutable must have at least one entry"
   - "Gate check operators must be one of: >=, <=, >, <, ==, !="
   - "execution.max_concurrent must be >= 1"
-  - "execution.max_concurrent must not exceed 6 when execution.backend is 'worktree'"
-  - "execution.backend must be one of: worktree, codex, remote"
+  - "effective local execution concurrency must not exceed 6; keep saved spec bytes unchanged on resume"
+  - "new specs use execution.backend worktree or remote; accept codex only when reading a saved legacy spec"
   - "If execution.backend is 'remote', measurement.stability.comparison.method must be 'paired' or 'relative'; absolute numbers from different machines are not comparable"
   - "If parallel.exclusive_resources is non-empty, execution.mode should be 'serial'"
   - "If metric.judge.singleton_sample > 0, metric.judge.singleton_rubric must be present"

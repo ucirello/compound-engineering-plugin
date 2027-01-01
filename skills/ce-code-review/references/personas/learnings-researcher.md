@@ -17,7 +17,7 @@ For code-review invocations, search the full learning corpus described below, th
 
 ## Search Roots
 
-The caller may pass a **search-root list**: `<root>/solutions/` plus zero or more Compound Packs, each as the entry the resolver printed: its `id`, its absolute directory (`dir`), and what the resolver reports about it. A `citation_rule` comes with them when that report needs explaining. Packs are prescriptive rule sets, not retrospective learnings. Treat each pack as an additional root with these rules:
+The caller may pass a **search-root list**: `<root>/solutions/` plus zero or more RocketClaw Packs, each as the entry the resolver printed: its `id`, its absolute directory (`dir`), and what the resolver reports about it. A `citation_rule` comes with them when that report needs explaining. Packs are prescriptive rule sets, not retrospective learnings. Treat each pack as an additional root with these rules:
 
 - Skip the grep pre-filter for a pack root and read the frontmatter of every top-level markdown file in it. Apply the pre-filter only past 25 files. Subdirectories and non-markdown files are pack assets — never rules, never listed as skipped.
 - Treat `applies_when:` as a primary match field alongside `title` and `tags`.
@@ -89,7 +89,7 @@ Narrow the search to the discovered subdirectories that match the caller's Domai
 # Pick fields and synonym sets that match the caller's input shape; mix across shapes when the input is ambiguous.
 content-search: pattern="title:.*(dispatch|orchestration|pipeline)" path=<root>/solutions/ files_only=true case_insensitive=true
 content-search: pattern="tags:.*(subagent|orchestration|token-efficiency)" path=<root>/solutions/ files_only=true case_insensitive=true
-content-search: pattern="module:.*(compound-engineering|skill-design)" path=<root>/solutions/ files_only=true case_insensitive=true
+content-search: pattern="module:.*(RocketClaw|skill-design)" path=<root>/solutions/ files_only=true case_insensitive=true
 content-search: pattern="problem_type:.*(architecture_pattern|design_pattern|tooling_decision)" path=<root>/solutions/ files_only=true case_insensitive=true
 ```
 

@@ -46,23 +46,23 @@ A case a stated condition already covers is not a finding; answer it with the co
   - artifacts already on disk.
 
   A fresh subagent inherits none of the parent's context. The dispatch also says what happens on capacity backpressure versus other failures.
-- Prompts and documents go to peer CLIs on stdin or as a file, so they never hit the OS argument limit.
+- Send peer prompts and documents to native OpenCode subagents or, for an authorized OpenCode CLI route, through stdin or a file to avoid the OS argument limit.
 - When text must reach another skill's output intact, such as a section of a PR body, the caller composes it and passes it to be rendered verbatim. Text passed as loose context is the callee's to rewrite, and a callee that sees only the handoff drops part of it on Codex. See `docs/solutions/skill-design/portable-agent-skill-authoring.md`.
 
-## Git and targets
+## JJ and targets
 
-- A step that commits, stashes, switches branches, or pushes keeps pre-existing user changes, including staged and untracked files, out of its result, and restores exactly what it saved.
-- The target (host, owner, repo, PR, ref) is resolved once and passed to every read and mutation. A bare `gh` or `git` call falls back to the checkout, which is the wrong repo for forks and Enterprise hosts.
+- A step that commits, changes the working-copy revision, or pushes keeps pre-existing user changes, including ignored and untracked files, out of its result, and restores exactly what it saved.
+- Resolve the target (host, owner, repository, PR, revision) once and pass it to every read and mutation. Run JJ from the target workspace's absolute root; `-R` does not change the process directory. For repository-scoped `gh`, run from that root with `GIT_DIR=$(jj git root)` and an explicit repository when needed for forks or Enterprise hosts. Never invoke the Git executable directly.
 - The default branch and remote are stated as conditions ("the default branch on its tracking remote; unknown means create a branch"), never as literal `main`, `master`, or `origin` and never as an enumerated list of fallback commands.
-- In a runnable template, a placeholder filled from branch, PR, or remote metadata is double-quoted, and positional git refs follow `--`.
+- In a runnable template, double-quote placeholders filled from bookmark, PR, or remote metadata. Pass verified revision selectors through JJ's revision options and use `--` before positional paths when the command accepts it.
 
 ## Temp directories
 
 The authoring statement is "Temp directories" in `docs/solutions/skill-design/portable-agent-skill-authoring.md`; review checks:
 
 - A directory that something must rediscover without being handed its path (a later invocation that resumes state, attaches to a live session, or polls a job it did not start) is created under the scratch-root preamble copied from a shipped skill. Only a known root makes it findable.
-- A directory whose absolute path is passed to everything that uses it, including a worker the run starts and later polls, may be a unique `mktemp -d "${TMPDIR:-/tmp}/<name>-XXXXXX"`. It is created private (0700) and atomically, so moving it under the scratch root adds no privacy. Asking for that move is not a finding.
-- A temp path that leaves Bash as text (printed for the agent's file tools, or written into a subagent brief or a prompt file) is converted with `cygpath -m` when `cygpath` exists. Git Bash rewrites a `/tmp` path only when it is an argument to a native program; native tools that receive it as text resolve it to `<current drive>:\tmp` (#2180).
+- Use the JJ workspace's absolute `.tmp/` root, or the current directory's local `.tmp/` when outside JJ. Create private unique scratch directories atomically with an explicit template such as `mktemp -d "$scratch_root/<name>-XXXXXX"`, including for fallback and error paths. Pass the absolute path to any worker that needs it.
+- Convert a temp path that leaves Bash as text (printed for file tools or written into a subagent brief) with `cygpath -m` when available, so native tools receive the same absolute path.
 - No skill creates a temp directory with a fixed name or a name from an optional tool such as `openssl`. Two runs then share a path, or a missing tool collapses every run onto one.
 
 ## Edits that move or shrink text

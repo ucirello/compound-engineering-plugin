@@ -16,7 +16,7 @@ Verify that implementation work was performed: files were created or modified be
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the return's `changed_files` are included in the committed implementation. A JJ working-copy snapshot at `@` is not by itself evidence that the changes were committed as implementation. If any are still pending, commit this run's owned changes with the scoped procedure in `references/shipping.md` and continue. Pending changes alone are not a reason to stop.
 
 ## Verification evidence
 

@@ -24,12 +24,14 @@ Take every command from that guide and from the full command reference it points
 
 - **Visible by default.** Open each session with `--headed` so the user can watch the run, unless the machine has no display to show it on. Later commands in that session reuse its window and do not need the flag.
 - **One session per test user.** Give each test user its own `--session <name>` so logins never leak between users.
-- **One screenshot directory per run**, in OS temp. Create it once and pass the path it prints to every screenshot: a shell variable does not survive into the next shell call.
+- **One screenshot directory per run**, under the workspace's `.tmp/`. Create it once and pass the path it prints to every screenshot: a shell variable does not survive into the next shell call.
 
 Once, at the start of the run:
 
 ```bash
-SHOTS="$(mktemp -d "${TMPDIR:-/tmp}/ce-dogfood-XXXXXX")";
+cd "$workspace_root" || exit 1
+mkdir -p .tmp || exit 1
+SHOTS="$(mktemp -d "$PWD/.tmp/ce-dogfood-XXXXXX")" || exit 1
 if command -v cygpath >/dev/null 2>&1; then SHOTS="$(cygpath -m "$SHOTS")"; fi;
 echo "$SHOTS"
 ```

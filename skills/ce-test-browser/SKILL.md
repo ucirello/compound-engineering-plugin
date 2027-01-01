@@ -6,7 +6,7 @@ argument-hint: "[PR number, branch name, 'current', or --port PORT]"
 
 # Browser Test Skill
 
-Run end-to-end browser tests on pages affected by a PR or branch using the best approved browser driver available in the active harness. Every affected route gets a render check, and the live interactions are spent on what the project's automated tests leave unproven.
+Run end-to-end browser tests on pages affected by a PR or branch using the best approved browser driver available in OpenCode. Every affected route gets a render check, and the live interactions are spent on what the project's automated tests leave unproven.
 
 **Done:** the run ends by reporting what it found — either the summary, with every affected route marked Pass, Fail, or Skip and each Skip carrying its reason, or, when a preflight blocker stops testing before any route can be exercised, the blocker and what would clear it. Reaching neither, or dropping a route from the summary because nobody could reach it, is the failure this done condition exists to prevent.
 
@@ -19,7 +19,7 @@ Run end-to-end browser tests on pages affected by a PR or branch using the best 
 
 Select the driver before the first browser action. When the user's request, memories, or the project's active instructions already in your context carry a standing instruction naming a browser driver for UI testing, that driver is the run's one driver, and the list below does not apply. Load its own usage instructions before browser work; when the named driver is `agent-browser`, that means `references/agent-browser-driver.md`. Otherwise:
 
-1. **Prefer a host-native integrated browser.** Use a browser-control surface embedded in or directly owned by the active harness when it can navigate local URLs, inspect rendered and interactive state, click/fill/press, capture screenshots, and inspect console errors. A separately configured browser extension or integration is not host-native. Load and follow the selected capability's own instructions before browser work.
+1. **Prefer OpenCode's integrated Browser capability** when it can navigate local URLs, inspect rendered and interactive state, click/fill/press, capture screenshots, and inspect console errors. Load and follow its own instructions before browser work. A separately configured browser extension or integration is not host-native.
 2. **Otherwise fall back to `agent-browser`.** Read `references/agent-browser-driver.md` before running any command.
 3. **Do not introduce a third browser stack.** Never install or substitute standalone Playwright, Puppeteer, a separately configured browser extension or MCP, or other ad hoc browser automation. A Playwright API exposed inside the selected host-native browser remains host-native; it is not standalone Playwright.
 
@@ -27,17 +27,17 @@ Use one driver for the entire run. A selected host-native driver may fall back t
 
 ## Workflow
 
-Read `references/route-and-report.md` from this skill's directory before step 3 (Map changed files to routes). It carries how to map files to routes, how to read existing test coverage, the port and server commands, the per-page checks, the two human-facing prompts, and the summary format.
+Read `references/route-and-report.md` from this skill's directory before step 2. It covers JJ scope selection, route mapping, existing test coverage, server checks, human prompts, and reporting.
 
-1. **Select the driver** per the policy above and record it. This also requires a git repository with changes to test.
-2. **Determine test scope** from the argument: a PR number → `gh pr view [number] --json files -q '.files[].path'`; `current` or empty → `git diff --name-only <base>...HEAD`; a branch name → `git diff --name-only <base>...[branch]`. `<base>` is a ref for the repository's default branch: on its tracking remote when there is one, otherwise the local branch. Never assume a branch name; repos default to `main`, `master`, `trunk`, and others.
+1. **Select the driver** per the policy above and record it. This requires a JJ workspace with changes to test.
+2. **Determine test scope** from the argument: a PR number uses the PR's changed files, `current` or empty uses the JJ working copy (`@`), and a branch name uses the exact JJ bookmark. Follow the reference to resolve the comparison and confirm the server will serve the selected change.
 3. **Map changed files to routes, then find what the existing automated tests already assert about them.** Build the list of URLs to test. Then read the project's own tests for those routes and flows, whatever framework they use, and judge each expectation by what the assertions check, not by test or file names. An expectation is covered only where a test exercises the real behavior. Where a test mocks or stubs a boundary, such as the network, the backend, the database, or a third-party service, the behavior past that boundary is still open. An expectation no test asserts is open as well. This step changes no test.
 4. **Determine the dev server port** with `scripts/resolve-port.sh`, run in the shell call that needs the port. The reference gives its order, when to pass an explicit port, and the command.
 5. **Verify the dev server is running** before asking the headed/headless question — a manual run with no server stops here, so asking first would waste the question.
 6. **Set visibility, then verify the root.** Visibility is independent from unattended execution:
    - **Host-native integrated browser:** keep its normal integrated surface visible and non-blocking so the user can watch progress when useful. Do not repeatedly steal focus as routes change. This applies in both manual and pipeline modes.
    - **`agent-browser` fallback, pipeline mode:** run headless without asking.
-   - **`agent-browser` fallback, manual mode:** ask the user whether to run headed or headless using the host's blocking question tool already in the current tool list (match by capability, not by a host-specific name). Presence in the current tool list is proof the tool exists; never call a user-facing question tool to discover whether it exists. If a matching tool is listed but unloaded, use the host's tool-discovery primitive to load that capability — do not search for another host's tool name. Fall back to presenting options on the host's user-visible chat surface only when no such tool is in the list or a real question call errors. Never silently skip the question.
+   - **`agent-browser` fallback, manual mode:** ask the user whether to run headed or headless using OpenCode's blocking question tool if available; load it through tool discovery if listed but unloaded. Fall back to presenting options in chat only when the capability is unavailable or a real question call errors. Never silently skip the question.
 
    Then navigate to `http://localhost:<port>`, capture its rendered or interactive state, and confirm the root is served before iterating.
 7. **Test each affected page.** Navigate, inspect fresh state, and confirm the route renders. Then spend the interactions on the expectations step 3 left open. Re-driving an expectation that a test already exercises for real adds no evidence, so skip it unless what the page shows contradicts that test. Capture evidence for each check.

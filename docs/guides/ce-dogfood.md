@@ -160,8 +160,8 @@ Report path relocates with `docs_root` (see [configuration](./configuration.md))
 **Why refuse the trunk?**
 There is no branch diff to dogfood. A PR still has a base, so `/ce-dogfood 847` is fine even when the head is `main`.
 
-**Does it always create a worktree?**
-No. Current-branch runs stay here. A PR or a different named branch gets a worktree without asking.
+**Does it always create a workspace?**
+No. Current-bookmark runs stay here. For a PR or a different bookmark, it first checks for existing isolation. If it needs to create a workspace, it uses `jj workspace add --colocate` from the source workspace's absolute root at the verified target revision, then checks `jj git colocation status` from the new root. Creation stays within the harness's supported isolation and permission rules.
 
 **What if `agent-browser` is missing?**
 If the run needs it, it stops and tells you to run `/ce-setup`, then retry the same `/ce-dogfood` arguments.

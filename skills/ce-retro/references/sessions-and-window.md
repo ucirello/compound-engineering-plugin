@@ -14,24 +14,25 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 "$PY" "$SKILL_DIR/scripts/retro-state.py" roots
 ```
 
-Run `store` and `read` the same way, each in its own call. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
+After `roots` reports `workspace_root`, start each subsequent shell call in that absolute directory. Run `store` and `read` in their own calls. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
 
-- `roots` names the git common directory, the main checkout, and every worktree. "This repo" means all of them, not only the directory you were started in. Outside a git repository, say so and stop: the ledger and the current-tree check both need git.
-- `store` resolves the ledger directory, shared by every worktree. When it reports `.context/compound-engineering/` is not gitignored at the main checkout, offer to add that line to the main checkout's `.gitignore` before any write. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current worktree, finish as the no-user branch does and tell the user to rerun from the main checkout or with write access to it.
+- `roots` names the JJ workspace root, the workspace that owns the shared repository, and all known workspace paths. "This repo" means all of them. Include warnings about missing paths in coverage. Outside a JJ workspace, say so and stop: the ledger and current-tree checks need JJ. See the [JJ workspace reference](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace).
+- The ledger lives under `.context/ce-retro` in the owning workspace and is shared by linked workspaces. Before running `store`, inspect the owner's ignore rules; if `.context/` is not confirmed ignored, offer to add it to the owning workspace's `.gitignore` and keep the answer. If the user declines, the ledger still lives there, but put backups of external files in the run's ignored scratch directory as described in `references/approval-and-apply.md`. When `store` reports that the ledger cannot be written, finish as in the no-user branch and tell the user to rerun from the owning workspace or with write access to it.
 - `read` returns the latest decision per item and the per-harness cutoff from earlier runs.
 
-Create this run's scratch directory for extraction output. Never write transcript extracts into the repo. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
+Create this run's scratch directory for extraction output under the current workspace's ignored `.tmp/`. Confirm `.tmp/` is in `.gitignore` before writing; obtain approval before changing project files if necessary. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-retro") || exit 1;
-RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/ce-retro/$(date +%Y%m%d)-XXXXXX")" || exit 1;
+WORKSPACE_ROOT="<absolute workspace_root from roots>";
+if command -v cygpath >/dev/null 2>&1; then WORKSPACE_ROOT="$(cygpath -u "$WORKSPACE_ROOT")"; fi;
+umask 077;
+for DIR in "$WORKSPACE_ROOT/.tmp" "$WORKSPACE_ROOT/.tmp/rocketclaw" "$WORKSPACE_ROOT/.tmp/rocketclaw/ce-retro"; do
+  if [ -L "$DIR" ]; then echo "unsafe scratch symlink: $DIR" >&2; exit 1; fi;
+  mkdir -p "$DIR" || exit 1;
+  if [ -L "$DIR" ] || [ ! -O "$DIR" ]; then echo "unsafe scratch directory: $DIR" >&2; exit 1; fi;
+done;
+chmod 700 "$DIR" || exit 1;
+RUN_DIR="$(mktemp -d "$DIR/$(date +%Y%m%d)-XXXXXX")" || exit 1;
 echo "$RUN_DIR";
 ```
 
@@ -43,7 +44,7 @@ Reading past the current session means opening session files from other projects
 
 1. **The user named a scope.** Use what they asked for, in their words: a time span ("the last two weeks"), a count ("my last five sessions"), a harness ("my Codex sessions"), a topic or skill ("sessions where `ce-plan` ran"), or a specific session. Read only that. When it matches no session, say so and stop. Never widen it silently.
 2. **The user asked for an instruction audit and named no sessions.** Read this repo's sessions from about the last 30 days, across harnesses. One session is too few to show that a rule never mattered.
-3. **Otherwise, the current session.** Use the work done in this conversation before the skill was invoked. Never count this skill's own turns. The conversation in your context is the primary source. Read the session file too when earlier turns were compacted out of your context, or to include the subagent sessions it started. Identify the file by the harness session id when the harness exposes one. Otherwise take the newest session file still being written whose recorded directory equals the directory this run started in. When more than one qualifies, use none of them and work from your context.
+3. **Otherwise, the current session.** Use the work done in this conversation before the skill was invoked. Never count this skill's own turns. The conversation in your context is the primary source. When earlier turns were compacted out of your OpenCode context, read the session ID via `printf '%s\n' "$OPENCODE_SESSION_ID"` in the shell, then use `opencode session export <verified-session-id>` to save the session in the private run directory. Reduce the export to relevant user and assistant text, tool names, and brief results before reading it. Use the same supported interface for known child session IDs; do not inspect OpenCode's internal storage. If the export fails or the ID is unavailable, use the conversation in context and report the gap. For a harness with file-based transcripts, read the session file when earlier turns were compacted or to include subagents. Identify it by the harness session ID if available. Otherwise use the newest still-active file whose recorded directory equals the starting directory. When more than one qualifies, use none of them.
 4. **When the current session has nothing to look back on,** because the retro is its first real request, use the most recent finished session in this repo from any harness, and say which one you picked. When there is none, say so and stop.
 
 A single session is not filtered by the ledger's run cutoffs. Earlier decisions still apply: a candidate the user already rejected is dropped unless the cost is newer than the rejection.
@@ -80,7 +81,7 @@ Antigravity is the one harness whose transcripts never record the folder a sessi
 
 When the folders above turn up the store of a harness the scripts do not know at all, read it raw as well: find where it records the folder each session ran in, keep this repo's sessions, and search only those. Do not scan the machine for unknown stores.
 
-For a scope wider than one session, record a status for every harness the scripts read and for any other harness whose store you found: **searched** (found N), **present but not read** (a store exists that the scripts do not read, such as Codex archived sessions), or **absent**. List an unrecognized file as present with its format not recognized, never as clean. When a harness's store exists but discovery finds nothing in it, say so rather than reporting zero sessions. A thin search must not read as a clean one.
+For a scope wider than one session, record a status for every harness the scripts read and for any other harness whose store you found: **searched** (found N), **present but not read** (a store exists that the scripts do not read, such as Codex archived sessions), or **absent**. OpenCode exports of known sessions count only for those specific IDs; the bundled file discovery does not enumerate OpenCode history. Report that coverage boundary and do not inspect its internal store. List an unrecognized file as present with its format not recognized, never as clean. When a harness's store exists but discovery finds nothing in it, say so rather than reporting zero sessions. A thin search must not read as a clean one.
 
 ## Wide scopes
 

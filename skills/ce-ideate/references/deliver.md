@@ -36,6 +36,6 @@ After the first or third, offer the menu again.
 
 **Discuss or refine.** Work on one idea, several, or the whole set, whichever the user means. Rewrite the file only when an idea's content changes. A merge replaces its source ideas with one entry that carries their strongest evidence, and the list is renumbered. Record in the rejection summary anything of substance the merge left out.
 
-**Stop.** Inside a git repository, offer to commit only the ideation file, without a new branch or a push. End with the path.
+**Stop.** Inside a JJ workspace, offer to commit only the ideation file, without creating a bookmark or pushing. If accepted, use a path-scoped JJ commit from the verified absolute workspace root. Before writing its description, read the full [Go commit-message guide](https://go.dev/doc/contribute#commit_messages): “The summary line starts with the primary affected package, followed by a colon” and “The body of the commit message should explain what your change does and why.” Inspect several complete recent descriptions (subjects, bodies, and trailers) with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'` from that root, substituting the verified history head. Preserve the repository's observed conventions and use compatible Go guidance where history is silent; do not apply a fixed template. End with the path.
 
 **Discard.** Only on request, and only for a file this run created: delete it and confirm. An earlier file this run continued stays.

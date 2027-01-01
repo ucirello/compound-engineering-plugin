@@ -71,7 +71,7 @@ The next action is the cheapest step that would change what gets implemented. Th
 - Evaluation is three layers: cheap degenerate gates, then the real metric or judge, then diagnostics that are logged and not gated. When the spec lists `metric.objectives`, an experiment is eligible if it improves one required objective without violating the others; the run is not done until every declared required target is met.
 - Expensive harnesses use `stability.mode: ladder`: smoke, one paired exploratory sample, extra samples only when promising or inconclusive, and the full confirmation protocol only before a keep.
 - A gain has to beat luck. Before any experiment, the unchanged version is measured against itself, and the approval message tells you how far its own runs differed and the smallest gain the run can therefore see. A metric that returns the same number twice is measured once per version. A judge score, or a metric that moves between identical runs, is measured three times per version and compared in pairs, unless the spec sets `stability.mode`. A gain inside that spread is recorded as inconclusive and never kept.
-- Independent variants run in their own worktrees. If worktrees are unavailable, the same experiments run one at a time.
+- Independent variants run in their own colocated JJ workspaces. If that isolation is unavailable, the same experiments run one at a time.
 - After a batch, the best merge lands on the optimization branch. A runner-up that touched different files can be cherry-picked and re-measured.
 - The experiment log on disk is the record. Chat focuses on findings, decisions, blockers, and results, with occasional updates during longer work. Approval requests explain scope, evidence, and limits in plain language and link the saved details.
 - Before experiments start, you approve the starting measurements, behavior checks, planned scope, and any scoring cost. The judge cap counts only scoring; set `stopping.max_total_cost_usd` to cap the whole run's model spend. The measurement method and full execution checks remain available in the linked evidence.
@@ -106,7 +106,9 @@ Two clocks bound such a run. `stopping.max_hours` counts active time inside tick
 
 ### Parallel isolation, then file-disjoint combines
 
-Each experiment owns a worktree and a branch. Merges are serial. After the winner lands, the loop combines runners-up that edited completely different files and scores them again, up to a cap. A combo that is not eligible on the re-measurement is reverted and logged as promising alone but neutral or harmful together.
+Each experiment owns a JJ workspace and a bookmark. From the source workspace's absolute root, create it with `jj workspace add --colocate` at the verified base and an absolute destination under local `.tmp/`; verify with `jj git colocation status` from the new workspace root. Merges are serial. After the winner lands, the loop combines runners-up that edited completely different files and scores them again, up to a cap. A combo that is not eligible on the re-measurement is reverted and logged as promising alone but neutral or harmful together.
+
+When the run is authorized to delete an experiment workspace, it stops its workers, moves any attached session, verifies ownership and the experiment's tracked, ignored, and untracked state, and reads back required evidence and recovery references outside it. It uses `jj workspace remove` from a surviving workspace and verifies both deregistration and directory disappearance. The bookmark has its own lifecycle; needed recovery references are retained.
 
 After each batch a strategy digest (categories tried, what worked, what is still untried, current best) steers the next hypotheses. The digest is working state for the loop, not a kept deliverable.
 

@@ -8,7 +8,7 @@ This phase is interactive-only: a non-interactive caller has no human-in-the-loo
 
 <parallel_tasks>
 
-Based on problem type, optionally dispatch generic subagents seeded with local prompt assets from `references/agents/` to review the documentation. Do not dispatch standalone agents by type/name.
+Based on problem type, optionally dispatch native OpenCode general subagents seeded with local prompt assets from `references/agents/` to review the documentation. Follow `references/research.md` for permission, model selection, launch receipts, and reporting unavailable coverage.
 
 Pick each subagent's model by the model-tier rule in `references/research.md`. `best-practices-researcher` and `framework-docs-researcher` gather sources for the orchestrator to judge, so they take the mid tier. The domain reviewers and `pattern-recognition-specialist` judge the solution itself, so they inherit the orchestrator's model.
 

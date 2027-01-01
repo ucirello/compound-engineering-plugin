@@ -2,7 +2,7 @@
 
 ## Success Output
 
-**User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
+**User-runnable refresh rendering.** Print `/ce-compound refresh <scope>` as inline code.
 
 ### Non-interactive mode
 
@@ -38,6 +38,7 @@ Recommended form: none | <form>: <where, the defect shape, the failure message o
 Track: <bug | knowledge>
 Category: <category>
 Overlap: <none | low | moderate — see <path> | high — existing doc updated | high — moved up a form>
+Session history: <primary source recovered when delegated; prior sessions reviewed and limits>
 Moved: <none | <learning path> (removed | cut down to <what it still holds>) -> <path of the form that now holds the rule>>
 Grounding: <clean | N flags adjudicated (X fixed, Y annotated, Z confirmed) | N claims softened or corrected | degraded — merge-state claims unverified offline>
 Instruction-file edit: <none needed | gap noted, not applied>
@@ -48,6 +49,8 @@ Refresh recommendation: <none | /ce-compound refresh <scope>>
 Documentation complete
 ```
 
+For delegated Full, include the absolute artifact paths and brief actionable details for deferred interactive steps: identify the active instruction file and missing discoverability pointer if there is a gap, and record whether the validated learning is eligible for a Pack offer under `references/assembly.md`, with the writable roots and any upstream-only options when applicable. Include these before the terminal signal. Report evidence-access or incomplete coverage accurately on success or skip.
+
 `Documentation complete` means the run wrote something, including when the only file written is a test or a standard. Track, Category, Overlap, and Grounding then read `n/a`.
 
 When this run's refresh covered several docs, print one `Refreshed:` line for each of them.
@@ -55,6 +58,8 @@ When this run's refresh covered several docs, print one `Refreshed:` line for ea
 **A widened standard** (`references/form.md`). When the run widened a rule instead of adding one, `Also written:` names the standards file, says the rule was widened, and quotes the rule's text from before the change, so a reader can see what the rule used to say without opening the diff. When the rule sits under a line that names another file as its owner, `Also written:` also names that owner, because this run left the owner's copy unchanged. When the rule to widen sits inside a block another tool manages, the run left it as written and added the case as one condition outside the block. `Also written:` lists that condition as it lists any standard, then quotes the rule in the block and says this run left it unchanged.
 
 **A lesson that came back** (`references/form.md`). When a stronger form replaced the learning, `Moved:` names the learning, what happened to it, and the path of the form that now holds the rule; `Also written:` names that form, a pack rule included; and `Overlap:` reads `high — moved up a form` even when no learning remains. When no stronger form was written and validated, `Overlap:` reads `high — existing doc updated` and `Moved:` reads `none — <why no stronger form was written>`. A rule for a pack this checkout does not own goes on `Recommended form:` as `pack rule (pack: <id>)`, followed by the whole rule file, frontmatter and body, as text its owner can paste. That text comes before the terminal signal.
+
+### Non-interactive skip
 
 When the run wrote nothing (e.g., non-interactive invoked on a session where the problem is not yet solved), emit a structured failure instead and end with `Documentation skipped` so callers can distinguish success from no-op:
 
@@ -69,17 +74,22 @@ Documentation skipped
 
 ### Interactive mode
 
+#### Delegated Full
+
+Relay the delegated report and exact written learning path first. Do not rerun Full or re-edit the learning in the parent. For a reported discoverability gap, use `references/refresh-and-discoverability.md` to propose the specific instruction-file edit and obtain consent. For an eligible prescriptive learning, use the Pack choices and consent rules in `references/assembly.md`: keep the existing learning as the default, or with explicit consent publish a separate top-level rule to a writable Pack (or scaffold and declare a Pack). Git-sourced rules are upstream/manual. Use the validated learning and apply the rule's normal validation; never move, shorten, or otherwise rewrite the learning in this handoff. Report any accepted interactive edits separately. If no offer applies, end after relaying the result.
+
+#### Inline Full
+
 ```
 ✓ Documentation complete
 
 Ran Full mode.
-Auto memory: 2 relevant entries used as supplementary evidence
 
 Research Results:
   ✓ Classified: performance_issue in background_job (component from corpus), category: performance-issues/
   ✓ Drafted: 3 code fixes, prevention strategies
   ✓ Related Docs Finder: 2 related issues
-  ✓ Session History: 3 prior sessions on same branch, 2 failed approaches surfaced
+  ✓ Session History: 3 relevant prior sessions, 2 failed approaches surfaced
 
 Grounding Validation:
   ✓ Mechanical check: 14 paths, 2 SHAs, 3 links checked — 1 flag annotated as historical

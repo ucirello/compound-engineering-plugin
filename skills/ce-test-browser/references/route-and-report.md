@@ -1,6 +1,18 @@
 # Routes, server, and reporting
 
-Read this before mapping changed files to routes (workflow step 3). It carries how to map files to routes, how to read existing test coverage, the port and server commands, what to check on each page, the two human-facing prompts, and the summary format.
+Read this before determining test scope (workflow step 2).
+
+## Determine the test scope
+
+Use the absolute JJ workspace root as `workspace_root`. Run repository commands from that directory so paths are relative to the project root. See the [JJ command table](https://docs.jj-vcs.dev/latest/git-command-table/) for comparisons.
+
+- **PR number:** use the PR file list and head ID from `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view "$pr" --json files,headRefOid)`. Take paths from `.files[].path`.
+- **`current` or empty:** resolve `@` to its full commit ID with `(cd "$workspace_root" && jj log --no-graph -r @ -T 'commit_id ++ "\n"')`. This includes working-copy changes.
+- **Named branch:** resolve the exact local or explicitly remote-qualified JJ bookmark to one full commit ID. Check the bookmark exists; a similarly named change ID or different remote bookmark is not a substitute.
+
+For the two JJ comparison paths, verify the repository's default bookmark and use its tracked remote target when one exists, otherwise its local target. Use a verified `trunk()` as a candidate or confirm the default against the project's instructions or the intended remote; do not assume the bookmark name or accept a fallback root as the default. For a GitHub remote, `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh repo view "$repo" --json defaultBranchRef -q '.defaultBranchRef.name')` can confirm its default bookmark name; use the intended repository's `OWNER/REPO` as `repo`. Resolve the common ancestor of the verified default and selected head with `(cd "$workspace_root" && jj log --no-graph -r "heads(::($default) & ::($head))" -T 'commit_id ++ "\n"')`, using full commit IDs for `default` and `head`. Require exactly one result, then list changed files with `(cd "$workspace_root" && jj diff --from "$base" --to "$head" --name-only)`. Inspect the summary as needed to map old and new paths for renames and deletions.
+
+If a head or comparison base cannot be verified, report the preflight blocker. For a named bookmark or PR, confirm the served source matches the selected head before testing; report a blocker if the server would exercise another revision. Do not switch or overwrite the user's workspace. For `current`, test the server serving the current workspace.
 
 ## Map changed files to routes
 
@@ -23,9 +35,11 @@ The goal is a short list, per affected route or flow, of the expectations the pr
 
 Its order: an explicit port argument; else a `--port` flag in a `package.json` dev/start script; else `PORT=` in `.env`, `.env.local`, or `.env.development`; else `3000`. Pass an explicit port when the user gave `--port N`, or when your active project instructions already in context state the dev-server port. Do not grep instruction files for one: prose mentions in docs, examples, and troubleshooting are unreliable and false-positive-prone, while config files and `.env` are trustworthy. Manual mode uses that port as-is: the user controls their own server, so do not scan for alternatives.
 
+Run this in OpenCode's shell with the absolute tested workspace root as the working directory:
+
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh");
+SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>"
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh") || exit 1
 if lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
   echo "Server running on port ${PORT}";
 else
@@ -53,7 +67,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 
 **Test the open interactions:** perform the action, then inspect the resulting state. A check counts only when that state was read.
 
-**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Screenshot files go in OS temp, never in the repository under test.
+**Take screenshots:** capture viewport and full-page evidence when the selected driver supports it. Materialize screenshots as local artifacts when a later workflow or report needs file paths; otherwise in-app evidence is sufficient. Put screenshot files in an ignored run directory under the tested workspace's `.tmp/rocketclaw/ce-test-browser/`.
 
 ## Human verification (when required)
 
@@ -64,7 +78,7 @@ Every affected route gets the render checks below, whatever the tests cover. Spe
 | Payments | "Complete a test purchase in sandbox mode" |
 | SMS | "Verify you received the SMS code" |
 
-Ask the user with the platform's question tool, or present numbered options and wait:
+Ask the user with OpenCode's question tool, or present numbered options in chat and wait:
 
 ```
 Human Verification Needed

@@ -8,6 +8,8 @@
 This mode skips parallel subagents entirely. The orchestrator performs all work in a single pass and chooses the form the same way, but omits cross-referencing, duplicate detection, session-history research, and semantic grounding validation.
 
 Non-interactive mode enters Lightweight only when explicitly invoked with `depth:lightweight`; otherwise it defaults to Full for backward compatibility.
+
+Interactive mode reaches this fallback only after identifying unavailable native delegation, an actual denial, or an exhausted nesting limit under `references/modes.md`.
 </critical_requirement>
 
 The orchestrator (main conversation) performs ALL of the following in one sequential pass:
@@ -26,8 +28,6 @@ The orchestrator (main conversation) performs ALL of the following in one sequen
 6. **Mechanical claims check**: when a doc was written, run `scripts/validate-doc-claims.py` against the written doc exactly as in `references/assembly.md` Phase 2.45 step 1 (same `SKILL_DIR` anchor, same adjudicate-not-auto-fix rule; read `references/grounding-validation.md` for the adjudication table when it flags anything). Lightweight skips only the semantic validator subagent, not this deterministic check.
 7. **Frontmatter parser-safety check**: when a doc was written, validate the written doc exactly as in `references/assembly.md` Phase 2 step 8, using the same bundled-script existence guard and manual fallback checklist. Fix any violation and repeat the check; do not report success until the written frontmatter is parser-safe.
 8. **Skip specialized agent reviews** (`references/enhancement.md`) and the semantic grounding validator (`references/assembly.md` Phase 2.45 step 2) to conserve context
-
-**User-runnable retry rendering.** In the lightweight completion output below, default to `/ce-compound`; use `$ce-compound` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.
 
 **Lightweight completion output:** In non-interactive Lightweight, do not emit this interactive block; use the depth-specific report under `Non-interactive mode` in `references/report.md` instead. In interactive Lightweight, emit:
 ```
@@ -50,9 +50,8 @@ a brief mention helps all agents discover these learnings.
 Tip: Your AGENTS.md/CLAUDE.md doesn't surface CONCEPTS.md —
 a one-line mention helps agents find the shared vocabulary.
 
-Note: This was created in lightweight mode. For richer documentation
-(cross-references, detailed prevention strategies, specialized reviews,
-semantic grounding validation), re-run <rendered invocation> in a fresh session.
+Full delegation: <native subagent unavailable | permission denied | nesting depth exhausted — actual diagnostic>
+For Full capture, re-run `/ce-compound` from this same session once delegation is available.
 ```
 
 **No subagents are launched. No parallel tasks. The chosen form, plus at most one learning, is the deliverable** (Phase 2.4's update-only vocabulary capture may also change an existing `CONCEPTS.md`).

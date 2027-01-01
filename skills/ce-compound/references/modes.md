@@ -8,11 +8,16 @@
 
 Tokens starting with `mode:` or `depth:` are flags, not context: strip them before treating the remainder as the brief context hint.
 
-An interactive run picks its own depth rather than asking the user. Default to **Full**. Choose **Lightweight** only when the session is near its context limit.
+An interactive run defaults to **Full**. When context pressure would otherwise force Lightweight, hand off Full to one fresh native OpenCode general subagent:
+
+1. Use the shell to read the exact source ID (`printf '%s\n' "$OPENCODE_SESSION_ID"`) and absolute workspace root (`jj workspace root`). Include the title when known. Pass the absolute path of any learning this run already wrote (or explicitly say none) and one sentence identifying the problem. Do not summarize or excerpt the conversation for the child.
+2. Ask the child to load `ce-compound` with `mode:non-interactive depth:full`, work from that workspace, and recover the source ID with `references/recover-session.md` before testing eligibility. It uses the existing learning path for a same-lesson update when applicable. Start a fresh native subagent session; the skill explicitly requests delegation where user-or-skill delegation is allowed. Omit a model override unless the host permits that override. The child owns capture, validation, and its terminal report.
+3. Retain the child session ID as the launch receipt and wait for its report. Classify pre-launch failures using the actual error. Correct malformed arguments once; permission denial, missing native delegation, and exhausted nesting depth are distinct. Do not retry a denial, bypass depth, or duplicate an already-launched child. If the child ran but could not recover evidence or complete Full, relay its actual result and any known writes; do not downgrade or start a second pass.
+4. Relay the child's report and document path, then follow the interactive handoff in `references/report.md`. Only when native delegation is unavailable, denied, or blocked by an actual nesting-depth limit may you run interactive Lightweight. State which occurred, and advise `/ce-compound` from this same session once delegation is available. A missing source ID, export failure, invalid model override, or temporary queue delay is not a nesting-depth error.
 
 A non-interactive run takes its depth only from an explicit token, and at most one depth token is accepted. `depth:lightweight` routes directly to Lightweight Mode. `depth:full` or no depth token enters Full Mode, including its automatic session-history probe. A non-interactive call carrying no depth token therefore behaves as it always has. Non-interactive lightweight asks no blocking questions and launches no subagents. If the invocation carries an unknown `depth:` token, multiple `depth:` tokens, or a `depth:` token without non-interactive intent, do not guess: emit the non-interactive failure report with the reason and end with `Documentation skipped`.
 
-Lightweight mode skips session history entirely; non-interactive Full runs the same automatic probe, which asks nothing and so preserves the non-interactive contract.
+Lightweight skips prior-session research. Recovery of required evidence from the source session is separate from that research. Non-interactive Full still runs the automatic prior-session probe without asking questions.
 
 Both are decisions the agent is better positioned to make than the user. Depth depends on the context budget the agent can observe and the user cannot. Neither party can know in advance whether session history will pay off, because the payoff is an unrelated earlier session the current agent was never in. So a cheap probe decides it instead of a question to the user.
 

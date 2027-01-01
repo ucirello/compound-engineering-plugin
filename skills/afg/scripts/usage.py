@@ -1,11 +1,8 @@
-"""Tokens that sessions on this machine spent in some folders since a moment.
-
-Read from the transcripts Claude Code keeps. Any other host is not measured, and
-None says so: an unknown is never zero.
-"""
-import glob
+"""Read OpenCode's recorded usage for the exact grant window and workspace directories."""
 import json
-import os
+import re
+import subprocess
+import urllib.parse
 from datetime import datetime, timezone
 
 
@@ -13,32 +10,56 @@ def parsed(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00"))
 
 
+def pages(path, params, cwd):
+    seen = set()
+    while True:
+        query = urllib.parse.urlencode(params)
+        result = subprocess.run(["opencode", "api", "get", f"{path}?{query}"], cwd=cwd,
+                                capture_output=True, text=True, timeout=20, check=True)
+        reply = json.loads(result.stdout)
+        if not isinstance(reply["data"], list):
+            raise ValueError("OpenCode did not return a page of usage data")
+        yield from reply["data"]
+        cursor = reply["cursor"].get("next")
+        if not cursor:
+            return
+        if cursor in seen:
+            raise ValueError("OpenCode repeated a usage page")
+        seen.add(cursor)
+        params = {**params, "cursor": cursor}
+
+
 def spent(folders, since, until=None):
-    """Input, cache writes and output; what a cache gives back costs a tenth and is counted so. None when nothing is recorded."""
-    root = os.environ.get("AFG_USAGE_DIR") or os.path.expanduser("~/.claude/projects")
-    start, end = parsed(since), parsed(until) if until else None
-    homes = [os.path.realpath(f) for f in folders if f]
-    seen, total = {}, None
-    for path in glob.glob(os.path.join(glob.escape(root), "**", "*.jsonl"), recursive=True):
-        try:
-            if datetime.fromtimestamp(os.path.getmtime(path), timezone.utc) < start:
-                continue
-            with open(path, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    if '"usage"' not in line:
-                        continue
-                    try:
-                        r = json.loads(line)
-                        u, at = r["message"]["usage"], parsed(r["timestamp"])
-                        here = os.path.realpath(r["cwd"])
-                        n = u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("output_tokens", 0) + u.get("cache_read_input_tokens", 0) // 10
-                        key = r["message"].get("id") or (path, r["timestamp"])
-                    except (ValueError, KeyError, TypeError, AttributeError):
-                        continue
-                    if at >= start and (end is None or at < end) and any(here == h or here.startswith(h + os.sep) for h in homes):
-                        # A streamed message is written several times; the last is whole.
-                        seen[key] = max(n, seen.get(key, 0))
-                        total = 0
-        except OSError:
-            continue
-    return None if total is None else sum(seen.values())
+    """Input, output, reasoning and cache writes; cache reads count one tenth. Unknown is never zero."""
+    homes = list(dict.fromkeys(folder for folder in folders if folder))
+    if not homes:
+        return None
+    start = parsed(since).timestamp() * 1000
+    end = (parsed(until) if until else datetime.now(timezone.utc)).timestamp() * 1000
+    sessions, seen = set(), {}
+    try:
+        for directory in homes:
+            for row in pages("/api/session", {"directory": directory}, homes[0]):
+                session = row["id"]
+                if not isinstance(session, str) or not re.fullmatch(r"ses_[A-Za-z0-9_-]+", session):
+                    raise ValueError("OpenCode returned an invalid session ID")
+                sessions.add(session)
+        for session in sessions:
+            for row in pages(f"/api/session/{session}/message", {"type": "assistant"}, homes[0]):
+                # Completion timestamps include the usage of tool turns that started before a grant boundary.
+                at = row["time"].get("completed", row["time"]["created"])
+                if not start <= at < end:
+                    continue
+                usage = row.get("tokens")
+                if usage is None:
+                    if row.get("finish") not in (None, "error", "unknown"):
+                        return None
+                    continue
+                cache = usage["cache"]
+                amounts = (usage["input"], usage["output"], usage["reasoning"], cache["write"], cache["read"])
+                if any(isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0 for n in amounts):
+                    return None
+                seen[session, row["id"]] = sum(amounts[:4]) + amounts[4] // 10
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+    return int(sum(seen.values())) if seen else None

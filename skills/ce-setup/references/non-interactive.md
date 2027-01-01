@@ -8,11 +8,11 @@ A non-interactive run has no one to answer a question, so it asks none, in any p
 
 Apply a write when a reviewer can judge it from the pull request alone. That covers generated output (Step 5's example refresh), the `.gitignore` entries of Steps 7 and 8, and, when the invocation asked for review docs, the drafts, pointer lines, and changes to existing review docs that `references/project-docs.md` produces. It also covers Step 5a's refresh of `config.yaml`: the pull request body lists every change with its reason, and the script's verification shows nothing else moved. On a reused refresh branch, first restore `config.yaml` from the default branch and refresh that copy, so edits the team made there since the branch opened are kept.
 
-Report a write instead of making it when it needs a choice only a person can make, removes content a person wrote, changes a file the pull request cannot show, or changes this machine rather than the checkout. That covers creating `config.yaml`, every change to the gitignored `config.local.yaml`, deleting `compound-engineering.local.md`, repairing `docs_root`, every Step 9 addition, moving rules out of an agent-instructions file or an AI reviewer's file, removing the legacy Codex tool map, and warming the npm cache. A change to the review docs the invocation asked for is not on this list, even when it rewrites or removes a rule a person wrote: "Review docs" below decides those.
+Report a write instead of making it when it needs a choice only a person can make, removes content a person wrote, changes a file the pull request cannot show, or changes this machine rather than the checkout. That covers creating `config.yaml`, every change to the ignored `config.local.yaml`, deleting obsolete root-local settings, repairing `docs_root`, every Step 9 addition, and moving rules out of an agent-instructions file or an AI reviewer's file. A change to the review docs the invocation asked for is not on this list, even when it rewrites or removes a rule a person wrote: "Review docs" below decides those.
 
 A run that did not ask for review docs leaves them alone. It reports whether they exist, because a repository without them has made a valid choice.
 
-A Compound Pack scaffold needs the user's approval. `references/pack-scaffold.md` already says what a non-interactive request for one does: it prints the preview and writes nothing.
+A knowledge pack scaffold needs the user's approval. A non-interactive request prints the preview described in `references/pack-scaffold.md` and writes nothing.
 
 ## Review docs
 
@@ -26,11 +26,11 @@ Follow `references/project-docs.md`, with these differences:
 
 ## Publishing
 
-Name the branch `ce-setup/refresh-<YYYY-MM-DD>` so later runs can find this run's pull request. When an open pull request from a branch starting with `ce-setup/refresh` exists, do this run on the newest such branch, so the existing pull request is updated rather than joined by a second one. Otherwise start a new branch from the default branch. Never commit to the default branch.
+Name the publishing bookmark `ce-setup/refresh-<YYYY-MM-DD>` so later runs can find this run's pull request. In the absolute JJ workspace, resolve the verified pushed head of the newest open PR whose source bookmark starts with `ce-setup/refresh`, if any. Work in a fresh change above that head so publication updates the existing PR. Otherwise start a fresh change above the verified default-branch commit and publish to the named refresh bookmark. Keep the default-branch bookmark unchanged. If using repository-scoped `gh`, run it from the absolute workspace root with `GIT_DIR=$(jj git root)` after verifying `jj git root` succeeded.
 
-If the working tree has uncommitted changes before the run writes anything, write nothing and report that, because those changes would land in the pull request with this run's.
+Before changing the workspace revision or writing files, verify with `jj status` from the absolute workspace root that there are no working-copy changes or conflicts. Write nothing if the base is ambiguous or alignment could overwrite unrelated material, including ignored files; report the blocker.
 
-After writing, invoke the `ce-commit-push-pr` skill with `mode:pipeline` to commit, push, and open or update the pull request. Pipeline mode leaves an existing pull request's description alone, so when this run updated one, invoke `ce-commit-push-pr` again with `mode:pipeline` to update that pull request's description from this run's changes.
+After writing, invoke `ce-commit-push-pr` with `mode:pipeline` to publish the refresh from the verified workspace and bookmark. Supply the preview and **Recommended** findings for the PR body. When an existing refresh PR was updated and this run is authorized to maintain its description, explicitly request application of the factual refresh to that PR, preserving unrelated user edits and issue links. Otherwise report the preview in the ending summary. Do not rerun publication merely to change the description.
 
 ## Ending
 

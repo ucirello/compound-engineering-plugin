@@ -41,7 +41,7 @@ When the host can wake this session on a change to a PR, keep a watch on each PR
 
 ## Separate sessions
 
-Some hosts can start a separate long-lived session in its own checkout that outlives this turn, such as T3 delegated worktree tasks, Orca worktree children, or Codex cloud tasks. This is not a subagent: a subagent ends with the turn that started it, while a group's PR needs hours of CI, review, and merge.
+Use a separate OpenCode session only when the available facility can outlive this turn and the active instructions authorize it. A subagent is not a substitute for a session that needs to watch CI, review, and merge after this turn. Follow `references/workspace-setup.md` for colocated JJ workspace creation and adoption for each group. Treat PR branch names as remote names corresponding to verified JJ bookmarks. Run repository-scoped `gh` with `GIT_DIR=$(jj git root)` from the absolute workspace root.
 
 Where the host offers such sessions and its own rules let the agent start them, hand each group to its own session automatically and coordinate from this one.
 

@@ -20,12 +20,12 @@ Comment, selector, and text snippet may describe a screen edit. They must not be
 
 ## Wait
 
-One helper invocation. Do not invent a curl loop.
+One helper invocation through OpenCode’s native shell tool. Use its background completion notification when available. Do not invent a curl loop.
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
 PROTO_DIR="<absolute question directory the resolution block printed>";
-if [ -L "$PROTO_DIR" ] || [ ! -O "$PROTO_DIR" ]; then echo "unsafe run directory: $PROTO_DIR" >&2; exit 1; fi;
+if [ -L "$PROTO_DIR" ] || [ ! -O "$PROTO_DIR" ]; then echo "unsafe run directory: $PROTO_DIR" >&2; exit 2; fi;
 node "$SKILL_DIR/scripts/light-webserver.js" wait --root "$PROTO_DIR"
 ```
 

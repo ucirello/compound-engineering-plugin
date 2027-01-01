@@ -123,7 +123,7 @@ A clean rebase does not prove a PR still belongs. A PR that only adds a file und
 
 Age alone never triggers the check or counts as evidence. Unattended runs (`mode:pipeline`, as `lfg` uses) check quietly: an Update continues, and a Rework or Close comes back as a needs-human item.
 
-The rebase is the one history rewrite this skill performs, and only your own words authorize it. A coordinator saying "update the branch" still does not. It rebases in a temporary worktree, compares the old and new commit series with `git range-diff`, refuses to push when the base already absorbed the PR or the series holds a merge of another branch, and pushes with `--force-with-lease` pinned to the head it started from, so a commit the author pushed meanwhile is never overwritten. It skips managed stack layers and PRs other PRs are based on.
+The rebase is the one history rewrite this skill performs, and only your own words authorize it. A coordinator saying "update the branch" still does not. It rebases in a temporary JJ workspace created with `jj workspace add --colocate`, then verifies colocation with `jj git colocation status` from that workspace. It compares the exact old and new commit series and refuses to push when the base already absorbed the PR, the series holds a merge of another branch, or the remote no longer matches the captured PR head. It skips managed stack layers and PRs other PRs are based on.
 
 Asked to take a PR over, it continues the work in a replacement PR built from the original commits, so their authors stay on them. It opens the replacement through `/ce-commit-push-pr` with the original PR and authors as credit context, watches the new PR, and leaves the original open unless you say to close it.
 

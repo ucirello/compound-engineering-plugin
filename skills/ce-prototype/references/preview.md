@@ -4,43 +4,40 @@ Load this when serving a local web prototype. Isolated web runs start the helper
 
 This skill ships its own `scripts/light-webserver.js`. Do not import a sibling skill's copy — isolation forbids that. The file is a byte-identical copy of brainstorm's helper.
 
-Use the bundled helper when the current platform can run a bundled skill script. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded (the Bash tool's cwd is the user's project, not the skill dir), and re-set it in the same command on each call since shell vars do not persist between Bash invocations. Do not resolve the helper from the user's project CWD.
+Use OpenCode’s native shell tool to run the bundled helper. Invoke it via the `SKILL_DIR` anchor: set `SKILL_DIR` to the absolute path of the directory containing the `ce-prototype` `SKILL.md` you loaded, and re-set it in the same command on each call since shell variables do not persist between calls. Do not resolve the helper from the user's project working directory.
 
 Resolve the question directory once, at the start of the run, and reuse the absolute path it prints for every later call. Do not re-derive it per command — the server keys its pidfile and its process match off `--root`, so a start and a stop that resolve differently leave an orphaned server.
 
 `RUN_SLUG` is `<date>-<short-question-slug>` for the run; `QUESTION_SLUG` is `NN-<question-slug>` for the question being built. A run that covers a second related question resolves a second question directory under the same run directory.
 
-Settle durability before you run this block; it reads both decisions once and there is no second pass. Set `RUN_KEEP="no"` when the user asked that this run not be left in the repo, and run the block as it stands — it sends the run to OS temp and nothing else changes. Otherwise, when the run is inside a git repository, probe the repo root for `.context/compound-engineering/`; if it is not covered, offer to append that one line to the repo-root `.gitignore`, appending only if the user agrees and leaving the rest of the file alone. A run that is headed for OS temp either way gets no offer.
+Settle durability before claiming a run directory. Discover the absolute workspace root with `jj workspace root`; run subsequent JJ commands from that absolute root. Outside a JJ workspace, use the absolute current project directory as the scratch parent. See the [JJ CLI reference](https://docs.jj-vcs.dev/latest/cli-reference/).
+
+Inside a workspace, confirm the chosen directory is ignored by inspecting the workspace-root `.gitignore`. A final `/.context/` or `.context/` rule, or a final `/.tmp/` or `.tmp/` rule for scratch, explicitly excludes the corresponding directory. Accept equivalent exclusions only when coverage is clear and no later rule overrides it. If `.context/` coverage is missing or unclear, offer to append `/.context/` before resolving the run root; append only with permission. Skip that offer for a scratch-only run. Before using workspace-local `.tmp/`, confirm its exclusion and, if missing, obtain authorization to append `/.tmp/`. Preserve the rest of `.gitignore`. Run `(cd "$workspace_root" && jj file list -r @ .context)` for durability or `(cd "$workspace_root" && jj file list -r @ .tmp)` for scratch, with `workspace_root` set to the discovered absolute path. The relevant command must succeed and return no entries; an empty listing alone does not prove an ignore rule exists.
+
+Set `DURABLE_ROOT` only after confirming `.context/` coverage and an empty JJ listing. Set `SCRATCH_ROOT` to the absolute workspace-local `.tmp/` after the corresponding checks, or to local `.tmp/` outside a JJ workspace (including at an authorized external location when required). Leave a root empty when it cannot be used. Scratch-only runs leave `DURABLE_ROOT` empty. If neither root is usable, report the blocker rather than using OS-wide temporary storage.
 
 ```bash
 RUN_SLUG="<YYYY-MM-DD>-<run-slug>";
-RUN_KEEP="yes";
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)";
-TEMP_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$TEMP_ROOT" ] && (umask 077; mkdir -p "$TEMP_ROOT") 2>/dev/null && [ ! -L "$TEMP_ROOT" ] && [ -O "$TEMP_ROOT" ] && [ -w "$TEMP_ROOT" ] || TEMP_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then TEMP_ROOT="$(cygpath -m "$TEMP_ROOT")"; fi;
-if [ "$RUN_KEEP" = yes ] && [ -n "$REPO_ROOT" ] && [ ! -L "$REPO_ROOT/.context" ] && [ ! -L "$REPO_ROOT/.context/compound-engineering" ] && git -C "$REPO_ROOT" check-ignore -q .context/compound-engineering/ 2>/dev/null; then
-ROOT="$REPO_ROOT/.context/compound-engineering";
-else
-ROOT="$TEMP_ROOT";
-fi;
+DURABLE_ROOT="<verified absolute .context path, or empty>";
+SCRATCH_ROOT="<verified absolute .tmp path, or empty>";
+ROOT="${DURABLE_ROOT:-$SCRATCH_ROOT}";
+if [ -z "$ROOT" ]; then echo "no usable run root" >&2; exit 1; fi;
 while :; do
 BASE="$ROOT/ce-prototype";
 if [ -L "$ROOT" ]; then echo "unsafe root symlink: $ROOT" >&2;
 elif ! (umask 077; mkdir -p "$ROOT"); then echo "could not create $ROOT" >&2;
 elif [ -L "$ROOT" ] || [ ! -O "$ROOT" ]; then echo "root is not owned by the current user: $ROOT" >&2;
-elif ! chmod 700 "$ROOT"; then echo "could not restrict $ROOT" >&2;
 elif [ -L "$BASE" ]; then echo "unsafe base symlink: $BASE" >&2;
 elif ! (umask 077; mkdir -p "$BASE"); then echo "could not create $BASE" >&2;
-elif [ ! -O "$BASE" ]; then echo "base is not owned by the current user: $BASE" >&2;
+elif [ -L "$BASE" ] || [ ! -O "$BASE" ]; then echo "base is not an owned directory: $BASE" >&2;
 elif ! chmod 700 "$BASE"; then echo "could not restrict $BASE" >&2;
 else break; fi;
-if [ "$ROOT" = "$TEMP_ROOT" ]; then echo "no usable run root" >&2; exit 1; fi;
-echo "falling back to $TEMP_ROOT" >&2; ROOT="$TEMP_ROOT";
+if [ -z "$SCRATCH_ROOT" ] || [ "$ROOT" = "$SCRATCH_ROOT" ]; then echo "no usable run root" >&2; exit 1; fi;
+echo "falling back to $SCRATCH_ROOT" >&2; ROOT="$SCRATCH_ROOT";
 done;
 RUN_DIR="$BASE/$RUN_SLUG"; n=1;
 while ! (umask 077; mkdir "$RUN_DIR") 2>/dev/null; do
-if [ ! -e "$RUN_DIR" ]; then echo "could not create $RUN_DIR" >&2; exit 1; fi;
+if [ ! -e "$RUN_DIR" ] && [ ! -L "$RUN_DIR" ]; then echo "could not create $RUN_DIR" >&2; exit 1; fi;
 n=$((n+1)); RUN_DIR="$BASE/$RUN_SLUG-$n";
 if [ "$n" -gt 99 ]; then echo "could not claim a run directory under $BASE" >&2; exit 1; fi;
 done;
@@ -48,7 +45,7 @@ chmod 700 "$RUN_DIR" || exit 1;
 echo "$RUN_DIR"
 ```
 
-Three things this block is careful about. The symlink and ownership checks run against both the **root** — the directory sitting in a shared or world-writable location — and the `ce-prototype` directory beneath it, because that one survives between runs: `mkdir -p` follows a symlink that is already there, and `chmod` would then change the link's target rather than anything inside the validated root. Every check is inside the retry loop, so an unsafe in-repo path at either level falls back to OS temp rather than aborting — a hostile or misconfigured `.context` costs the run its durability, not the run itself, and only a temp root that also fails is fatal.
+Check symlinks and ownership both at the storage root and at the persistent `ce-prototype` directory beneath it. Only change permissions on the skill’s directory and its run directories. If a durable path is unsafe, fall back to the verified local scratch root when available.
 
 Creating the directory is how it is claimed — never test whether the name is free and then write, which two runs starting together both pass. There is no rejoin: this block runs once per invocation, so a second question never re-derives the run directory and can neither split into a suffixed sibling nor adopt a finished run's directory.
 
@@ -58,7 +55,7 @@ Then, once per question, create that question's directory under the run director
 RUN_DIR="<absolute run directory the resolution block printed>";
 QUESTION_SLUG="<NN>-<question-slug>";
 if [ -L "$RUN_DIR" ] || [ ! -O "$RUN_DIR" ]; then echo "unsafe run directory: $RUN_DIR" >&2; exit 1; fi;
-PROTO_DIR="$RUN_DIR/$QUESTION_SLUG"; (umask 077; mkdir -p "$PROTO_DIR") || exit 1; chmod 700 "$PROTO_DIR" || exit 1;
+PROTO_DIR="$RUN_DIR/$QUESTION_SLUG"; (umask 077; mkdir "$PROTO_DIR") || exit 1;
 echo "$PROTO_DIR"
 ```
 
@@ -73,7 +70,7 @@ node "$SKILL_DIR/scripts/light-webserver.js" start --root "$PROTO_DIR" --annotat
 
 The server takes `--root` on trust — it resolves the path and creates it, and checks nothing — so each call re-checks the directory it is about to hand over. The path arrives here by transcription across separate shell invocations, and a mistyped or stale one would otherwise be written to unverified.
 
-Append `--foreground` to that `start` command for foreground mode. Status and stop take the same anchor and the same `PROTO_DIR` — and because neither persists between Bash invocations, each must re-set both in its own call rather than reuse the `start` block's values:
+Append `--foreground` to that `start` command for foreground mode. Status and stop take the same anchor and the same `PROTO_DIR` — and because neither persists between OpenCode shell calls, each must re-set both in its own call:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -94,7 +91,7 @@ A default start reloads only when the newest screen changes; it must not continu
 Write screens under:
 
 ```text
-<repo>/.context/compound-engineering/ce-prototype/<YYYY-MM-DD>-<run-slug>/
+<repo>/.context/ce-prototype/<YYYY-MM-DD>-<run-slug>/
   decisions.md               # run capsule for the next skill; not a plan
   01-<question-slug>/
     screens/
@@ -108,12 +105,12 @@ Write screens under:
     state/
 ```
 
-The fallback root takes the same shape under `/tmp/compound-engineering-<uid>/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
+The fallback root takes the same shape under local `.tmp/ce-prototype/`. The capsule sits at the run directory and names each question directory; `--root` is always a question directory, never the run directory.
 
 ## Handoff
 
 Pick the browser that will load the prototype — one surface. Hand it the origin it will actually request. The helper prints `http://localhost:<port>`. Use that when that browser is on this machine. When it is not, start with `--host 0.0.0.0` and hand the explorer the helper's returned URL with only the host rewritten to one they can reach. Rewrite only the host. Do not also hand localhost. Visiting that origin sets the session cookie. Wait talks the bind address with the file token. Do not print the token. Binding every interface serves the run directory to anything that can reach the port; annotation and wait routes stay token-gated — do it only on a network the user trusts, and say so when you hand over the URL.
 
-Keep the server alive the way this host actually does. Detached `start` is the default. If this host reaps detached processes or the URL dies after the tool call, append `--foreground` through its long-running terminal.
+Detached `start` is the default. If OpenCode reaps detached processes or the URL dies after the tool call, run `start` with `--foreground` in a native background shell call and stop the server when the preview ends.
 
 If the helper path is unavailable or the platform cannot display a local URL cleanly, stop and report that. Do not settle the question in chat instead — a question that needs a real artifact to be decided is not answered by talking about it.

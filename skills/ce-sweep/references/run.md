@@ -9,7 +9,7 @@ Default to the host's blocking question tool already in the current tool list (m
 ## Config keys
 
 - `feedback_sources` is the list of source entries. Each carries a `type` (`slack`, `github-issues`, `email`), its target, the standing-approved ack action, an optional close-out action, and an optional `sensitive: true`. Presence of this key means the skill is configured.
-- `sweep_state_path` is the path to the state file, established at setup; fallback `<root>/feedback-sweep/state.yml`. A repo-internal path means committed mode: the state file is committed each run and must not be gitignored. A path outside the repo (e.g. under `/tmp`) means machine-local mode: the state file is never committed, and only the plan is.
+- `sweep_state_path` is the path to the state file, established at setup; fallback `<root>/feedback-sweep/state.yml`. A path inside the workspace's `.tmp/`, or a legacy path outside the workspace, means machine-local mode: only the plan is committed. Any other workspace-internal path means committed mode: the state file is committed each run and must not be ignored. Resolve symlinks before classifying the path.
 - `sweep_lease_ttl_minutes` is the single-writer lease staleness threshold; default `60`. Passed to `lease-acquire` in 2a.
 - `sweep_shared_branch` is `true` when the state file lives on a shared branch that multiple checkouts push to (see 2a topology); default `false`.
 - `sweep_ack_cap` is the integer circuit-breaker threshold; default `25`.
@@ -21,9 +21,11 @@ Resolve once and reuse for the entire run:
 - `<writer>` = a run-unique writer id identifying harness + session + host, e.g. `sweep-<host>-<session>-<YYYY-MM-DD>`. Use the same string for every state-engine call this run.
 - `<run-id>` = a short unique token for scratch paths, e.g. the date plus a random suffix.
 
+Use the absolute target JJ workspace root as `workspace_root` for the entire run. Run JJ from that directory. In OpenCode use `functions.shell` with `workdir` set to that root. Run repository-scoped GitHub CLI commands as `(cd "$workspace_root" && export GIT_DIR=$(jj git root) && gh ...)`. Resolve relative plan and state paths against the same workspace.
+
 ## Engine invocation
 
-Every Bash call that runs the bundled engine sets `SKILL_DIR` inline (shell state does not persist between calls):
+Every shell call that runs the bundled engine sets `SKILL_DIR` inline (shell state does not persist between calls):
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
@@ -38,18 +40,23 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 - `STALE-RECLAIMED` means an expired lease was taken over. Proceed, and note the takeover in the final summary.
 - `OK` means proceed.
 
-**Shared-branch topology** (`sweep_shared_branch: true`): before any source-side write, `git add` the state file, commit, and push it. A rejected push means another writer won the branch. Fetch and rebase, re-run `lease-acquire`, and if the lease is still not yours, back off (record `aborted-locked` and stop). Only once your lease is pushed and confirmed do you touch a source.
+**Shared-branch topology** (`sweep_shared_branch: true`):
+
+1. Before `lease-acquire`, identify the configured shared docs bookmark and its remote. Use a clean sweep workspace, fetch that branch with `jj git fetch --remote "exact:$remote" --branch "exact:$bookmark"`, and start an empty change directly on the verified remote tip. If the bookmark is ambiguous, conflicts, or differs from the expected branch, stop before touching a source.
+2. Before any source-side write, commit only the acquired lease's state file using the description process in 2i. Point the local bookmark at that commit with `jj bookmark set --revision @- -- "$bookmark"` after verifying `@-` is the lease commit. Publish via `jj git push --remote "exact:$remote" --bookmark "exact:$bookmark"`. Fetch again and confirm the remote bookmark points to the published commit with your lease.
+3. If a concurrent update wins, preserve the unpublished attempt and restart acquisition in an empty change on the fresh remote tip. Read the lease from that tip instead of rebasing the unpublished YAML over newer state. If the lease is no longer yours or you cannot confirm the publish, stop before touching a source. Record the outcome locally if it can be recorded without publishing stale state.
 
 Then run `validate --state <state>`. This is a lease-agnostic repair. Note in the summary any ids it downgrades from `closed` to `fix_pending`.
 
 #### 2b. Fetch each source
 
-A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
+Use OpenCode's native subagent tool with the available `general` agent and pass the absolute target workspace root in the brief. Discover the live tool and available agent names if they are not already exposed. Use the supplied persona as the agent's task; the orchestrator retains control of sources, state writes, and decisions.
 
 For each entry in `feedback_sources`, dispatch a generic subagent at the **extraction tier** (`references/model-tiers.md`) seeded with:
 - the matching persona file contents (`references/sources/<type>.md`),
 - the source's config entry verbatim,
 - the current cursor from `cursor-get --state <state> --source <source-id>`.
+- for a GitHub Issues source, the workspace-root `gh` invocation rule above; keep connector operations scoped to the configured source repository and host.
 
 The persona returns mapped items (`id`, `origin`, `author_class`, `body`, `media`, identity-scoped `existing_ack`, `existing_closeout`) or one of its degrade/skip sentences. Personas report facts and never advance cursors.
 - **Skipped source** (read tools unavailable): drop it this run and note that in the summary.
@@ -78,22 +85,23 @@ A failed ack write -> upsert the item as `ack_deferred` and hold the cursor (do 
 Resolve and create media scratch with this shell block, substituting the current run id:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-MEDIA_DIR="$SCRATCH_ROOT/ce-sweep/<run-id>";
-(umask 077; mkdir -p "$MEDIA_DIR") || exit 1; chmod 700 "$MEDIA_DIR" || exit 1;
+umask 077
+SCRATCH_ROOT="$workspace_root/.tmp"
+SWEEP_DIR="$SCRATCH_ROOT/ce-sweep"
+MEDIA_DIR="$SWEEP_DIR/<run-id>"
+for dir in "$SCRATCH_ROOT" "$SWEEP_DIR"; do
+  [ ! -L "$dir" ] && mkdir -p "$dir" &&
+    [ ! -L "$dir" ] && [ -O "$dir" ] && [ -w "$dir" ] ||
+    { echo "unsafe or unwritable sweep scratch: $dir" >&2; exit 1; }
+done
+mkdir "$MEDIA_DIR" || exit 1
 ```
 
 Pass absolute artifact paths beneath `$MEDIA_DIR` to subagents. If that block exits without a usable `$MEDIA_DIR`, media is the only thing lost. Upsert every item carrying `media` as `needs_download` (counting the attempt), note the scratch failure in the summary, and continue the run at 2f. State is still writable, so the run does not stop.
 
 For each new item carrying `media`:
 - Download attachments into `$MEDIA_DIR`; raw media is never committed. A download failure -> set the item `needs_download` and continue.
-- Dispatch one generic subagent per recording, in parallel, at the **generation tier**, using `references/subagent-template.md` filled from `references/agents/media-analyzer.md`. Fill the template's `{skill_dir}` slot with the same absolute ce-sweep skill directory you resolve for your own `SKILL_DIR` Bash calls. A fresh subagent does not inherit your shell state, so it cannot run the bundled analyzer without being told the path. Pass the absolute media PATHS, a scratch artifact path, and the item's `sensitive` flag; collect the compact 1-2 line summary each returns. A subagent failure -> set the item `needs_analysis`, retain the media, and continue.
+- Dispatch one generic subagent per recording, in parallel, at the **generation tier**, using `references/subagent-template.md` filled from `references/agents/media-analyzer.md`. Fill `{workspace_root}` and `{skill_dir}` with the same absolute paths used for your own shell calls. Pass the absolute media paths, a distinct scratch artifact path per recording, and the item's `sensitive` flag; collect the compact 1-2 line summary each returns. A subagent failure -> set the item `needs_analysis`, retain the media, and continue.
 - Track attempts on the item (a `media_attempts` count upserted on each try). After 3 failed attempts across runs (`needs_download`/`needs_analysis`), set the item `manual_stuck` and list it separately, out of the routine nag.
 
 #### 2f. Fix verification
@@ -107,7 +115,7 @@ Check every nonterminal item from a readable `github-issues` source by id, since
 - `Could not resolve to an issue` -> set `source_gone`.
 - Any other failure (rate limit, auth, transport, a repository that does not resolve) -> leave the item unchanged, stop checking this source, and note it in the summary. The next run checks again.
 
-For each eligible `fix_pending` item and each item closed as completed, verify the claimed fix against the checkout's default branch. **Validate its shape before it reaches any git/gh command:** accept only a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`); anything else is an unverified claim. Strip a number's leading `#` and quote the substituted value.
+For each eligible `fix_pending` item and each item closed as completed, verify the claimed fix against the checkout's default branch. **Validate its shape before it reaches any `jj` or `gh` command:** accept only a bare PR number (`#?\d+`) or a commit SHA (`[0-9a-f]{7,40}`); anything else is an unverified claim. Strip a number's leading `#` and quote the substituted value.
 
 PR numbers are repository-scoped. For GitHub Issues items, a stored bare number belongs to the resolved source identity; a `closedByPullRequestsReferences` number belongs to the identity in that PR's URL. For other source types, retain the existing convention that bare fix numbers refer to the checkout. Try the eligible stored ref first, then eligible closing PRs, and retain the first verified candidate as `fix_ref`.
 
@@ -136,8 +144,9 @@ Interactive only. For items needing a product call, ask the user, grouped by cat
 
 Render the handoff invocation exactly as the skill body's 2i section states.
 
-- **Commit.** `git add` ONLY `<root>/plans/feedback-sweep-plan.md` plus `<state>` when it is repo-internal (never `-A`; machine-local state under `/tmp` is never committed), then commit `docs(sweep): feedback sweep <date>`. A commit failure is reported, not fatal. In local-commit mode, never push. In shared-branch mode (`sweep_shared_branch: true`), fetch, rebase, and push the final commit.
 - **Record the run.** `run-record --state <state> --writer <writer> --outcome <completed|partial|failed> --counts '<per-source JSON>' --timestamp <ISO now>`.
 - **Release.** `lease-release --state <state> --writer <writer>`.
+- **Commit.** Check the repository's message guidance. Read the first-line and main-content excerpts of Go's [Good commit messages](https://go.dev/doc/contribute#commit_messages) and sample the repository's complete recent descriptions with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`. Write a subject and any useful body that explain this change and follow local history. Apply this process to both lease acquisition and finalization. Use `jj commit -m "$description" -- "$plan_path" "$state_path"` with workspace-relative paths; omit machine-local state and omit unchanged paths. For the acquisition change in 2a include only the state path. If no eligible path changed, skip the commit. Report commit failures.
+- **Publish shared results.** In local-commit mode, never push. In shared mode, fetch the one bookmark and compare its remote tip to the verified lease commit. If it still matches and the final commit descends from it, set the bookmark to that final commit and publish using the same scoped `jj git push` as in 2a. This publishes the outcome and lease release with the plan. If the remote moved or rejects the update, leave local results available for recovery, report the conflict, and do not publish stale state over another writer.
 - **Summary** (always emit): new items by source; recordings analyzed, each with its one-line finding; closed items with their fix evidence; `source_closed` items with their close reason; the `ack_deferred` / `manual_stuck` / needs-attention list; any circuit-breaker or stale-reclaim note; and always the plan path with the handoff line:
 

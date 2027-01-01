@@ -4,7 +4,7 @@ These are the quality steps that run after implementation and before shipping. O
 
 ## The shipping precondition, in these steps
 
-When the repo has no remote, the run finishes locally. That is a final state, not an error: never retry a push or hunt for a remote. Step 5 still makes every commit it calls for; only the pushes and the PR itself are dropped. With no PR to hold the unapplied findings, step 6 files them as tracker tickets and the DONE report states the rest. Never write them to a committed file nobody will read.
+When the repo has no remote, the run is `mode:local-only`, or the defect scope bars publication, the run finishes locally. That is a final state, not an error: never retry a push or hunt for a remote. Step 5 still makes every commit it calls for; only the pushes and the PR itself are dropped. With no PR to hold the unapplied findings, step 6 files them as tracker tickets and the DONE report states the rest. Never write them to a committed file nobody will read.
 
 ## Small changes
 
@@ -41,6 +41,8 @@ Pass the plan file path from step 1 so `ce-code-review` can verify requirements 
 
 Capture parsed JSON (`status`, `actionable_findings`, `findings`, `artifact_path`, `run_id`) or the markdown Actionable Findings section. If `status` is `failed`, stop and report `reason`.
 
+Let `ce-code-review` apply its reviewer-dispatch and coverage rules. Its explicit requests to dispatch reviewers count where OpenCode permits skill-requested delegation. Permission to delegate, permission to override models, and remaining nesting depth are separate. Do not retry a denial or replace a missing independent pass with LFG's own review; preserve and report any coverage gap the child returns.
+
 ## Step 5 — apply and persist review fixes
 
 ### What to apply
@@ -64,9 +66,10 @@ Do not treat `autofix_class` as permission to auto-apply.
 ### Execution
 
 1. Filter `actionable_findings` (or markdown Actionable Findings) with the bar above.
-2. Apply eligible fixes in the working tree in severity order (`#` stable from the review).
+2. Snapshot the pre-fix working-copy commit ID with JJ and apply eligible fixes in severity order (`#` stable from the review). Compare the recorded revision to `@` to identify the review-driven delta, including when a file already had changes.
 3. Run targeted tests when `requires_verification: true` on any applied finding.
-4. If `git status --short` shows changes, stage only review-driven files and commit `fix(review): apply review findings`. Then push before step 6 **when a remote is configured and the run is not local-only** (per LFG's shipping precondition) and, on the defect route, when everything the push would publish is work the user offered (`references/debug-return.md`). To push: if an upstream exists, run `git push`. If no upstream exists but a remote is configured (common on a fresh feature branch), pick a writable remote at run time: prefer `origin` when present, otherwise run `git remote` and choose the first configured remote. Then run `git push --set-upstream <remote> HEAD`. If there is no remote at all, do not push; the local commit suffices. If no eligible fixes were applied, say so explicitly and skip the commit.
+4. If eligible changes were made, commit only the review-driven delta using the scoped procedure in `references/shipping.md`; compose the message to describe the applied findings. If none were applied, say so explicitly and skip the commit and push.
+5. Before step 6, publish the review-fix commit only when the shipping precondition permits it and the entire outgoing range is owned or already under review. On the defect route also apply `references/debug-return.md`. Determine the exact publication bookmark, committed target and writable remote; reuse a verified tracking pair, otherwise prefer a verified writable `origin`, then another verified writable configured remote. Inspect the outgoing range and destination; if no safe bookmark or writable destination can be verified, preserve the commit and report the blocker. For a safe new destination, explicitly name the bookmark, verify it is free there, and point it at the committed target. For an existing destination, verify its current remote target and advance the local bookmark to the committed target only when safe. Preview with `(cd "$workspace_root" && jj git push --dry-run --remote "exact:$remote" --bookmark "exact:$bookmark")` and, if the preview shows only the authorized update or creation, publish with `(cd "$workspace_root" && jj git push --remote "exact:$remote" --bookmark "exact:$bookmark")`. Never point the bookmark at an empty or dirty `@` after committing: inspect `@-` and verify the commit ID. Do not publish unrelated changes or other bookmarks.
 
 ## Step 6 — residual handoff
 
@@ -76,7 +79,7 @@ Two further triggers also require step 6, both outside the apply path: step 4 em
 
 A residual at this point is undecided, not accepted debt. Step 5 declined it because it needs judgment, and the pipeline does not merge unless the user granted it, so the human reviewing the PR supplies that judgment: fix it in this branch, dismiss it, or file it to carry past merge. The record therefore goes where that reviewer already looks, the PR body. The pipeline files no tickets for these; one ticket per finding, decided by nobody, is how a run of small nits floods a tracker.
 
-**When a PR will exist (a remote is configured):** compose a `## Unapplied review findings` section, one checkbox bullet per item so a human ticks it when they close it:
+**When shipping will produce or update a PR:** compose a `## Unapplied review findings` section, one checkbox bullet per item so a human ticks it when they close it:
 
 - For each unapplied actionable finding: `- [ ] <severity> — <file:line> — <title>`, plus the reviewer's `suggested_fix` on the next line when present.
 - For each `settled_conflict`-stamped finding from step 4: the same bullet plus the conflicting KTD the stamp names — included even though the finding is report-only.
@@ -84,7 +87,7 @@ A residual at this point is undecided, not accepted debt. Step 5 declined it bec
 
 Close the section with the review run context (`run_id`, `artifact_path`). Hand the section to step 9 as PR-description context; `references/shipping.md` says where step 9 passes it into `ce-commit-push-pr`. Step 9 writes the body, so nothing here edits the PR directly, and nothing posts a PR comment for these.
 
-**When no PR will exist (no remote):** load `references/tracker-defer.md` in **non-interactive mode** with the same items, collect `{ filed: [...], failed: [...], no_sink: [...] }`, and state every `failed` and `no_sink` item verbatim in the DONE report. The report is the only record those get.
+**When the run ends locally without a PR handoff:** load `references/tracker-defer.md` in **non-interactive mode** with the same items, collect `{ filed: [...], failed: [...], no_sink: [...] }`, and state every `failed` and `no_sink` item verbatim in the DONE report. The report is the only record those get.
 
 ## Step 7 — compound before shipping
 

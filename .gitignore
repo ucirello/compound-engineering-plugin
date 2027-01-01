@@ -4,6 +4,7 @@
 # Eval fixtures may hold a log the scenario reads.
 !tests/skill-eval-cell/fixtures/**/*.log
 node_modules/
+.tmp/
 .codex/
 todos/
 .worktrees

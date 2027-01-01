@@ -182,11 +182,33 @@ def prepared_content(record: dict) -> dict:
     }
 
 
+def scratch_directory() -> Path:
+    cwd = Path.cwd()
+    try:
+        result = subprocess.run(["jj", "workspace", "root"], cwd=cwd, capture_output=True, text=True)
+    except FileNotFoundError:
+        root = cwd
+    else:
+        root = Path(result.stdout.strip()) if result.returncode == 0 else cwd
+    scratch = root / ".tmp"
+    scratch.mkdir(exist_ok=True)
+    return scratch
+
+
+def check_checkpoint_directory(path: Path, scratch: Path) -> None:
+    require(path.parent.is_dir(), "handoff parent directory does not exist")
+    require(os.access(path.parent, os.W_OK | os.X_OK), "handoff parent directory is not writable")
+    require(path.parent.stat().st_dev == scratch.stat().st_dev,
+            "handoff destination must share a filesystem with local .tmp for atomic checkpoints")
+
+
 def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     if checkpoint:
+        scratch = scratch_directory()
+        check_checkpoint_directory(path, scratch)
         temporary = None
         try:
-            with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-feedback-", delete=False) as temp:
+            with tempfile.NamedTemporaryFile(dir=scratch, prefix="pending-feedback-", delete=False) as temp:
                 temporary = Path(temp.name)
                 temp.write(raw)
                 temp.flush()
@@ -257,10 +279,12 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        scratch = scratch_directory()
+        path = (Path(args.path).absolute() if args.path else
+                Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback-")) / "pending.json")
         require(not os.path.lexists(path), "handoff destination already exists")
-        require(path.parent.is_dir(), "handoff parent directory does not exist")
-        with tempfile.TemporaryFile(dir=path.parent):
+        check_checkpoint_directory(path, scratch)
+        with tempfile.TemporaryFile(dir=scratch):
             pass
         print(json.dumps({"handoff": str(path)}))
         return

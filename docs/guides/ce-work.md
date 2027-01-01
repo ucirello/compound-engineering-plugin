@@ -274,8 +274,8 @@ Because the plan deliberately does not have exact signatures. It has decisions, 
 **What if I don't have a plan?**
 Bare-prompt mode triages by complexity. Trivial goes straight to implementation. Small or medium builds a task list. Large surfaces a recommendation to plan first.
 
-**Does `ce-work` create a worktree for every unit?**
-No. Inline work stays in the active checkout, and subagents use whatever workspace the harness gives them.
+**Does `ce-work` create a JJ workspace for every unit?**
+No. Inline work stays in the active checkout. When a unit needs isolation, reuse the verified workspace the harness already provides or request supported colocated JJ isolation. If the workflow owns workspace creation, use `jj workspace add --colocate` from the source workspace's absolute root with the verified base and an absolute destination, then verify with `jj git colocation status` from the new root. A new dated workspace name matches its directory basename and is retained on retries. An existing workspace keeps its verified name and remains under its owner's lifecycle.
 
 **Why does it check whether work is already done before each task?**
 Resuming after context compaction, picking up someone else's branch, or returning to a partly-shipped plan are all common. Idempotency keeps `ce-work` from silently reimplementing what is already there.

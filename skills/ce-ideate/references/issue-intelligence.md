@@ -8,7 +8,7 @@ The lens works against whichever tracker is reachable — GitHub, Linear, or Jir
 
 ## a. Scan call
 
-Read `references/agents/issue-intelligence-analyst.md` and dispatch a generic subagent seeded with that prompt, the focus hint, the `<scratch-dir>` from `references/scratch.md`, and the instruction that it is in **SCAN mode**.
+Read `references/agents/issue-intelligence-analyst.md` and seed a native OpenCode `general` subagent with that prompt, the focus hint, the verified absolute JJ workspace root if present, the `<scratch-dir>` from `references/scratch.md`, and the instruction that it is in **SCAN mode**. Apply the delegation and model rules in `SKILL.md`; if delegation is blocked, run the same brief inline and disclose that fallback.
 
 It probes tracker access, does one bounded fetch, persists that fetched set to `<scratch-dir>/issue-scan.json`, and returns the distribution, a signal count, and an ambiguity assessment. It does **not** cluster.
 
@@ -31,13 +31,13 @@ Read the scan's ambiguity assessment.
 
 Ask **one** blocking scoping question as `SKILL.md` describes **only** on irreducible ambiguity: two or more coherent, materially-different scopes that no single deliberately-varied sample could fairly represent. Skip it entirely when the scan is unambiguous.
 
-Its options are the scan's distribution-derived slices plus an always-present **"analyze a representative sample of everything,"** so the user can decline to narrow. When the slices plus that option would exceed the platform's blocking-tool option cap (Codex `request_user_input` takes 2-3 explicit options; `AskUserQuestion` takes 4), show the highest-mass slices that fit and fold the rest into the representative-sample option, or fall back to a numbered chat list. **Never drop the representative-sample option.**
+Its options are the scan's distribution-derived slices plus an always-present **"analyze a representative sample of everything,"** so the user can decline to narrow. When the slices plus that option would exceed the available blocking tool's option cap, show the highest-mass slices that fit and fold the rest into the representative-sample option, or fall back to a numbered chat list. **Never drop the representative-sample option.**
 
 With nobody to ask, take the representative sample.
 
 ## d. Cluster call
 
-Dispatch the analyst again in **CLUSTER mode**, passing the resolved scope **and the same `<scratch-dir>`** so it reuses the persisted `issue-scan.json` rather than re-fetching. It returns the leverage-ranked themes plus coverage accounting.
+Run the analyst brief again in **CLUSTER mode** with a fresh OpenCode `general` subagent (or inline if blocked), passing the resolved scope, the same workspace root if present, **and the same `<scratch-dir>`** so it reuses the persisted `issue-scan.json` rather than re-fetching. It returns the leverage-ranked themes plus coverage accounting.
 
 ## e. What the themes carry forward
 

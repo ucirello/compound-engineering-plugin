@@ -4,6 +4,8 @@ Load this file when the active run uses a confirmed managed stack (`manager_stat
 
 Always non-interactive. Prefer JSON/view probes and explicit branch names; never rely on interactive prompts. Substitute `<tracking-remote>` with the stack branches' actual tracking remote (often `origin`, but may be `upstream` or a fork remote) — never hard-code `origin` when SKILL.md already resolved a different tracking remote.
 
+Run repository-scoped manager calls from the absolute target JJ workspace root with `GIT_DIR=$(jj git root)`. Before running manager-owned writes, require a clean colocated workspace, confirmed manager binding to the exact bookmark/remote/OID, and support for the operation without direct Git commands by the agent. Re-read manager state and JJ bookmark/working-copy state afterward. If the manager cannot operate in that context, report a stack-sync residual; never substitute an unmanaged rewrite.
+
 ## After an owned push on the active layer (dependents exist)
 
 ```bash
@@ -11,15 +13,11 @@ gh stack rebase "<first-open-dependent-branch>" --upstack --no-trunk --remote <t
 gh stack push --remote <tracking-remote>
 ```
 
-Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — git branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
+Starting at the first dependent excludes the active target from the cascading rebase. Quote the branch name — branch names may contain shell metacharacters. On conflict: `gh stack rebase --abort`, then surface a needs-human / stack-sync residual.
 
-## Check out a layer on a fresh checkout
+## Align to a layer
 
-```bash
-gh stack checkout <PR_NUMBER>
-```
-
-Use the PR number, which pulls the stack from GitHub. A branch name only resolves stacks already known locally, and `gh pr checkout` leaves the manager unaware of the branch.
+Use the JJ verification and clean-head alignment in `references/setup.md` for the explicit PR number. Re-probe the manager's membership after aligning; moving the JJ working copy does not import or register a layer with the manager. If manager-owned mutations later need local registration and the supported manager cannot bind to this JJ workspace, report that compatibility blocker.
 
 ## Discover order / next open layer
 

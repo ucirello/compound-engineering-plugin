@@ -9,7 +9,7 @@ A pass applies **one problem class** across the corpus and stops. The work fails
 1. Pick one class from the Phase 3 findings (`references/corpus-audit.md`), or one regression class from `references/halt-taxonomy.md`. One class per pass, no bundling.
 2. Write the **file-assignment manifest**: unit -> the agent that edits it -> exact paths. Every copy of a shared asset goes to a single named agent (below).
 3. If the rewrite has cross-referencing strings, author the **contract file** first, serially (below).
-4. Dispatch one agent per unit through whatever sub-agent primitive the platform provides. Each prompt carries the class, the contract path if any, its own paths, and the forbidden paths.
+4. Launch one native OpenCode subagent per unit following `references/workflow-shapes.md`. Each prompt carries the class, the contract path if any, its own paths, and the forbidden paths.
 5. **Reconcile** every block touched (below). This is the step that gets skipped.
 6. Run the project's own test suite. A pinned string that disappeared is a finding to report with its test path, never a test to edit.
 7. Collect each agent's applied/skipped report. Then measure (Phase 5) and commit the pass alone.
@@ -32,18 +32,30 @@ Fan out by **unit** instead: one agent edits one skill directory and applies the
 
 State the forbidden set in the prompt as paths, not as a rule to infer. An agent told "do not touch shared files" will decide for itself what is shared.
 
-## Isolation: separate worktrees or disjoint paths in one tree
+## Isolation: separate JJ workspaces or disjoint paths in one tree
 
 Disjoint paths in one tree are enough when nothing an agent runs mutates state outside its own paths. That covers most cut passes: edits are text, the manifest is a partition, and a single tree keeps the diff readable and the commit trivial.
 
-Pay for a worktree (or equivalent per-agent checkout) when any of these is true:
+Use a separate JJ workspace when any of these is true:
 
 - Agents run builds, formatters, generators, or anything that writes outside its unit, such as lockfiles, caches, generated output, or a repo-root config.
-- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one tree race on scratch and on git index state.
-- Agents commit, stage, or use branch operations. One git index shared by parallel agents corrupts staging.
+- An agent needs to run the suite or the harness to check its own edit. Concurrent runs in one tree can overwrite scratch and generated results.
+- Agents manipulate working-copy revisions or shared bookmarks. Separate workspaces give each agent its own working copy; serialize conflicting operations on shared bookmarks.
 - A pass may need to be abandoned wholesale, and a clean discard is worth more than a shared diff.
 
 Otherwise the isolation cost is real: N checkouts to create, N results to merge, and merge conflicts reintroduced on exactly the files the manifest was designed to keep apart.
+
+Detect existing isolation first: confirm the absolute target root, the active JJ workspace, and any harness-owned workspace or session placement. Reuse isolation the harness already provides when it meets the phase's needs. For harness-owned isolation, ask the harness to provision, move, or clean up; do not bypass its authority.
+
+For manual isolation, follow `ce-worktree` naming: record the local date once, normalize any date already in the meaningful slug, and use `YYYYMMDD-meaningful-slug` as both workspace name and destination basename. Check the registered names and filesystem for collisions, picking a free suffix if needed. Persist that choice for retries and leave existing workspaces unchanged. Resolve a single exact base revision in the source workspace and verify the absolute destination is available before creating it:
+
+```sh
+(cd "$workspace_root" && jj workspace add --colocate --name "$name" --revision "$base" "$absolute_destination")
+```
+
+Run `jj git colocation status` from the absolute destination and require positive confirmation of colocation. Verify the workspace registration and base before use. Record the workspace name, absolute path, source root, base revision and run ownership together. Run JJ from the absolute workspace root of the operation.
+
+To clean up a verified run-owned workspace, stop its work and move any attached sessions to a surviving workspace first. Confirm the receipt still matches the registered workspace and on-disk root, the intended changes have been integrated or the workspace is a verified disposable control, and recovery revisions and required evidence are available outside it. Inspect both JJ state and the on-disk inventory for untracked and ignored files; preserve anything unexpected and leave the workspace in place if any check is unresolved. After those checks, run `jj workspace remove "$name"` from the surviving absolute workspace root and verify both deregistration and path disappearance. Use `jj workspace forget` only for explicit unregister-only cleanup that leaves the files in place. Keep references used for recovery or integration.
 
 ## The shared-asset trap
 
@@ -124,6 +136,8 @@ A failure that moves to a later phase is progress and names the next target. A f
 
 ## Ship (Phase 6)
 
-Commit each pass separately with its own message so the history says which change was made and why, and so release tooling can classify intent. Keep the measurement artifacts.
+Record each pass as a separate JJ change with its own description so the history says which change was made and why, and so release tooling can classify intent. Keep the measurement artifacts.
+
+Before writing the description, read the entire [Go Commit Message guidance](https://go.dev/wiki/CommitMessage) and its linked [commit-message section](https://go.dev/doc/contribute#commit_messages). Read multiple full recent descriptions from verified target history, including subjects, bodies and footers. From the absolute workspace root, use `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n"'`, substituting the verified revision for the placeholder. Use the repository's observed syntax and project instructions in preference to Go's formatting defaults. When history does not establish a format, follow the Go guidance: a short affected-area prefix before the colon, lowercase imperative wording after it, no trailing period, and a blank line before a plain-text body that explains why and wraps near 72 columns where practical. Put applicable issue trailers after a blank line and use the repository's tracker syntax; do not manufacture references or attribution. Apply the description with JJ from the absolute target root.
 
 Then write the finding down where the next person will hit it: the mechanism, the before and after, the measured numbers, and the hypotheses that died. **Record the ones that died.** They are what stops the next attempt from re-running a dead end, and they are the part every write-up omits.

@@ -15,31 +15,39 @@ Unattended execution does not mean hidden execution. Do not ask a visibility que
 
 Multiple agents may run on the same machine, so never assume the resolved port is free: `scripts/resolve-port.sh --free` in this skill's directory resolves the port and scans upward to the first port with no listener, printing it alone on stdout.
 
-Run the whole thing as **one** command. Shell variables do not survive between separate Bash calls, so the port resolution, the free scan, and the startup all happen inside this block — it seeds `PORT` by capturing the script's output, not from anything an earlier step printed. Add the explicit port as a second argument when the user gave `--port N` or your in-context project instructions state the dev-server port.
+Run the whole thing as **one** OpenCode shell call with the absolute tested workspace root as its working directory. Shell variables do not survive separate calls, so port resolution, the free scan, and startup happen inside this block. Add the explicit port as a second argument when the user gave `--port N` or your in-context project instructions state the dev-server port.
 
 ```bash
-SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";
-PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh" --free);   # append the explicit port as a further argument when you have one
+SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>"
+mkdir -p .tmp/rocketclaw/ce-test-browser || exit 1
+RUN_DIR=$(mktemp -d "$PWD/.tmp/rocketclaw/ce-test-browser/run.XXXXXX") || exit 1
+LOG="$RUN_DIR/dev-server.log"
+PORT=$(bash "$SKILL_DIR/scripts/resolve-port.sh" --free) || exit 1
 echo "Using dev server port: $PORT"
+echo "Evidence directory: $RUN_DIR"
 
-# start in the background (the scan guarantees this port is free), then wait up to 30s
 echo "Starting dev server on port ${PORT}..."
 if [ -f "bin/dev" ]; then
-  PORT=${PORT} bin/dev > /tmp/dev-server-${PORT}.log 2>&1 &
+  PORT="$PORT" bin/dev > "$LOG" 2>&1 &
 elif [ -f "bin/rails" ]; then
-  bin/rails server -p ${PORT} > /tmp/dev-server-${PORT}.log 2>&1 &
+  bin/rails server -p "$PORT" > "$LOG" 2>&1 &
 elif [ -f "package.json" ]; then
-  PORT=${PORT} npm run dev > /tmp/dev-server-${PORT}.log 2>&1 &
+  PORT="$PORT" npm run dev > "$LOG" 2>&1 &
+else
+  echo "No supported dev-server launch command found."
+  exit 1
 fi
+server_pid=$!
 for i in $(seq 1 30); do
+  kill -0 "$server_pid" 2>/dev/null || break
   lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1 && break
   sleep 1
 done
-if ! lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
-  echo "Server did not start in 30s. Last output:"
-  tail -20 /tmp/dev-server-${PORT}.log 2>/dev/null
+if ! kill -0 "$server_pid" 2>/dev/null || ! lsof -i ":${PORT}" -sTCP:LISTEN -t >/dev/null 2>&1; then
+  echo "Server exited or did not start in 30s. Last output:"
+  tail -20 "$LOG" 2>/dev/null
   exit 1
 fi
 ```
 
-The scan may land on a different port than the resolved one, and `$PORT` does not survive into later shell calls. Note the number this block echoes ("Using dev server port: N") and use that literal port in every subsequent selected-driver navigation — do not rely on `${PORT}` carrying over. Then return to the "Test Each Affected Page" step, navigate to `http://localhost:<N>`, inspect the rendered state, and test each route.
+The scan may land on a different port than the resolved one, and `$PORT` does not survive into later shell calls. Use the printed port in every browser navigation and the printed evidence directory for local screenshots. Check the startup log and the served root before trusting the listener: a concurrent launch can claim the port between the scan and startup. Report a preflight blocker if you cannot confirm the server belongs to this run. Continue with the main workflow's root check and then test each route.

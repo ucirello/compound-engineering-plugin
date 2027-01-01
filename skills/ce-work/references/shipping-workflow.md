@@ -57,7 +57,7 @@ Read this in standalone mode when every task is complete, before any quality che
 3. **Deliver.** The user's stated preference for this run comes first, then a project-defined shipping process, then the default.
 
    - **Project-defined process:** a named skill, command, stacking tool, or documented steps that the project's active instructions say to use for committing, pushing, and opening the PR. Conventions such as commit format or a PR template are not a process, and neither is a skill directory that no instruction names.
-   - **Default:** Load the `ce-commit-push-pr` skill with `branding:on`, which records that this workflow produced the work.
+   - **Default:** Load the `ce-commit-push-pr` skill.
 
    Give either one:
 

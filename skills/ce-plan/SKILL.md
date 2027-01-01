@@ -12,6 +12,8 @@ argument-hint: "[optional: feature description, requirements doc path, plan path
 
 **Research, decide, and write the plan — never implement.** Do not write production code, run tests, or learn from execution-time results. Directional pseudo-code and grammar sketches may communicate design; changing code to see what happens belongs in `ce-work`.
 
+Use OpenCode's native tools and subagents. Run JJ commands from the absolute target workspace root and repository-scoped `gh` with `GIT_DIR=$(jj git root)` from that root. Put transient artifacts under the workspace's `.tmp/`, or the invocation directory's local `.tmp/` outside a repository.
+
 ## Mandatory Completion Contract
 
 A run is complete when its output contract's done condition is met. Every normal interactive branch that produces a plan artifact or checkpoint is incomplete until the user has been asked what to do next. A request that already authorizes the next action is that answer. For a Durable software implementation-plan run that continues past the resume check, that means the Phase 5.4 menu has been presented and the selected action has actually fired. For Direct, the change stated and the handoff offered; for a Chat brief, the brief and its one-line save-or-`ce-work` offer in chat. Neither presents the Phase 5.4 menu. Non-software plans and approach-level plans end with the handoff their reference workflow defines. A run that only answers a question may end after the answer unless its reference requires a save or share step.

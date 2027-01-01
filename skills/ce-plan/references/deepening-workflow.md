@@ -93,7 +93,7 @@ Wherever this phase dispatches a subagent, classify a rejected dispatch by wheth
 
 For each selected section, choose the smallest useful agent set. Do **not** run every agent. Use at most **1-3 agents per section** and usually no more than **8 agents total**.
 
-The names below are skill-local prompt asset file stems under `references/agents/`, not standalone agent types. For each selected name, read `references/agents/<name>.md` and seed a generic subagent with that prompt content plus the section context described below. Do not name a persona or CE agent through `subagent_type`, typed `Agent` names, or platform-level CE agent registration; when the host requires an agent-name field, it carries the plain generic agent.
+The names below are skill-local prompt asset file stems under `references/agents/`. For each selected name, read `references/agents/<name>.md` and seed a generic OpenCode subagent with that prompt content plus the section context described below.
 
 A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
@@ -171,11 +171,13 @@ Signals that justify artifact-backed mode:
 
 If artifact-backed mode is not clearly warranted, stay in direct mode.
 
-Artifact-backed mode uses a per-run OS-temp scratch directory. Create it once before dispatching sub-agents and capture its **absolute path** — pass that absolute path to each sub-agent so they write to it directly. Do not use `.context/`; the artifacts are per-run throwaway that are cleaned up when deepening ends (see 5.3.6b), matching the repo Scratch Space convention for one-shot artifacts. Do not pass unresolved shell-variable strings to sub-agents; they need the resolved absolute path.
+Artifact-backed mode uses a per-run directory under the workspace's `.tmp/` (the invocation directory's local `.tmp/` outside a repository). Create it once before dispatching OpenCode subagents and pass each the resolved **absolute path**.
 
 ```bash
-SCRATCH_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ce-plan-deepen-XXXXXX")";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_DIR="$(cygpath -m "$SCRATCH_DIR")"; fi;
+SCRATCH_ROOT="<absolute workspace or non-repo invocation directory>/.tmp";
+[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") &&
+  [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] || exit 1;
+SCRATCH_DIR=$(mktemp -d "$SCRATCH_ROOT/ce-plan-deepen-XXXXXX") || exit 1;
 echo "$SCRATCH_DIR"
 ```
 
@@ -183,7 +185,7 @@ Refer to the echoed absolute path as `<scratch-dir>` throughout the rest of this
 
 ## 5.3.6 Run Targeted Research
 
-Launch the selected local prompt assets as generic subagents in parallel using the execution mode chosen above. If the current platform does not support parallel dispatch, run them sequentially instead. Omit the `mode` parameter when dispatching so the user's configured permission settings apply.
+Launch the selected local prompt assets as independent, generic OpenCode subagents using the execution mode chosen above. Keep their inputs blind to other agents' findings. Run them in parallel when capacity permits and wait for their returns before synthesis. If delegation is unavailable, apply the inline fallback and state which independent passes could not run.
 
 Pick each subagent's model tier by the rule in `references/research.md`: the research prompts it lists run on the mid tier, and every other prompt inherits the model.
 
@@ -223,7 +225,7 @@ Findings against `session-settled:`-labeled KTDs are presented like any other �
 
 After all agents have been reviewed, carry only the accepted findings forward to 5.3.7.
 
-If the user accepted no findings, report "No findings accepted — plan unchanged." Then proceed directly to Phase 5.4 (skip document-review and synthesis — the plan was not modified). This interactive-mode-only skip does not apply in auto mode; auto mode always proceeds through 5.3.7 and 5.3.8. No explicit scratch cleanup needed — `$SCRATCH_DIR` is OS temp and will be cleaned up by the OS; leaving it in place preserves the rejected agent artifacts for debugging.
+If the user accepted no findings, report "No findings accepted — plan unchanged." Then proceed directly to Phase 5.4 (skip document-review and synthesis — the plan was not modified). This interactive-mode-only skip does not apply in auto mode; auto mode always proceeds through 5.3.7 and 5.3.8. Retain the run's `.tmp/` directory if the rejected agent artifacts are needed for debugging.
 
 If findings were accepted and the plan was modified, proceed through 5.3.7 and 5.3.8 as normal — document-review acts as a quality gate on the changes.
 
@@ -253,7 +255,7 @@ Allowed changes:
 
 Do **not**:
 - Add implementation code — no imports, exact method signatures, or framework-specific syntax. Pseudo-code sketches and DSL grammars are allowed
-- Add git commands, commit choreography, or exact test command recipes
+- Add version-control commands, commit choreography, or exact test command recipes
 - Add generic `Research Insights` subsections everywhere
 - Rewrite the entire plan from scratch
 - Invent new product requirements, scope changes, or success criteria without stating them explicitly

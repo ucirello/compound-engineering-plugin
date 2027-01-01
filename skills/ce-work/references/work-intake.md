@@ -20,9 +20,9 @@ Find the files likely to change, their existing tests, and the local conventions
 - Check Sources for prototype citations relevant to the active work. When accessible, inspect the cited decisions and selected screens or states before implementing the affected behavior. Follow the citation's qualifications about locality, availability, and the authority of requirements; an unavailable optional prototype does not block execution.
 - The plan's scope is settled, so do not ask the user to approve it again. Ask now only about something unclear that would change what gets built.
 
-## Compound Pack rules
+## RocketClaw pack rules
 
-Compound Packs declared in the repository's `compound.yaml` are rules that work in their domain must honor. A plan carries only the rules its planner matched, and a bare prompt carries none, so match them against the work itself. Do this once the files likely to change are known and before the first implementation write, on every route including Trivial. Resolve the declared packs by running this skill's resolver as one command:
+RocketClaw packs declared in the repository's `compound.yaml` are rules that work in their domain must honor. A plan carries only the rules its planner matched, and a bare prompt carries none, so match them against the work itself. Do this once the files likely to change are known and before the first implementation write, on every route including Trivial. From the absolute workspace root, resolve the declared packs by running this skill's resolver:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing the SKILL.md you just read>";

@@ -4,7 +4,7 @@ Read this before the first implementation write. It decides what gets built, wha
 
 ## Before a unit
 
-**Check whether it is already done.** If any part of a unit's completion depends on out-of-repo state (a console setting, DNS record, CMS object, live-system rows), that part has no git-derived completion signal. Decide it from the observed state of the deliverable, never from a clean tree or a tracker write, and re-apply it only when that is safe or the user has authorized it; otherwise ask or block. If the unit's entire completion signal is repository-derived and the current code already satisfies it, verify that, mark the task complete, and move on.
+**Check whether it is already done.** If any part of a unit's completion depends on out-of-repo state (a console setting, DNS record, CMS object, live-system rows), that part has no JJ-derived completion signal. Decide it from the observed state of the deliverable, never from a clean tree or a tracker write, and re-apply it only when that is safe or the user has authorized it; otherwise ask or block. If the unit's entire completion signal is repository-derived and the current code already satisfies it, verify that, mark the task complete, and move on.
 
 **Check what the plan says about existing code before relying on it.** When a claim is wrong and correcting it stays within the agreed scope, do what the plan is trying to achieve and report the correction. Report a blocker only when correcting it would change a settled decision, needs authority the run lacks, or needs input only the user can give.
 
@@ -47,25 +47,9 @@ This session does this check, not a worker. For UI built from a Figma design, re
 
 Commit each unit once its tests pass. Split a unit, or join small related ones, when that makes a commit describe one complete change. Never commit while its tests fail.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins. Incremental commits add no plugin-generated attribution.
+**Write a complete change description.** Read the full [Go commit-message guide](https://go.dev/doc/contribute#commit_messages). It calls for a “short one-line summary of the change, prefixed by the primary affected package”; the rest “should provide context for the change and explain what it does.” Write an imperative summary and explain the motivation in the body. The user and local syntax win: from the absolute workspace root, verify the history head and inspect multiple full descriptions with `jj log --no-graph -r '::<verified-history-head>' -n 10 -T 'description ++ "\n\n"'`. Match local subjects, bodies, scope and trailers rather than applying a fixed template. If conventions are absent, apply the Go guide's principles. Add no plugin-generated attribution.
 
-Name the unit's files in both commands, so nothing the user had staged is committed. Pass the full resolved message to Git on stdin, as below, so the shell never interprets message text:
-
-```bash
-git add <files related to this logical unit>
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
-```
-
-Under PowerShell:
-
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
-```
+From the absolute workspace root, pass the description as one argument to `jj commit -m "$description" -- <owned-filesets>`. Inspect `jj diff --summary` first and pass a nonempty list of exact file selections (for example `'file:"path/to/file"'`). JJ keeps selected changes in the finished commit and carries the remainder forward in `@`. Check `jj diff --summary -r @-` and `jj status` afterward. If a feature bookmark is needed, set it to the verified finished commit ID without moving the default bookmark or publishing excluded work in `@`.
 
 ## Report
 

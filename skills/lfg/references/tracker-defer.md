@@ -6,7 +6,7 @@ Read this when a caller sends unapplied review findings to the project's issue t
 
 ## Where to file
 
-Use the tracker the project names, in its active instructions already in your context or else in its contributor docs or templates. Reach it through any interface this session has for it: a connector or MCP tool, a CLI, or an API. A tool the host lists but has not loaded still counts, so load it before you call the tracker unreachable. When no tracker is named, or the named one cannot be reached, use GitHub Issues through `gh` if it is authenticated and the repository has issues enabled. When neither works there is no sink: file nothing and return the findings.
+Use the tracker the project names, in its active instructions already in your context or else in its contributor docs or templates. Reach it through any interface this session has for it: a connector or MCP tool, a CLI, or an API. A tool the host lists but has not loaded still counts, so load it before you call the tracker unreachable. When no tracker is named, or the named one cannot be reached, use GitHub Issues through `gh` if it is authenticated and the repository has issues enabled. Run repository-scoped `gh` calls with `(cd "$workspace_root" && export GIT_DIR=$(jj git root) && gh ...)`. When neither works there is no sink: file nothing and return the findings.
 
 Check this once, when the first ticket is about to be filed.
 
@@ -19,7 +19,7 @@ Check this once, when the first ticket is about to be filed.
 - The finding's title, and what goes wrong in plain words. The reviewer's file under the review's `artifact_path` has the reason (`why_it_matters`) and evidence.
 - The suggested fix, when there is one.
 - Severity, confidence, and `file:line`. Set the tracker's own priority or label only when it already exists there.
-- A link to the PR that carries the change. Before a PR exists, give the branch and head commit, and add the PR link once it opens. A failed update never blocks shipping.
+- A link to the PR that carries the change. Before a PR exists, give the bookmark if any and the verified commit ID, and add the PR link once it opens. A failed update never blocks shipping.
 
 ## What to return
 

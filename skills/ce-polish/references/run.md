@@ -1,22 +1,24 @@
 # Prepare the live polish loop
 
-This reference owns checkout safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
+This reference owns workspace safety, server startup, reachability, and browser handoff. It does not own the user's iterative polish decisions.
 
 ## Resolve the workspace
 
-If the user named a PR or branch, first locate whether its branch is already checked out in a worktree. Enter that existing worktree when the harness can; if it cannot, report the blocker and stop. Only use the harness's checkout capability in the current workspace when no other worktree owns the target. With no argument, stay in the current checkout.
+Discover the absolute workspace root with `jj root`. Run all subsequent JJ commands from the absolute root of the workspace they act on, using `(cd "$workspace_root" && jj ...)`. If the user named a PR, resolve its source bookmark and exact head using the repo-scoped GitHub CLI from that root: `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh pr view <pr> ...)`. For a named branch, resolve its JJ bookmark and exact tip.
 
-Confirm the resulting branch is neither the repository's default branch nor detached. Report and stop when a safe feature-branch workspace cannot be reached; do not create another worktree behind the harness or move uncommitted user changes.
+Use `jj workspace list` and `jj log` to identify a registered workspace already working on that feature and verify its actual directory and working-copy ancestry. If it exists, switch the OpenCode session with `opencode.session.move` to its absolute root and recheck there; stop if it cannot be entered or verified. When no workspace owns the named feature, use `jj new <verified-feature-tip>` in the current workspace only after confirming its working copy is empty and there is no active feature work to displace. With no argument, stay in the current workspace.
+
+Confirm the workspace belongs to a verified feature, based on its bookmark or established feature ancestry, and that the working change is neither on the repository's default bookmark nor of unknown lineage. A normal JJ working-copy commit above a feature tip need not carry a bookmark itself. Stop if a safe feature workspace cannot be reached. Preserve existing user changes.
 
 ## Resolve the start command
 
 The commands below execute scripts bundled with this skill. For every self-contained shell call, set `SKILL_DIR` to the absolute directory containing the loaded `ce-polish` `SKILL.md`; shell state does not carry between calls.
 
-First inspect the repo-root launch configuration:
+First inspect the workspace-root launch configuration:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-bash "$SKILL_DIR/scripts/read-launch-json.sh"
+(cd "$workspace_root" && bash "$SKILL_DIR/scripts/read-launch-json.sh")
 ```
 
 Resolve one startup tuple: command, working directory, environment, and port. A selected launch configuration supplies every usable fact it declares: `runtimeExecutable` plus optional `runtimeArgs` form the command, `cwd` defaults to the repository root, `env` augments the inherited environment, and `port` must be numeric. Preserve those facts while resolving only what remains unknown. When all four facts are usable, the tuple is complete: skip classification, recipe loading, package-manager resolution, and port resolution, then continue to startup. Ambiguous declarations remain in disambiguation: show their names, ask the user to choose, and rerun with that name. Any operational failure or unresolved tuple fact blocks startup and must be reported.
@@ -48,7 +50,7 @@ Startup may proceed only when the tuple has a usable command, working directory,
 
 ## Start and hand off
 
-Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched in the background with the project's working directory and environment; that process becomes the selected instance. Keep its process or session handle, and write its output under a directory created with `mktemp -d "${TMPDIR:-/tmp}/ce-polish-XXXXXX"`.
+Inspect the chosen port and select exactly one intended server instance before handoff. Reuse a process already serving that port only when evidence identifies it as the intended project server. Only when no intended instance is selected may the resolved command be launched with OpenCode's background shell, using the project's working directory and environment; that process becomes the selected instance. Retain its process or session handle and write its output in a fresh private `ce-polish-XXXXXX` directory created with `mktemp -d` under `$workspace_root/.tmp/`. Create that parent if needed; reject a symlinked `.tmp` or any path that resolves outside the workspace.
 
 An occupied port that cannot be attributed to the intended project server remains an unresolved collision. Ask the user whether to stop that process, choose another port, or stop this run; never kill it or launch past it.
 

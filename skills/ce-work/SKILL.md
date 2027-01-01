@@ -29,13 +29,13 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
 ### Phase 1: Quick Start
 
-1. **Establish the workspace.** Before moving branches, editing, dispatching, or committing, read `references/workspace-setup.md`. It decides the checkout, branch, dirty files, and task setup. Never write without a writable canonical checkout, and never write on the real default branch unless the user explicitly directed that, in this session or as a standing instruction.
+1. **Establish the workspace.** Before starting changes, editing, dispatching, or committing, read `references/workspace-setup.md`. It determines the writable canonical JJ workspace, bookmark, dirty files, and task setup. Never move or publish the default bookmark without the user's explicit authorization.
 
    **Do not commit or publish anything the user did not offer.** When a unit needs a file that was already dirty, standalone mode asks once whether to include or exclude that file. Return-to-Caller Mode neither asks nor edits it; it returns blocked, naming the collision and how to recover.
 
 2. **Settle who writes the code.** This session writes it, directly or through subagents, unless the user or the project's active instructions assign implementation to another model or harness. A model named in the feature's own content is not an assignment.
 
-   When there is an assignment, the named model writes all the code, through whatever interface this host can reach it by, such as its CLI, and at the reasoning effort the user named, if any. Read the "Give each worker" list in `references/execution-strategy.md` and brief it with that, for one unit or for the whole plan. Check what it changed, send fixes back to it, and make the commits yourself. The rules here and in the references about inline work, worker models, and failed launches apply only to code this session writes.
+   When there is an assignment, use the authorized OpenCode-native agent or session and verify it can honor the assigned model and any requested reasoning effort. Read the worker briefing list in `references/execution-strategy.md`, verify the actual changes, send fixes back to the same worker, and make the canonical commits yourself. If the assignment names an external interface explicitly, use it only if available and authorized. An assignment does not grant permission to bypass OpenCode permissions.
 
    If the named model cannot run or cannot finish, do not write the code yourself or use a different model unless the assignment allows a fallback. Stop, and report what failed, what is already done, and how to resume. Say in the final report who wrote the code.
 
@@ -47,7 +47,7 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
 Before the first implementation write, including on the Trivial route, read `references/implementation-loop.md`. It decides what gets built, what proves it, and how each unit is committed.
 
-The commit rule from this file stays in force throughout: every implementation commit names only that unit's owned files. A bare `git commit` can absorb the user's pre-existing index, so it is forbidden.
+The commit rule from this file stays in force throughout: every implementation commit explicitly selects that unit's owned files. A bare `jj commit` includes the entire working-copy change and is forbidden.
 
 Keep going until every in-scope unit is done. A progress update does not end the run; stop before that only for a named blocker.
 

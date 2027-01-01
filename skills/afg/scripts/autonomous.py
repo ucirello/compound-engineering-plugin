@@ -16,8 +16,8 @@ Where a subcommand accepts --dry-run (check <subcommand> --help), it previews wi
 performing the requested action, but may still update run bookkeeping (for example,
 clean --dry-run renews the lease and records worktrees while removing nothing).
 
-Store: <main checkout>/.context/compound-engineering/afg/, shared by every
-linked worktree; a bare repository uses <git common dir>/compound-engineering/afg/.
+Store: <main checkout>/.context/afg/, shared by every
+linked JJ workspace.
   state.json    the run lease
   ledger.jsonl  append-only events: run, job, job-end, worker, worker-end, adopt, receipt, rule,
                 main-check, looked, blocked, chose, audit, flags,
@@ -34,6 +34,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import stat
@@ -52,6 +53,7 @@ except ImportError:
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import jj_ops as jj  # noqa: E402
 import contract  # noqa: E402  the files beside this one
 import page  # noqa: E402
 import upstream  # noqa: E402
@@ -146,7 +148,7 @@ TOKEN_HEX = 16
 # Changes a human always lands. Matched against old and new paths, lowercased.
 HARD_PATHS = [
     ("judge", rf"^(?:{re.escape(contract.PATH)}|{re.escape(contract.OLD)})$|^\.github/promises\.svg$"),
-    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|compound-engineering|claude|codex|cursor|agents|vscode|devcontainer)/"),
+    ("judge", r"(^|/)\.(github|gitlab|circleci|buildkite|husky|rocketclaw|claude|codex|cursor|agents|vscode|devcontainer)/"),
     ("judge", r"(^|/)(\.gitlab-ci\.ya?ml|\.travis\.yml|azure-pipelines\.ya?ml|bitbucket-pipelines\.ya?ml|jenkinsfile|appveyor\.yml|\.drone\.yml)$|(^|/)\.githooks/"),
     ("judge", r"(^|/)(karma\.conf\.[^/]+|\.mocharc[^/]*|\.eslintrc[^/]*|phpunit\.xml[^/]*|[^/]*\.workspace\.[^/]+|jest\.setup\.[^/]+|tsconfig[^/]*\.json|turbo\.json|nx\.json|build\.gradle[^/]*|\.swcrc|biome\.jsonc?)$"),
     ("judge", r"(^|/)(\.pnpmfile\.c?js|pnpm-workspace\.yaml|build\.rs|gradlew[^/]*|pom\.xml|noxfile\.py|cmakelists\.txt|taskfile\.ya?ml|deno\.jsonc?|\.?mise\.toml|\.envrc|\.cursorrules|claude\.local\.md|action\.ya?ml|\.releaserc[^/]*)$|(^|/)(\.yarn|\.cargo|\.mvn)/"),
@@ -224,19 +226,16 @@ def _env():
 
 def run(args, cwd=None, timeout=180):
     try:
-        p = subprocess.run(args, cwd=cwd, env=_env(), capture_output=True, timeout=timeout)
+        env = _env()
+        if args[0] == "gh":
+            cwd = jj.root(cwd)
+            env.update(jj.gh_env(cwd))
+        p = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=timeout)
         # Decoded here so a carriage return inside a line is kept, not turned into a line end.
         p.stdout, p.stderr = (x.decode("utf-8", "surrogateescape") for x in (p.stdout, p.stderr))
         return p
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Failure(f"{args[0]} could not run: {e}")
-
-
-def git(*args, cwd=None, check=True):
-    r = run(["git", *args], cwd=cwd)
-    if check and r.returncode != 0:
-        raise Failure(f"git {' '.join(args[:3])}: {r.stderr.strip()}")
-    return r
 
 
 def gh(*args):
@@ -276,10 +275,7 @@ def gh_list(repo, kind, number, what):
 
 class Repo:
     def __init__(self):
-        common = git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-        self.common = os.path.realpath(common)
-        first = git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[0].splitlines()
-        self.main = None if "bare" in first else os.path.realpath(first[0][len("worktree "):])
+        self.main = self.common = jj.main_root()
         self._gh = self._tip = self._login = self._up = self._onto = self._land_tip = None
         self.beginning = False
 
@@ -292,7 +288,7 @@ class Repo:
 
     def origin(self):
         """Origin's URL matched as (1: host, 2: owner/name), or None when it is not a repository URL."""
-        url = git("config", "--get", "remote.origin.url", check=False).stdout.strip()
+        url = jj.origin()
         return re.search(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", url)
 
     @property
@@ -341,29 +337,33 @@ class Repo:
         if self.onto == self.default:
             return self.policy_tip(fresh)
         if fresh or self._land_tip is None:
-            ref = f"refs/remotes/origin/{self.onto}"
-            git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{self.onto}:{ref}")
-            self._land_tip = git("rev-parse", ref).stdout.strip()
+            self._land_tip = jj.fetch(self.onto)
         return self._land_tip
 
     def policy_tip(self, fresh=False):
         """The tip of the default branch, where policy, the contract and maps are read."""
         if fresh or self._tip is None:
-            ref = f"refs/afg/parent/{self.default}" if self.upstream else f"refs/remotes/origin/{self.default}"
             kept = upstream.kept_tip(sys.modules[__name__], self) if self.upstream else None
             if kept:
                 self._tip = kept
-                return kept
-            if self.upstream:
-                upstream.plain(sys.modules[__name__], ref)
-            git("fetch", "--quiet", "--no-tags", self.upstream["parent_url"] if self.upstream else "origin", f"+refs/heads/{self.default}:{ref}")
-            self._tip = git("rev-parse", ref).stdout.strip()
+            elif self.upstream:
+                self._tip = jj.fetch(self.default, "afg-parent", url=self.upstream["parent_url"])
+            else:
+                self._tip = jj.fetch(self.default)
         return self._tip
 
     def fetch_pr(self, number, expected):
-        ref = f"refs/afg/pr-{number}"
-        git("fetch", "--quiet", "--no-tags", "origin", f"+refs/pull/{number}/head:{ref}")
-        got = git("rev-parse", ref).stdout.strip()
+        if jj.revision(expected, check=False) == expected:
+            return
+        pr = gh_json("api", f"repos/{self.name}/pulls/{number}")
+        source = pr["head"]
+        if source["sha"] != expected or not source.get("repo") or not source.get("ref"):
+            raise Failure("cannot verify a fetchable source for the expected PR head")
+        source_repo = source["repo"]
+        if source_repo["full_name"].lower() == self.name.lower() and not self.upstream:
+            got = jj.fetch(source["ref"])
+        else:
+            got = jj.fetch(source["ref"], f"afg-pr-{source_repo['id']}", url=source_repo["clone_url"])
         if got != expected:
             raise Failure(f"fetched head {got[:12]} is not {expected[:12]}")
 
@@ -535,12 +535,12 @@ def load_policy(repo):
     global ONTO
     ONTO, repo._onto = None, repo.default
     tip = repo.policy_tip()
-    path = ".compound-engineering/config.yaml"
-    listed = git("ls-tree", "--full-tree", "--name-only", tip, "--", path).stdout.strip()
-    team_text = git("show", f"{tip}:{path}").stdout if listed else ""
+    path = ".rocketclaw/config.yaml"
+    listed = jj.files(tip, [path])
+    team_text = jj.show(tip, path) if listed else ""
     local_text = ""
     if repo.main:
-        local = os.path.join(repo.main, ".compound-engineering", "config.local.yaml")
+        local = os.path.join(repo.main, ".rocketclaw", "config.local.yaml")
         if os.path.isfile(local):
             with open(local, encoding="utf-8") as f:
                 local_text = f.read()
@@ -587,11 +587,13 @@ def load_policy(repo):
     def at_tip(name):
         if modes.get(name, "100644") not in ("100644", "100755"):
             raise contract.Unsound(f"{name} is a link or a folder")
-        return git("show", f"{tip}:{name}").stdout if name in modes else None
+        return jj.show(tip, name) if name in modes else None
     try:
         # One listing for both names: {path: mode} of those the tip holds at its root.
-        listed = git("ls-tree", "--full-tree", tip, "--", contract.OLD, contract.PATH).stdout.splitlines()
-        modes = {row.split("\t", 1)[1]: row.split()[0] for row in listed}
+        modes = {}
+        for name, kind, executable in jj.files(tip, [contract.OLD, contract.PATH]):
+            top = name.split("/")[0]
+            modes[top] = jj.mode(kind, executable) if name == top else "directory"
         p["contract"] = contract.contract_of(at_tip)
     except (contract.Unsound, UnicodeError) as e:
         # A contract that says something this cannot read permits nothing.
@@ -670,10 +672,10 @@ def gap_denial(a, repo, policy):
     if not path:
         return (["gap-without-map"], {}) if a.gap else None
     try:
-        entry = git("ls-tree", "--full-tree", repo.policy_tip(), "--", path).stdout.split()
-        if not entry or entry[0] not in ("100644", "100755"):
+        entry = jj.files(repo.policy_tip(), [path])
+        if len(entry) != 1 or entry[0][:2] != (path, "file"):
             raise contract.Unsound("it is not a file on the default branch")
-        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(git("show", f"{repo.policy_tip()}:{path}").stdout))]
+        open_now = [g["id"] for g in contract.open_gaps(contract.read_map(jj.show(repo.policy_tip(), path)))]
     except (contract.Unsound, UnicodeError) as e:
         return ["map-unreadable"], {"map": path, "detail": str(e)}
     if a.gap in open_now:
@@ -707,7 +709,7 @@ def level_for(policy, motion, author, landed):
 
 def store_dir(repo, create=True):
     base = repo.main or repo.common
-    parts = ([".context"] if repo.main else []) + ["compound-engineering", "afg"]
+    parts = [".context", "afg"]
     path = base
     for part in parts:
         path = os.path.join(path, part)
@@ -752,7 +754,7 @@ def read_state(repo):
 
 def write_state(repo, state):
     d = store_dir(repo)
-    fd, tmp = tempfile.mkstemp(dir=d)
+    fd, tmp = tempfile.mkstemp(dir=jj.scratch(jj.root(d)))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             json.dump(state, f)
@@ -824,7 +826,9 @@ def machine_turn(repo, token, seconds, alone=False):
     """
     if fcntl is None or not hasattr(os, "getuid"):
         raise Failure("file locking is unavailable")
-    path = os.path.join(os.environ.get("AFG_TURN_DIR") or "/tmp", f"afg-line-{os.getuid()}.lock")
+    turn_dir = os.environ.get("AFG_TURN_DIR") or os.path.join(os.environ.get("ROCKETCLAW_HOME", os.path.expanduser("~/.rocketclaw")), "afg")
+    os.makedirs(turn_dir, mode=0o700, exist_ok=True)
+    path = os.path.join(turn_dir, f"afg-line-{os.getuid()}.lock")
     more, fd, ticket = [], os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0), 0o600), None
     try:
         if os.fstat(fd).st_uid != os.getuid():
@@ -1102,13 +1106,10 @@ def joined_work(rows, merges, subjects, cwd=None):
         joined = adoption.get("joined")
         if joined is None:
             # Early ledgers predate joined. The commit header also works in a shallow clone.
-            obj = git("cat-file", "commit", sha, cwd=cwd, check=False)
-            if obj.returncode:
+            if not jj.revision(sha, cwd=cwd, check=False):
                 unreadable.add(sha)
                 continue
-            header = obj.stdout.partition("\n\n")[0]
-            parents = [line[7:] for line in header.splitlines() if line.startswith("parent ")]
-            joined = parents[1:]
+            joined = jj.parents(sha, cwd=cwd)[1:]
         elif not isinstance(joined, dict):
             raise Failure("ledger contains unreadable joined commits")
         included.update(same_job.intersection(joined))
@@ -1138,11 +1139,13 @@ def landed_count(repo, rows, motion):
     ours = {r.get("merge_sha") for r in lands}
     numbers = {r["pr"] for r in lands if r.get("pr")}
     merges = {r["sha"] for r in lands if r.get("sha") and r.get("by") == "script"}
-    log = git("log", "-i", "--extended-regexp", "--grep=reverts? (commit |[A-Za-z0-9_./-]*#)", "--format=%cI%x00%B%x01",
-              *dict.fromkeys((repo.tip(), repo.policy_tip()))).stdout
+    log = jj.log(f"::({repo.tip()} | {repo.policy_tip()})",
+                 'committer.timestamp().format("%Y-%m-%dT%H:%M:%S%:z") ++ "\\0" ++ description ++ "\\x01"')
     possible = []
     for entry in filter(None, (e.strip("\n") for e in log.split("\x01"))):
         when, _, body = entry.partition("\x00")
+        if not re.search(r"reverts? (commit |[A-Za-z0-9_./-]*#)", body, re.I):
+            continue
         at = parse_iso(when)
         if last and at <= last:
             continue
@@ -1223,11 +1226,11 @@ def uncovered(repo, sha, onto, ignored):
                 for f in flows["workflows"]):
             return False
         # A long pull request can hold the whole lookback, so the landing branch's own recent commits count too.
-        fork = git("merge-base", sha, repo.tip()).stdout.strip()
-        earlier = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", sha).stdout.split()[1:]
-        base = git("rev-list", "--first-parent", f"--max-count={UNCOVERED_LOOKBACK + 1}", fork).stdout.split()
+        fork = jj.merge_base(sha, repo.tip())
+        earlier = jj.log(f"first_ancestors({sha}) ~ root()", limit=UNCOVERED_LOOKBACK + 1).split()[1:]
+        base = jj.log(f"first_ancestors({fork}) ~ root()", limit=UNCOVERED_LOOKBACK + 1).split()
         # A shallow clone hides the history an outside service may have reported on.
-        if min(len(earlier), len(base) - 1) < UNCOVERED_LOOKBACK and git("rev-parse", "--is-shallow-repository").stdout.strip() == "true":
+        if min(len(earlier), len(base) - 1) < UNCOVERED_LOOKBACK and os.path.exists(os.path.join(jj.gh_env()["GIT_DIR"], "shallow")):
             return False
         for commit in dict.fromkeys(c for c in earlier + base if c != sha):
             signals = ci_signals(repo, commit, onto, ignored)
@@ -1359,18 +1362,14 @@ def guards_of(facts):
 
 def diff_facts(repo, base, head, policy=None):
     """Files changed from the merge base, and every hard limit the change matches."""
-    mb = git("merge-base", base, head).stdout.strip()
+    mb = jj.merge_base(base, head)
     hits, files, touched, manifests = [], set(), set(), []
-    raw = git("diff", "--raw", "--no-abbrev", "-M", "-z", mb, head).stdout.split("\0")
-    i = 0
-    while i < len(raw) and raw[i]:
-        old_mode, new_mode, _, _, status = raw[i].lstrip(":").split(" ")
-        paths = raw[i + 1:i + (3 if status[0] in "RC" else 2)]
-        i += 1 + len(paths)
+    for status, old, new, old_mode, new_mode in jj.entries(mb, head):
+        paths = list(dict.fromkeys(path for path in (old, new) if path))
         files.add(paths[-1])
         touched |= set(paths)
         for mode in (old_mode, new_mode):
-            if mode in ("120000", "160000"):
+            if mode not in ("000000", "100644", "100755"):
                 hits.append(f"unclassified:{paths[-1]}")
         if old_mode != new_mode and "000000" not in (old_mode, new_mode):
             hits.append(f"unclassified:{paths[-1]}")
@@ -1393,12 +1392,10 @@ def diff_facts(repo, base, head, policy=None):
                     mine = [n for n in mine if n != "judge"] + \
                         [n for n, pat in HARD_PATHS if n == "judge" and around and re.search(pat, around)]
                 hits += [f"{name}:{p}" for name in mine]
-    for row in git("diff", "--numstat", "--no-renames", "-z", mb, head).stdout.split("\0"):
-        added, _, rest = row.partition("\t")
-        removed, _, name = rest.partition("\t")
-        if added == "-":
+    for name, added, removed in jj.numstat(mb, head):
+        if added is None:
             hits.append("unclassified:binary change")
-        elif name and TEST_FILE.search(name.lower()) and int(removed) > int(added):
+        elif TEST_FILE.search(name.lower()) and removed > added:
             # Tests judge the change; a person decides to have fewer of them. Imports, comments and blank lines are not tests.
             counted = [s for s, t in changed_lines(mb, head, name) if not NOT_A_TEST.search(t)]
             if counted.count("-") > counted.count("+"):
@@ -1413,9 +1410,9 @@ def diff_facts(repo, base, head, policy=None):
         if LOCKFILE.search(p.lower()):
             lines = changed_lines(mb, head, p)
             if p.lower().endswith("gemfile.lock"):
-                major = major or gem_major(git("show", f"{mb}:{p}", check=False).stdout, git("show", f"{head}:{p}", check=False).stdout)
+                major = major or gem_major(jj.show(mb, p, check=False), jj.show(head, p, check=False))
             elif p.lower().endswith("package-lock.json"):
-                was, will = (git("show", f"{x}:{p}", check=False).stdout for x in (mb, head))
+                was, will = (jj.show(x, p, check=False) for x in (mb, head))
                 verdict = npm_change(was, will)
                 major = major or verdict == "major"
                 if verdict == "source":
@@ -1436,7 +1433,7 @@ def diff_facts(repo, base, head, policy=None):
                      if any(n == "data-deletion" and re.search(pat, text, re.I) for n, pat in HARD_LINES)]
     hits += judge_hits(policy or {}, touched)
     if re.search(r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^(skip-checks|release-as):",
-                 git("log", "--format=%B", f"{mb}..{head}").stdout, re.I | re.M):
+                 jj.log(f"{mb}..{head}", 'description ++ "\\n"'), re.I | re.M):
         hits.append("release:commit message")
     dependencies = bool(files) and all(MANIFEST.search(f.lower()) or LOCKFILE.search(f.lower()) for f in files)
     return {"merge_base": mb, "files": len(files), "hard": sorted(set(hits)), "major": major,
@@ -1447,20 +1444,7 @@ def only_grows(base, head, path):
     return not any(s == "-" for s, _ in changed_lines(base, head, path))
 
 
-def changed_lines(base, head, path=None):
-    """[(sign, text)] for every changed line. File headers end at the first hunk."""
-    args = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, head]
-    if path is not None:
-        args += ["--", f":(top,literal){path}"]
-    out, in_hunk = [], False
-    for line in git(*args).stdout.split("\n"):
-        if line.startswith("diff --git "):
-            in_hunk = False
-        elif line.startswith("@@"):
-            in_hunk = True
-        elif in_hunk and line[:1] in ("+", "-"):
-            out.append((line[0], line[1:]))
-    return out
+changed_lines = jj.changed_lines
 
 
 def major_pair(x, y):
@@ -1653,9 +1637,23 @@ def receipt(rows, subject, head, base, kind, **match):
 
 def change_of(base, head):
     """The exact change: each path with the content it had and has. The same only on files nobody else touched."""
-    mb = git("merge-base", base, head).stdout.strip()
-    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", mb, head).stdout
-    return hashlib.sha256(raw.encode("utf-8", "surrogateescape")).hexdigest() if raw else None
+    mb = jj.merge_base(base, head)
+
+    def content(revision, path, mode):
+        if mode in ("100644", "100755"):
+            return jj.show(revision, path)
+        if mode == "120000":
+            return jj.link_target(revision, path)
+        if mode != "000000":
+            raise Failure(f"cannot fingerprint {path} at {revision}")
+        return None
+
+    records = []
+    for status, old, new, old_mode, new_mode in jj.entries(mb, head):
+        before = content(mb, old, old_mode)
+        after = content(head, new, new_mode)
+        records.append((status, old, new, old_mode, new_mode, before, after))
+    return hashlib.sha256(json.dumps(records).encode()).hexdigest() if records else None
 
 
 def carried_review(rows, subject, head, base):
@@ -1671,12 +1669,13 @@ def carried_review_on(rows, subject, head, base, onto):
                  and r.get("onto") == onto), None)
     if not last or not last.get("ok") or not last.get("change") or last["change"] != change_of(base, head):
         return None
-    if git("merge-base", "--is-ancestor", last["from"], base, check=False).returncode != 0:
+    if not jj.ancestor(last["from"], base):
         return None
-    mb = git("merge-base", base, head).stdout.strip()
-    folders = {os.path.dirname(n) for n in git("diff", "--name-only", "--no-renames", "-z", mb, head).stdout.split("\0") if n}
+    mb = jj.merge_base(base, head)
+    folders = {os.path.dirname(n) for n in jj.names(mb, head) if n}
     # Every commit between, so a change and its revert both count.
-    moved = git("log", "--no-show-signature", "--format=", "--name-only", "--no-renames", "-m", "-z", f"{last['from']}..{base}").stdout.split("\0")
+    moved = {name for commit in jj.log(f"{last['from']}..{base}").split()
+             for parent in jj.parents(commit) for name in jj.names(parent, commit)}
     def near(n):
         at = os.path.dirname(n)
         return at in folders or any(f and at.startswith(f + "/") for f in folders)
@@ -1830,7 +1829,7 @@ def gate(repo, policy, rows, number):
         # Something passed, but nothing that also judges the default branch.
         reasons.append("checks-unrelated")
     reasons += main_reasons(repo, motion, job, passed, state)
-    if git("merge-base", "--is-ancestor", base, head, check=False).returncode != 0:
+    if not jj.ancestor(base, head):
         reasons.append("behind")
     stopped = stops(policy, facts, trust == "own")
     if stopped:
@@ -1871,9 +1870,10 @@ def branch_tip(repo, branch, tips):
         elif branch == ONTO:
             tips[branch] = repo.tip(fresh=True)
         elif TARGET.fullmatch(branch):
-            ref = f"refs/afg/onto/{branch}"
-            got = git("fetch", "--quiet", "--no-tags", "origin", f"+refs/heads/{branch}:{ref}", check=False).returncode == 0
-            tips[branch] = git("rev-parse", ref).stdout.strip() if got else None
+            try:
+                tips[branch] = jj.fetch(branch)
+            except OSError:
+                tips[branch] = None
         else:
             tips[branch] = None
     return tips[branch]
@@ -1902,7 +1902,7 @@ def settle(repo, rows):
 
     def on_branch(sha, branch):
         at = branch_tip(repo, branch, tips)
-        return bool(at) and git("merge-base", "--is-ancestor", sha, at, check=False).returncode == 0
+        return bool(at) and jj.ancestor(sha, at)
 
     reached = {sha for sha in (intents.keys() | adoptions.keys()) - landed if on_branch(sha, rows_of[sha].get("onto"))}
     included = joined_work(rows, confirmed | (reached & intents.keys()), reached)
@@ -2006,7 +2006,7 @@ def cmd_begin(a, repo):
             return emit({"token": None, "mode": "blocked", "item": held["item"], "why": held["why"], "recommend": held["recommend"], "tell_owner": first})
         under_allowance = allowance(repo) is not None
         write_state(repo, {"token": token, "at": iso(now()), "began": iso(now()),
-                           "worktree": git("rev-parse", "--show-toplevel", check=False).stdout.strip(), **(upstream.keep(repo) if repo.upstream else {})})
+                           "worktree": jj.root(), **(upstream.keep(repo) if repo.upstream else {})})
         try:
             append(repo, "run", token_hash=hashlib.sha256(token.encode()).hexdigest()[:12], reclaimed=reclaimed, under_allowance=under_allowance)
         except (Failure, OSError):
@@ -2017,26 +2017,29 @@ def cmd_begin(a, repo):
 
 
 def worktrees():
-    for block in git("worktree", "list", "--porcelain").stdout.strip().split("\n\n")[1:]:
-        yield dict(x.partition(" ")[::2] for x in block.splitlines())
+    main = jj.main_root()
+    for name, path, head, parents, empty in jj.workspaces():
+        if path != main:
+            target = parents if empty == "true" and len(parents.split()) == 1 else head
+            yield {"worktree": path, "HEAD": target, "name": name}
 
 
 def holders(sha, base):
     """What holds this commit now. For a merge, also what holds the branch it joins, which is where the work was done."""
     # Anyone's new worktree sits on what the default branch already has.
-    joined = [p for p in git("rev-list", "--parents", "-n", "1", sha).stdout.split()[2:]
-              if git("merge-base", "--is-ancestor", p, base, check=False).returncode == 1]
+    joined = [p for p in jj.parents(sha)[1:]
+              if not jj.ancestor(p, base)]
     return {**held_by(sha), "joined": {p: held_by(p) for p in joined}}
 
 
 def held_by(sha):
-    refs = [x.split(" ")[0] for x in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines()
-            if x.endswith(" " + sha)]
-    return {"trees": [w["worktree"] for w in worktrees() if w.get("HEAD") == sha], "refs": refs}
+    # Workspace adoption carries an explicit run/job identity; arbitrary bookmarks are not owned.
+    trees = [w["worktree"] for w in worktrees() if w["HEAD"] == sha]
+    return {"trees": trees, "refs": []}
 
 
 def cmd_clean(a, repo):
-    """Remove what landed work left behind here. Uncommitted work, parked branches and other people's worktrees stay."""
+    """Remove recorded workspaces for landed work, and old saved test logs."""
     with locked(repo):
         require_lease(repo, a.token)
     note_worktrees(repo)
@@ -2047,30 +2050,21 @@ def cmd_clean(a, repo):
     ours = {(p, r["sha"]) for r in mine for p in r.get("trees", []) + r.get("refs", [])}
     ours |= {(p, sha) for r in mine for sha, h in r.get("joined", {}).items() if sha not in kept for p in h["trees"] + h["refs"]}
     paths, left, here = [], [], os.path.realpath(os.getcwd())
-    in_use = set()
-    for lines in list(worktrees()):
-        tree, head = lines["worktree"], lines.get("HEAD", "")
-        # An active check can hold the adopted SHA. Only its creator cleans up its checkout.
-        if re.match(r"afg-(test|check|guard)-", os.path.basename(os.path.dirname(tree))):
-            in_use.add(lines.get("branch"))
+    for workspace in worktrees():
+        tree, head = workspace["worktree"], workspace["HEAD"]
+        if (tree, head) not in ours or (here + os.sep).startswith(tree + os.sep):
             continue
-        if (tree, head) in ours and "locked" not in lines and not (here + os.sep).startswith(os.path.realpath(tree) + os.sep):
-            # Without --force, git itself refuses a tree with changed or untracked files.
-            if not a.dry_run and git("worktree", "remove", tree, check=False).returncode != 0:
-                left.append({"worktree": tree, "head": head})
-                in_use.add(lines.get("branch"))
+        # A recorded adoption alone is not proof that this run created the directory.
+        if not jj.ancestor(head, tip) or not disposable_job_workspace(tree, workspace["name"], head, rows):
+            left.append({"worktree": tree, "head": head})
+            continue
+        if not a.dry_run:
+            try:
+                jj.remove_workspace(repo.main, tree, directory_id(tree))
+            except OSError as error:
+                left.append({"worktree": tree, "head": head, "error": str(error)})
                 continue
-            paths.append(tree)
-        else:
-            in_use.add(lines.get("branch"))
-    for row in git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").stdout.splitlines():
-        ref, sha = row.split(" ")
-        if (ref, sha) not in ours or ref in in_use or ref in (f"refs/heads/{repo.default}", f"refs/heads/{repo.onto}"):
-            continue
-        if not a.dry_run and git("update-ref", "-d", ref, sha, check=False).returncode != 0:
-            left.append({"branch": ref, "head": sha})
-            continue
-        paths.append(ref)
+        paths.append(tree)
     store = store_dir(repo)
     for name in os.listdir(store):
         path = os.path.join(store, name)
@@ -2080,7 +2074,6 @@ def cmd_clean(a, repo):
             paths.append(path)
     if a.dry_run:
         return emit({"candidates": paths, "removed": [], "left": left, "tip": tip})
-    git("worktree", "prune", check=False)
     return emit({"removed": paths, "left": left, "tip": tip})
 
 
@@ -2529,10 +2522,11 @@ def cmd_worker_end(a, repo):
 def local_commits_own(repo, sha, beside=(), base=None):
     """A local commit on top of the tip, or of an earlier one, made by this account and published by nobody."""
     base = base or repo.tip()
-    if git("merge-base", "--is-ancestor", base, sha, check=False).returncode != 0 or sha == base:
+    if not jj.ancestor(base, sha) or sha == base:
         return False
-    me = git("config", "user.email").stdout.strip().lower()
-    lines = git("log", "--format=%H %ae %ce", f"{base}..{sha}", *[f"^{x}" for x in beside]).stdout.lower().split("\n")
+    me = jj.call("config", "get", "user.email").stdout.strip().lower()
+    lines = jj.log(f"({base}..{sha})" + "".join(f" ~ ::({x})" for x in beside),
+                   'commit_id ++ " " ++ author.email() ++ " " ++ committer.email() ++ "\\n"').lower().splitlines()
     commits = [x.split(" ") for x in lines if x]
     if not me or not commits or any(c[1:] != [me, me] for c in commits):
         return False
@@ -2591,8 +2585,7 @@ def cmd_adopt(a, repo):
             return deny("job-missing")
         mine = [r for r in rows if r["event"] == "adopt" and r["job"] == a.job]
         callees = CALLEES.get(job["motion"], ["lfg"])
-        named = {f"compound-engineering:{c}": c for c in callees}
-        via = sorted({named.get(v, v) for v in a.via})
+        via = sorted(set(a.via))
         if not mine and not set(via) & set(callees):
             # Asked once per job: a later head is a fix or a rebase of the same work.
             return deny("callee-missing", callees=callees)
@@ -2629,9 +2622,9 @@ def subject_of(a, repo, policy, rows):
 def on_earlier_tip(repo, sha):
     """Whether this is an own commit on a point of the default branch that its tip has moved past."""
     tip = repo.tip()
-    if git("merge-base", "--is-ancestor", tip, sha, check=False).returncode == 0:
+    if jj.ancestor(tip, sha):
         return False
-    base = git("merge-base", tip, sha, check=False).stdout.strip()
+    base = jj.revision(f"heads(::{tip} & ::{sha})", check=False)
     return bool(base) and local_commits_own(repo, sha, base=base)
 
 
@@ -2648,19 +2641,113 @@ def is_own(a, repo, policy, rows):
 
 
 def short_temp_dir(prefix):
-    """Put check temp dirs under /tmp when the caller's temp path would make TMPDIR too long for UNIX sockets."""
-    if os.name == "posix" and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK | os.X_OK) \
-            and len(os.path.join(tempfile.gettempdir(), prefix + "XXXXXXXX", "t")) > 36:
-        try:
-            return tempfile.mkdtemp(prefix=prefix, dir="/tmp")
-        except OSError:
-            pass
-    return tempfile.mkdtemp(prefix=prefix)
+    return tempfile.mkdtemp(prefix=prefix, dir=jj.scratch(jj.root()))
+
+
+def directory_id(path):
+    info = os.stat(path, follow_symlinks=False)
+    return info.st_dev, info.st_ino
+
+
+def disposable_job_workspace(tree, name, head, rows):
+    saved = next((row for row in reversed(rows) if row["event"] == "job-workspace"
+                  and row["path"] == tree and row["name"] == name), None)
+    if not saved or not any(row["event"] == "adopt" and row["job"] == saved["job"]
+                            and row.get("sha") == head for row in rows):
+        return False
+    if os.path.islink(tree) or not os.path.isdir(tree) or list(directory_id(tree)) != saved["identity"]:
+        return False
+    if not still_at(tree, head):
+        return False
+    # Anything outside the exact integrated tree may be user data or evidence.
+    tracked = {name for name, _, _ in jj.files(head, cwd=tree)}
+    for folder, dirs, files in os.walk(tree, followlinks=False):
+        if folder == tree and ".jj" in dirs:
+            dirs.remove(".jj")
+        for item in files + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
+            path = os.path.relpath(os.path.join(folder, item), tree)
+            if path != ".git" and path not in tracked:
+                return False
+    return True
+
+
+def cmd_job_workspace(a, repo):
+    """Create a job's colocated workspace and record the exact directory we own."""
+    with locked(repo):
+        require_lease(repo, a.token)
+        rows = ledger(repo)
+        job = job_of(rows, a.job)
+        if not job:
+            return deny("job-missing")
+        previous = next((row for row in reversed(rows) if row["event"] == "job-workspace"
+                         and row["job"] == a.job), None)
+        if previous:
+            path = previous["path"]
+            if not any(name == previous["name"] and location == path
+                       for name, location, *_ in jj.workspaces()) or os.path.islink(path) \
+                    or list(directory_id(path)) != previous["identity"]:
+                return deny("workspace-identity-changed")
+            jj.verify_colocation(path)
+            return emit(previous)
+        if not SHA.fullmatch(a.base):
+            return deny("base-invalid")
+        if a.base != repo.tip():
+            origin = job.get("origin", "")
+            if not re.fullmatch(r"pr:[0-9]+", origin):
+                return deny("base-invalid")
+            number = int(origin.split(":")[1])
+            pr = pr_view(repo, number)
+            trust, _, _ = author_facts(repo, load_policy(repo), rows, pr)
+            if pr["headRefOid"] != a.base or trust not in ("own", "trusted"):
+                return deny("base-invalid")
+            repo.fetch_pr(number, a.base)
+        if jj.revision(a.base) != a.base:
+            return deny("base-invalid")
+        slug = re.sub(r"[^a-z0-9]+", "-", a.name.lower()).strip("-")
+        slug = re.sub(r"^\d{8}-", "", slug).strip("-")
+        if not slug:
+            return deny("workspace-name-empty")
+        stem = f"{datetime.now():%Y%m%d}-{slug}"
+        parent = os.path.join(repo.main, ".tmp", "workspaces")
+        for directory in (os.path.dirname(parent), parent):
+            if os.path.islink(directory):
+                return deny("workspace-parent-is-link")
+            os.makedirs(directory, mode=0o700, exist_ok=True)
+        registered = {name for name, *_ in jj.workspaces()}
+        name, i = stem, 1
+        while name in registered or os.path.lexists(os.path.join(parent, name)):
+            i += 1
+            name = f"{stem}-{i}"
+        path = os.path.join(parent, name)
+        jj.add_workspace(repo.main, path, a.base)
+        record = dict(job=a.job, name=name, path=path, identity=list(directory_id(path)), base=a.base)
+        append(repo, "job-workspace", **record)
+        return emit(record)
+
+
+def new_check_workspace(repo, tmp, head):
+    # The unique scratch parent already belongs to this check. Its workspace name also remains unique.
+    tree = os.path.join(tmp, os.path.basename(tmp))
+    jj.add_workspace(repo.main, tree, head)
+    return tree, directory_id(tree)
+
+
+def finish_check_workspace(repo, tmp, tree, identity):
+    if tree and identity:
+        jj.remove_workspace(repo.main, tree, identity)
+    elif os.listdir(tmp):
+        raise Failure(f"workspace creation incomplete; retained evidence at {tmp}")
+    shutil.rmtree(tmp)
+
+
+def replay_check_workspace(repo, tmp, tree, identity, head):
+    jj.remove_workspace(repo.main, tree, identity)
+    return new_check_workspace(repo, tmp, head)
 
 
 def scrubbed_env(tmp):
     env = {k: v for k, v in os.environ.items()
-           if not re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|^GH_|^GITHUB_|^SSH_", k, re.I)
+           if not re.search(r"TOKEN|SECRET|PASSWORD|CREDENTIAL|API_?KEY|^GH_|^GITHUB_|^SSH_|^GIT_DIR$|^GIT_COMMON_DIR$|^GIT_WORK_TREE$", k, re.I)
            # Nor anything that could point a test at a service in use or at its environment.
            and not re.search(r"DATABASE|REDIS|MONGO|(^|_)(DB|DSN)(_|$)|^PG[A-Z]+$|^MYSQL_|^(RAILS|RACK|NODE|APP)_ENV$|_(URL|URI)$", k, re.I)}
     subtmp = os.path.join(tmp, "t")
@@ -2672,11 +2759,8 @@ def scrubbed_env(tmp):
 
 def still_at(tree, head):
     """The checked-out files are still exactly the commit under test."""
-    at = git("rev-parse", "HEAD", cwd=tree, check=False).stdout.strip()
-    hidden = git("ls-files", "-v", cwd=tree, check=False).stdout
-    dirty = git("status", "--porcelain", "--untracked-files=no", cwd=tree, check=False)
-    return at == head and dirty.returncode == 0 and not dirty.stdout.strip() \
-        and not any(x[:1].islower() or x[:1] == "S" for x in hidden.split("\n") if x)
+    jj.call("status", "--config", 'snapshot.auto-track="none()"', cwd=tree, snapshot=True)
+    return jj.parents("@", cwd=tree) == [head] and not jj.entries(head, "@", cwd=tree)
 
 
 def kill_group(proc):
@@ -2688,25 +2772,83 @@ def kill_group(proc):
     proc.wait()
 
 
-def prepare_check_retry(tree, head, env, deadline, out):
-    """Earlier checks may install dependencies, so retry the full sequence from a clean tree."""
+def prepare_check_retry(repo, tmp, tree, identity, head, deadline):
+    """Earlier checks may install dependencies; a retry gets a fresh verified workspace."""
     calm = min(deadline, time.monotonic() + 600)
     while time.monotonic() < calm and not machine_calm():
         time.sleep(min(5, max(0, calm - time.monotonic())))
-    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        try:
-            result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                    env=env, capture_output=True, text=True, timeout=remaining)
-        except subprocess.TimeoutExpired:
-            out.write(b"Could not prepare check retry: deadline exceeded.\n")
-            return False
-        if result.returncode:
-            out.write(f"Could not prepare check retry: {result.stderr.strip()}\n".encode())
-            return False
-    return True
+    if time.monotonic() >= deadline:
+        return None
+    return replay_check_workspace(repo, tmp, tree, identity, head)
+
+
+def patch_risk(patch, tree, head):
+    """Accept only plain file hunks in the disposable probe workspace."""
+    tracked = {name: kind for name, kind, _ in jj.files(head, cwd=tree)}
+
+    def check_path(name):
+        if name == "/dev/null":
+            return None
+        path = name[2:]
+        if not name.startswith(("a/", "b/")) or not path or any(
+                part in ("", ".", "..", ".git", ".jj") for part in path.split("/")):
+            return "probe-does-not-apply"
+        if tracked.get(path, "file") != "file" or os.path.realpath(os.path.join(tree, path)) != os.path.join(tree, path):
+            return "probe-changes-a-mode"
+        return None
+
+    lines = iter(patch.splitlines())
+    current = next(lines, None)
+    paths = 0
+    while current is not None:
+        if current.startswith(("old mode ", "new mode ", "rename ", "copy ", "GIT binary patch")):
+            return "probe-changes-a-mode"
+        if current.startswith("new file mode ") and current != "new file mode 100644":
+            return "probe-changes-a-mode"
+        if current.startswith(("--- ", "+++ ")):
+            name = current[4:].split("\t", 1)[0]
+            if name.startswith('"'):
+                try:
+                    name, = shlex.split(name)
+                except ValueError:
+                    return "probe-does-not-apply"
+            if reason := check_path(name):
+                return reason
+            paths += name != "/dev/null"
+        elif current.startswith("diff --git "):
+            header = current[len("diff --git "):]
+            try:
+                names = shlex.split(header)
+            except ValueError:
+                return "probe-does-not-apply"
+            if len(names) != 2:
+                # Native output may leave spaces unquoted in an unchanged path.
+                pair = re.fullmatch(r"a/(.+) b/\1", header)
+                if not pair:
+                    return "probe-does-not-apply"
+                names = ["a/" + pair[1], "b/" + pair[1]]
+            for name in names:
+                if reason := check_path(name):
+                    return reason
+        elif current.startswith("@@ "):
+            hunk = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", current)
+            if not hunk:
+                return "probe-does-not-apply"
+            old, new = (1 if value is None else int(value) for value in hunk.groups())
+            while old or new:
+                line = next(lines, "")
+                if line.startswith("\\ No newline at end of file"):
+                    continue
+                if line[:1] not in (" ", "+", "-"):
+                    return "probe-does-not-apply"
+                old -= line[0] in " -"
+                new -= line[0] in " +"
+                if old < 0 or new < 0:
+                    return "probe-does-not-apply"
+        elif current and not current.startswith(("index ", "new file mode ", "deleted file mode ", "\\ No newline at end of file")):
+            return "probe-does-not-apply"
+        current = next(lines, None)
+    return None if paths else "probe-does-not-apply"
 
 
 def cmd_test(a, repo):
@@ -2742,23 +2884,23 @@ def cmd_test(a, repo):
             # Nothing tested on the old tip could land.
             return deny("base-moved", base=base)
         tmp = short_temp_dir("afg-test-")
-        tree, log, proc, code = os.path.join(tmp, "tree"), os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
+        tree, identity, log, proc, code = None, None, os.path.join(store_dir(repo), f"test-{head[:12]}.log"), None, "interrupted"
         ran = []
         for sig in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, interrupted)
         try:
+            tree, identity = new_check_workspace(repo, tmp, head)
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
             print(f"log: {log}", file=sys.stderr, flush=True)
             with open(log, "wb") as out:
                 deadline = time.monotonic() + a.timeout
                 first = []
                 for attempt in (1, 2):
-                    if attempt == 2 and not prepare_check_retry(tree, head, env, deadline, out):
-                        break
+                    if attempt == 2:
+                        retry = prepare_check_retry(repo, tmp, tree, identity, head, deadline)
+                        if retry is None:
+                            break
+                        tree, identity = retry
                     for index, command in enumerate(commands):
                         start = out.tell()
                         if time.monotonic() >= deadline:
@@ -2803,8 +2945,7 @@ def cmd_test(a, repo):
         finally:
             if proc is not None:
                 kill_group(proc)
-            git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-            shutil.rmtree(tmp, ignore_errors=True)
+            finish_check_workspace(repo, tmp, tree, identity)
     with locked(repo):
         require_lease(repo, a.token)
         append(repo, "receipt", kind="test", subject=subject, head=head, base=base, ok=code == 0, exit=code,
@@ -2870,30 +3011,20 @@ def cmd_check(a, repo):
         with locked(repo):
             require_lease(repo, a.token)
     head, tmp, proc, ran, replayed = repo.tip(), short_temp_dir("afg-check-"), None, [], False
-    tree, log = os.path.join(tmp, "tree"), os.path.join(tmp, "log")
+    tree, identity, log = None, None, os.path.join(tmp, "log")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     try:
         with machine_turn(repo, a.token if a.saved else None, MACHINE_WAIT):
+            tree, identity = new_check_workspace(repo, tmp, head)
             env = scrubbed_env(tmp)
-            add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                                 cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-            if add.returncode != 0:
-                raise Failure(f"worktree: {add.stderr.strip()}")
             # A recorded failure decides something, so the ordered checks are tried once more on a clean tree.
             for attempt in (1, 2) if a.saved else (1,):
                 if attempt == 2:
                     # Earlier checks may install dependencies used by later ones.
                     # Recreate the entire ordered sequence after cleaning the tree.
-                    prepared = True
-                    for clean in (["reset", "--quiet", "--hard", head], ["clean", "-ffdxq"]):
-                        result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *clean], cwd=tree,
-                                                env=env, capture_output=True)
-                        if result.returncode != 0:
-                            prepared = False
-                            break
-                    if not prepared or not still_at(tree, head):
-                        # Keep the failed first pass instead of retrying in an uncleaned tree.
+                    tree, identity = replay_check_workspace(repo, tmp, tree, identity, head)
+                    if not still_at(tree, head):
                         break
                 attempt_ran = []
                 for command in a.run:
@@ -2920,8 +3051,7 @@ def cmd_check(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        finish_check_workspace(repo, tmp, tree, identity)
     ok = all(x["exit"] == 0 for x in ran)
     if a.saved:
         with locked(repo):
@@ -3019,24 +3149,28 @@ def cmd_guard(a, repo):
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, interrupted)
     tmp, proc = short_temp_dir("afg-guard-"), None
-    tree, patch, out_path = (os.path.join(tmp, n) for n in ("tree", "patch", "log"))
+    tree, identity = None, None
+    patch, out_path = (os.path.join(tmp, n) for n in ("patch", "log"))
     missed = []
     try:
+        tree, identity = new_check_workspace(repo, tmp, head)
         env = scrubbed_env(tmp)
-        add = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "worktree", "add", "--quiet", "--detach", tree, head],
-                             cwd=repo.main or repo.common, env=env, capture_output=True, text=True)
-        if add.returncode != 0:
-            raise Failure(f"worktree: {add.stderr.strip()}")
         with open(patch, "w", encoding="utf-8", newline="") as f:
             f.write(v["probe"])
-        put = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "apply", "--index", patch], cwd=tree, env=env,
-                             capture_output=True, text=True)
+        why = patch_risk(v["probe"], tree, head)
+        if why:
+            return record(why)
+        put = subprocess.run(["patch", "-p1", "--batch", "--forward", "--fuzz=0", "-i", patch], cwd=tree,
+                             env=env, capture_output=True, text=True)
         if put.returncode != 0:
-            return record("probe-does-not-apply", error=put.stderr.strip())
-        names = git("diff", "--cached", "--name-only", "--no-renames", "-z", head, cwd=tree).stdout.split("\0")
-        modes = [row.split(" ")[:2] for row in git("diff", "--cached", "--raw", "--no-renames", "-z", head, cwd=tree).stdout.split("\0") if row.startswith(":")]
-        if any(new != "100644" and (new != "100755" or old != ":100755") and new != "000000" for old, new in modes):
+            return record("probe-does-not-apply", error=(put.stderr or put.stdout).strip())
+        jj.call("status", cwd=tree, snapshot=True)
+        names = jj.names(head, "@", cwd=tree)
+        modes = [(old, new) for _, _, _, old, new in jj.entries(head, "@", cwd=tree)]
+        if any(new not in ("100644", "000000") and not new == old == "100755" for old, new in modes):
             return record("probe-changes-a-mode")
+        if not names:
+            return record("probe-does-not-apply")
         bad = [n for n in names if n and (TEST_FILE.search(n.lower()) or n == a.file or judge_hits(policy, [n]) or is_guard(n)
                                           or any(re.search(p, n.lower()) for k, p in HARD_PATHS if k == "judge")
                                           or MANIFEST.search(n.lower()) or LOCKFILE.search(n.lower()))]
@@ -3058,8 +3192,7 @@ def cmd_guard(a, repo):
     finally:
         if proc is not None:
             kill_group(proc)
-        git("worktree", "remove", "--force", tree, cwd=repo.main or repo.common, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        finish_check_workspace(repo, tmp, tree, identity)
     return record(*missed, exit=code, tail=text[-3000:])
 
 
@@ -3188,15 +3321,15 @@ def cmd_land(a, repo):
 
 def shape_reason(policy, base, head):
     """Why these commits cannot be fast-forwarded onto the tip as one, or None."""
-    if git("merge-base", "--is-ancestor", base, head, check=False).returncode != 0 or head == base:
+    if not jj.ancestor(base, head) or head == base:
         return "not-fast-forward"
     if policy["autonomous_merge_method"] == "merge":
         # One commit, joined by a merge that adds nothing of its own.
-        parents = git("log", "-1", "--format=%P", head).stdout.split()
-        if len(parents) != 2 or parents[0] != base or git("log", "-1", "--format=%P", parents[1]).stdout.split() != [base] \
-                or git("rev-parse", f"{head}^{{tree}}").stdout != git("rev-parse", f"{parents[1]}^{{tree}}").stdout:
+        parents = jj.parents(head)
+        if len(parents) != 2 or parents[0] != base or jj.parents(parents[1]) != [base] \
+                or jj.entries(head, parents[1]):
             return "not-one-merged-commit"
-    elif git("rev-list", "--count", f"{base}..{head}").stdout.strip() != "1":
+    elif len(jj.log(f"{base}..{head}").split()) != 1:
         return "not-one-commit"
     return None
 
@@ -3248,6 +3381,25 @@ def direct_gate(a, repo, policy, rows):
     return reasons, {"job": job, "head": head, "base": base, "hard_limits": stopped, "guards": guards_of(facts), **({"promised": promised} if promised else {})}
 
 
+def push_direct(repo, base, head):
+    """Push only the verified fast-forward using JJ's remote-bookmark lease."""
+    existing = jj.revision(f'bookmarks(exact:{json.dumps(repo.default)})', check=False)
+    if existing and existing not in (base, head):
+        raise Failure("the local default bookmark holds different work")
+    if jj.remote_revision(repo.default) != base or not jj.ancestor(base, head):
+        raise Failure("default bookmark moved before pushing")
+    bookmark = "exact:" + repo.default
+    if existing == base:
+        jj.call("bookmark", "move", "--from", base, "--to", head, bookmark)
+    operation = jj.call("op", "log", "--no-graph", "-n", "1", "-T", "id").stdout.strip()
+    if jj.remote_revision(repo.default, operation=operation) != base:
+        raise Failure("the remote default bookmark moved before pushing")
+    if existing and jj.revision(f'bookmarks(exact:{json.dumps(repo.default)})', operation=operation) != head:
+        raise Failure("the local default bookmark moved before pushing")
+    selection = ["--bookmark", bookmark] if existing else ["--named", f"{repo.default}={head}"]
+    jj.call("--at-operation", operation, "git", "push", "--remote", "origin", *selection)
+
+
 def cmd_direct(a, repo):
     """Fast-forward the default branch to one tested, reviewed commit of its own."""
     reasons, facts = direct_gate(a, repo, load_policy(repo), ledger(repo))
@@ -3261,7 +3413,7 @@ def cmd_direct(a, repo):
         if repo.tip(fresh=True) != base:
             return deny("base-moved")
         append(repo, "land-intent", sha=head, motion=job["motion"], head=head, base=base)
-        git("-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", "origin", f"{head}:refs/heads/{repo.default}")
+        push_direct(repo, base, head)
         settle(repo, ledger(repo))
         if not any(r["event"] == "land" and r.get("merge_sha") == head for r in ledger(repo)):
             return deny("not-confirmed-landed")
@@ -3271,9 +3423,9 @@ def cmd_direct(a, repo):
 def evidence_reasons(repo, item, how, ref):
     kind, _, value = ref.partition(":")
     if how in ("fixed", "replaced") and kind == "commit" and SHA.match(value):
-        known = git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0
+        known = jj.revision(value, check=False) == value
         # Closing says the default branch has it, wherever work lands.
-        if known and git("merge-base", "--is-ancestor", value, repo.policy_tip(), check=False).returncode == 0:
+        if known and jj.ancestor(value, repo.policy_tip()):
             return []
     elif how in ("fixed", "replaced") and kind == "pr" and value.isdigit() and int(value) != item["number"]:
         pr = gh_json("pr", "view", value, "-R", repo.name, "--json", "state,baseRefName")
@@ -3440,7 +3592,7 @@ def cmd_since(a, repo):
     out["landed"] = [{"at": r["at"], "pr": r.get("pr"), "sha": (r.get("merge_sha") or r.get("sha") or "")[:DIGEST_HASH], "motion": r.get("motion")}
                      for r in rows[at + 1:] if r["event"] == "land"]
     if kind == "commit":
-        out["behind"] = {0: False, 1: True}.get(git("merge-base", "--is-ancestor", tip, number, check=False).returncode)
+        out["behind"] = not jj.ancestor(tip, number)
     out["changed"] = any([
         "updated" in out and out["updated"]["was"] != out["updated"]["now"],
         out.get("head", {}).get("moved"), out.get("checks"), out.get("transitions"),
@@ -3469,7 +3621,7 @@ def cmd_drop(a, repo):
         landed = named.pop() if len(named) == 1 else None
         if not landed or not any(r["event"] == "land" and landed in (r.get("sha"), r.get("merge_sha")) and n > parks[-1][0]
                                  for n, r in enumerate(rows)) \
-                or git("merge-base", "--is-ancestor", landed, repo.tip(), check=False).returncode != 0:
+                or not jj.ancestor(landed, repo.tip()):
             return deny("landing-unrecorded")
         append(repo, "drop", item=a.item, landed=landed, why=a.why)
     return emit({"dropped": a.item})
@@ -3653,7 +3805,7 @@ def evidence_found(repo, ref):
         return {"found": "none"}
     kind, _, value = ref.partition(":")
     try:
-        if kind == "commit" and git("cat-file", "-e", f"{value}^{{commit}}", check=False).returncode == 0:
+        if kind == "commit" and jj.revision(value, check=False) == value:
             return {"found": "exists", "where": "local"}
         name = repo.name
     except UNREADABLE:
@@ -3874,6 +4026,10 @@ def main():
     p.add_argument("--tip", required=True, help="the full tip from observe that was inspected")
     p.add_argument("--motion", required=True, choices=MOTIONS)
     p.add_argument("--what", required=True, help="what was read")
+    p = add("job-workspace", cmd_job_workspace)
+    p.add_argument("--job", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--base", required=True)
     p = add("adopt", cmd_adopt)
     p.add_argument("--job", required=True)
     subject(p)

@@ -4,31 +4,27 @@ Read this after the spec is saved and follow it through the approval gate. A gat
 
 ### 0.3 Search Prior Learnings
 
-Resolve `<root>` first (the body's Artifact Root rule); pass its resolved path to the researcher. When `<root>/solutions/` holds at least one markdown file, read `references/agents/learnings-researcher.md` and dispatch a generic subagent seeded with that local prompt to search for prior optimization work on similar topics. An empty or missing store has nothing to search, so skip this step. Do not dispatch a standalone agent by type/name. The search only retrieves evidence for this skill to judge, so dispatch it on the platform's mid-tier model when the current harness exposes a known override (in Claude Code, the Sonnet class; in Codex, only when the dispatch primitive exposes an explicit model or custom-agent selector). If model names are unknown, omit the override and inherit. If relevant learnings exist, incorporate them into the approach.
-
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Resolve `<root>` first (the body's Artifact Root rule); pass its resolved path to the researcher. When `<root>/solutions/` holds at least one markdown file, read `references/agents/learnings-researcher.md` and dispatch a native OpenCode general-purpose subagent seeded with that local prompt to search for prior optimization work on similar topics. An empty or missing store has nothing to search, so skip this step. Follow the body's OpenCode dispatch rules: the role's configured model takes precedence over the default mid-tier intent; pass an override only when permitted, otherwise inherit when suitable. If relevant learnings exist, incorporate them into the approach.
 
 A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
 ### 0.4 Run Identity Detection
 
-Check if `optimize/<spec-name>` branch already exists:
+Check whether the local optimization bookmark already exists:
 
 ```bash
-git rev-parse --verify "optimize/<spec-name>" 2>/dev/null
+(cd "$workspace_root" && jj bookmark list "optimize/<spec-name>")
 ```
 
-Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/compound-engineering/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
+Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
 
 When an existing run's `run_state.status` is `waiting` and this entry is a wake, a scheduler fire, or a resume invocation of that same run, it is a resume: do not ask. Otherwise present the user with a choice via the platform question tool:
-- **Resume**: read ALL state from the experiment log on disk (do not rely on any in-memory context from a prior session). Recover any measured-but-unlogged experiments by scanning worktree directories for `result.yaml` markers. Then apply the SKILL.md body's resume rule to decide what is skipped and which approval checks run again.
-- **Fresh start**: archive the old branch to `optimize-archive/<spec-name>/archived-<timestamp>`, clear the experiment log, start from scratch
+- **Resume**: read ALL state from the experiment log on disk (do not rely on any in-memory context from a prior session). Recover measured-but-unlogged experiments from verified workspace markers and recovery copies as described in `references/persistence.md`. Then apply the SKILL.md body's resume rule to decide what is skipped and which approval checks run again.
+- **Fresh start**: archive the old bookmark's exact tip to `optimize-archive/<spec-name>/archived-<timestamp>` and save and read back the prior ledger before initializing the fresh run. Keep existing archives and recovery references.
 
-### 0.5 Create Optimization Branch and State Root
+### 0.5 Prepare Optimization Bookmark, Workspace, and State Root
 
-```bash
-git checkout -b "optimize/<spec-name>"  # or switch to existing if resuming
-```
+Before choosing the initial base, apply the clean-tree gate to the source checkout and verify the exact intended baseline. A clean, empty `@` above that baseline is already aligned. Pin the full baseline commit ID and create the run bookmark with `(cd "$workspace_root" && jj bookmark create "optimize/<spec-name>" --revision "$verified_base")`. On resume, verify the exact existing tip against the ledger; do not replace a missing or mismatched bookmark by guessing. After a user-selected fresh start, move the old bookmark only after validating its archive and fresh base. Reuse a suitable existing isolated workspace, or prepare a coordinator workspace at that tip using [the workspace lifecycle](workspaces.md). Run baseline and integrated measurements there.
 
 Create `<state-root>` if it does not exist:
 ```bash
@@ -41,7 +37,7 @@ mkdir -p "<state-root>"
 
 **This phase stops the run until the user approves the baseline and parallel readiness. Phase 2 does not start before that.**
 
-**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`, `experiment-worktree.sh`). The Bash tool's working directory is the user's project, not the skill directory, so a bare `scripts/<name>` path will not resolve. Invoke each by the skill's own absolute path. Every runnable block below already sets `SKILL_DIR` inline (shell state does not persist between Bash tool calls, so each block must carry it). Replace the `<absolute path …>` placeholder with the directory you loaded this `ce-optimize` SKILL.md from before running. The shape:
+**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`). Use the OpenCode shell tool from the relevant workspace and invoke each script by the skill's own absolute path. Shell state does not persist between calls; set `SKILL_DIR` in each call to the directory containing this `SKILL.md`. The shape:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -50,7 +46,7 @@ bash "$SKILL_DIR/scripts/<name>"
 
 ### 1.1 Clean-Tree Gate
 
-The SKILL.md body states this gate. Run `git status --porcelain`, filter the output against `scope.mutable` and `scope.immutable`, and apply the body's rule to the result. Name the dirty in-scope files, ask the user to commit or stash them, and do not continue until they are clean.
+From the relevant absolute root, run `jj status` and `jj diff --summary -r @`, checking working-copy changes and conflicts against `scope.mutable` and `scope.immutable`. Name dirty in-scope files and ask the user to preserve that work in a separate change or workspace; do not proceed until in-scope state matches the verified baseline. Do not include or discard unrelated changes.
 
 ### 1.2 Build or Validate Measurement Harness
 
@@ -83,7 +79,7 @@ The SKILL.md body states this gate. Run `git status --porcelain`, filter the out
 
 The baseline does two jobs. It is the value later comparisons score against, and it measures how far this harness moves when nothing has changed. A gain no larger than that movement is not evidence, so the second job is done under every stability mode.
 
-Run the unchanged code through the harness and keep each run's value as one sample per required objective; the validation run in 1.2 counts as the first. For a judge primary every run includes a fresh scoring pass, because a score reused from an earlier run of the same code would make the runs agree by construction (`references/loop.md`, Judge cache). Then ask `scripts/decide.mjs` what the runs show:
+Run the unchanged code through the harness and keep each run's value as one sample per required objective; the validation run in 1.2 counts as the first. For a judge primary every run includes a fresh scoring pass, because a score reused from an earlier run of the same code would make the runs agree by construction (`references/loop.md`, Judge cache). Use the same native judge dispatch, independence and coverage rules for calibration and baseline as for experiments. If required independent scoring is unavailable, record the blocker and leave the baseline incomplete. Then ask `scripts/decide.mjs` what the runs show:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -134,7 +130,7 @@ A judge run that will continue unattended is the one case where this is an ask r
 
 ### 1.4 Parallelism Readiness Probe
 
-1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree` or `codex`, or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
+1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree` or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
 
 Run the parallelism probe script:
 ```bash
@@ -146,10 +142,9 @@ Read the JSON output. Present any blockers to the user with suggested mitigation
 
 ### 1.5 Worktree Budget Check
 
-Count existing worktrees:
+Count existing isolated workspaces from the source root; reconcile the registered list with harness-provided isolation, counting each once and excluding the primary checkout:
 ```bash
-SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-bash "$SKILL_DIR/scripts/experiment-worktree.sh" count
+(cd "$workspace_root" && jj workspace list)
 ```
 
 If count + `execution.max_concurrent` would exceed 12:

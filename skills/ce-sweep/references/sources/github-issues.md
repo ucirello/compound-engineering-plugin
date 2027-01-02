@@ -19,6 +19,7 @@ Every issue you report maps to this item schema, which is the orchestrator's voc
 
 Map every qualifying issue updated since the cursor into the item schema above, then return the list to the orchestrator.
 
+- For repository-scoped `gh`, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh ...)` from the absolute sweep workspace root and explicitly target the configured repository. If the required context cannot be resolved, use the unavailable-source path.
 - Scope to open feedback issues. Skip pull requests (the issues API returns both, so filter PRs out) and skip issues that are pure bot/automation noise.
 - Fill `existing_ack` / `existing_closeout` by reading the issue's labels and, where readable, the timeline event that applied the label, so you can record the actor. Never fill them by inferring "this looks handled."
 - Report every mapped item. Do not drop items you judge already-handled. The orchestrator decides that from `existing_ack` plus its state file.

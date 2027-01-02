@@ -1,6 +1,6 @@
 # Project review docs (Step 10)
 
-This step needs a writable git checkout of the repository; without one, say so and write nothing.
+This step needs a writable JJ workspace of the repository; without one, say so and write nothing. Resolve its absolute root with `jj workspace root`.
 
 **Outcome:** the repository has a `CODING_STANDARDS.md` and `REVIEW.md` drawn from its own history and current with it. Its root agent-instructions file points to them, and so does the file each AI code reviewer it uses reads. Teams rarely write these files from a blank page, so setup offers a draft for the user to correct rather than asking them to author one. Nothing is written until the user approves the drafts.
 
@@ -38,7 +38,7 @@ Skip the offer, and say why in the summary, when the repository has nothing to d
 
 Gather evidence before writing a rule:
 
-- recent merged pull requests, with their review comments and the author's replies, read through whatever interface the code host exposes (a connector, an API, or a CLI), favoring those with review discussion;
+- recent merged pull requests, with their review comments and the author's replies, read through whatever interface the code host exposes (a connector, an API, or a CLI), favoring those with review discussion; for repository-scoped `gh`, use `(cd "$workspace_root" && GIT_DIR=$(jj git root) && export GIT_DIR && gh …)`;
 - commits that fix an earlier change, and changes that remove a pattern across the codebase, which show a convention the team enforces;
 - solution records in the knowledge store, which a rule links when they own its detail;
 - rules already stated in the agent-instructions files or an AI reviewer's file;
@@ -66,7 +66,7 @@ End each standards file that setup drafts with a short section titled "Maintaini
 
 When a review doc already exists, the goal is to bring it up to date with what the team has learned since it was last written. Teams change how they work, so newer pull requests and review feedback can do more than add a rule. They can show that the team now applies a written rule differently, or that a rule no longer earns its place. Signs of that include findings under the rule that the team keeps declining, a check that now enforces it, or the code it guarded being gone. Finding only new rules misses half the job.
 
-Focus on evidence the file has not yet accounted for. Usually that is what came after its rules last changed, which its git history shows. When the file was written without that history, or is newer than most of it, weigh the whole history. Check every existing rule against that evidence as well as looking for missing rules. Propose each change or retirement with the evidence behind it, and remove nothing without naming it in the preview.
+Focus on evidence the file has not yet accounted for. Usually that is what came after its rules last changed; inspect `(cd "$workspace_root" && jj log -r '::<verified-history-head>' -- "<file>")` against the history the work concerns. When the file was written without that history, or is newer than most of it, weigh the whole history. Check every existing rule against that evidence as well as looking for missing rules. Propose each change or retirement with the evidence behind it, and remove nothing without naming it in the preview.
 
 A file can need tidying even when no evidence is new, because rules written one incident at a time pile up. So on every update, also read each existing `CODING_STANDARDS.md` for the three things below, and propose each one you find as its own change.
 

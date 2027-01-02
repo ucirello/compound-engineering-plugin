@@ -8,7 +8,7 @@ The lens works against whichever tracker is reachable — GitHub, Linear, or Jir
 
 ## a. Scan call
 
-Read `references/agents/issue-intelligence-analyst.md` and dispatch a generic subagent seeded with that prompt, the focus hint, the `<scratch-dir>` from `references/scratch.md`, and the instruction that it is in **SCAN mode**.
+Read `references/agents/issue-intelligence-analyst.md` and dispatch a generic OpenCode subagent under the routing rules in `SKILL.md`. Pass that prompt, the focus hint, the absolute workspace root when available, the `<scratch-dir>` from `references/scratch.md`, and the instruction that it is in **SCAN mode**. If delegation is unavailable, run SCAN inline under the same bounds and report the fallback.
 
 It probes tracker access, does one bounded fetch, persists that fetched set to `<scratch-dir>/issue-scan.json`, and returns the distribution, a signal count, and an ambiguity assessment. It does **not** cluster.
 
@@ -37,7 +37,7 @@ With nobody to ask, take the representative sample.
 
 ## d. Cluster call
 
-Dispatch the analyst again in **CLUSTER mode**, passing the resolved scope **and the same `<scratch-dir>`** so it reuses the persisted `issue-scan.json` rather than re-fetching. It returns the leverage-ranked themes plus coverage accounting.
+Dispatch the analyst again in **CLUSTER mode**, passing the resolved scope **and the same `<scratch-dir>`** so it reuses the persisted `issue-scan.json` rather than re-fetching. If delegation is unavailable, apply CLUSTER inline and report the fallback. Return the leverage-ranked themes plus coverage accounting.
 
 ## e. What the themes carry forward
 

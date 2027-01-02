@@ -33,7 +33,7 @@ When the user or the calling skill gave wider permission to correct the document
 
 **Note it** when it is true, costs something you can name, and needs nothing from anyone.
 
-Nothing that only another provider's reader found is applied without approval, because nobody local found it independently. If that is all that stands between a worthwhile correction and applying it, you may send one fresh local reader to the relevant part of the document, without the claim or the fix, and apply the correction if it finds the same problem.
+Nothing that only another provider's reader found is applied without approval, because nobody local found it independently. If that is all that stands between a worthwhile correction and applying it, this skill requests one fresh local reader, subject to the delegation, model-selection, and nesting checks in `references/readers.md` and `references/subagent-model.md`. Send it to the relevant part of the document without the claim or the fix, and apply the correction if it finds the same problem. If no independent confirmation can run, keep the correction as a proposal requiring approval.
 
 ## Apply
 
@@ -51,4 +51,4 @@ These rules cover every finding the user or a calling skill sees. Put the text t
 - **Show a batch as what it does.** Open with one or two sentences on what would change in the document, and group the items by what they share, such as one cause or one section. Show every item. Do not invent a theme.
 - **Leave out your bookkeeping:** class names, confidence, reader names, and how findings were merged or dropped.
 
-Coverage is one line, there only when something limited the review: a reader that failed or did not run, packs that could not be resolved, findings held from an earlier round, or a lite review. Word that last one `lite review (one independent reader)`. After an escalation, say that it started lite and what raised it.
+Coverage is one line, there only when something limited the review: a reader that failed or did not run, unavailable model or route coverage, packs that could not be resolved, findings held from an earlier round, or a lite review. Use `lite review (one independent reader)` only when a fresh reviewer actually returned; describe an inline fallback as non-independent. Name any unmet required coverage. After an escalation, say that it started lite and what raised it.

@@ -31,10 +31,10 @@ Read `references/intake.md`. It covers a missing document, the four document typ
 Find `<root>` only when no path was given and you look for the most recent plan. A review of a given path, which may lie outside any repository, never needs it.
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = `jj workspace root`, run from the workspace's absolute root). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
@@ -59,16 +59,7 @@ When the lite reader's return carries an `ESCALATE:` entry, or a finding shows o
 
 Create the run directory first. `<run-id>` is the date and time plus a short random suffix, such as `20261030-0114-a3f9c1`:
 
-```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-RUN_DIR="$SCRATCH_ROOT/ce-doc-review/<run-id>"; (umask 077; mkdir -p "$RUN_DIR") || exit 1; chmod 700 "$RUN_DIR" || exit 1; echo "$RUN_DIR"
-```
+Use `<workspace-root>/.tmp/rocketclaw/ce-doc-review/<run-id>`, resolving the root with `jj workspace root` from the workspace's absolute root. Verify `.tmp/` is ignored in `.gitignore`. Outside a JJ workspace use the current absolute directory with the same local `.tmp/` layout. Create each missing component privately (`umask 077`); reject symlinks, directories owned by another user, and an existing run ID. Restrict the run directory to the current user. If no safe local run directory is available, stop with the reason instead of dispatching.
 
 Read `references/readers.md` and send them. In interactive mode, say in a sentence or two who will read the document and why. Then stay quiet until they are back, unless one fails or takes unusually long.
 
@@ -83,6 +74,6 @@ Read `references/settle.md`. It decides which findings stand, which you may appl
 - **Interactive:** `references/interactive.md`
 - **Non-interactive:** `references/non-interactive.md`
 
-Then say `Review complete`. That ends this skill, not the turn: a skill that called this one continues in the same session. Do not start planning or implementation because a review finished. When nobody called this skill, you may name `ce-plan` as the next step for requirements or `ce-work` for a plan.
+Say `Review complete` only when required coverage was met. Otherwise say `Review incomplete`, with the missing coverage and what was actually reviewed. That ends this skill, not the turn: a skill that called this one continues in the same session. Do not start planning or implementation because a review finished. When nobody called this skill, you may name `ce-plan` as the next step for requirements or `ce-work` for a plan.
 
 When the user wants another pass, send the document reader again with the earlier decisions, and check the conditions for a full review afresh: an edit that now meets one, or that touched what met one before, sends the challenge reader too. After two passes, recommend stopping, and go on if the user still asks.

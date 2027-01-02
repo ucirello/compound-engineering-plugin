@@ -5,13 +5,15 @@
 # Location: <state-root>/experiment-log.yaml, where <state-root> is the durable
 # state root resolved in Phase 0 (references/persistence.md): the harness's
 # durable store when it names one, otherwise
-# .context/compound-engineering/ce-optimize/<spec-name>/
+# .context/ce-optimize/<spec-name>/
 #
 # PERSISTENCE MODEL:
 # The experiment log on disk is the SINGLE SOURCE OF TRUTH. The agent's
 # in-memory context is expendable and will be compacted during long runs.
 #
 # Write discipline:
+# - Workspace identities are recorded before creation in `workspace_records`; this
+#   does not create a measured experiment entry.
 # - Each experiment gets one log entry, appended on its first measurement
 #   (SKILL.md step 3.3), before batch evaluation
 # - Later ladder samples for that experiment update the same entry in place
@@ -49,11 +51,38 @@ structure:
     format: "ISO 8601 timestamp"
     required: true
 
+  workspace_records:
+    type: array
+    required: false
+    description: "Run-owned local workspace identity and lifecycle records. Save and read back each before creation; keep earlier identities on resume. A missing record never authorizes deletion."
+    items:
+      type: object
+      children:
+        experiment:
+          type: integer
+          description: "Experiment iteration, absent for the controller workspace"
+        name:
+          type: string
+          description: "Exact JJ registration name and destination basename"
+        path:
+          type: string
+          description: "Absolute destination"
+        base_commit:
+          type: string
+          description: "Verified commit ID used to create this workspace"
+        status:
+          type: string
+          enum: [planned, created, removed, blocked]
+          description: "Creation and removal are recorded only after verification"
+
   baseline:
     type: object
     required: true
     description: "Metrics measured on the original code before any optimization"
     children:
+      commit_id:
+        type: string
+        description: "Exact original baseline commit for final confirmation and cumulative review"
       timestamp:
         type: string
         format: "ISO 8601 timestamp"
@@ -498,7 +527,7 @@ experiment_entry:
 
     commit:
       type: string
-      description: "Git commit SHA on the optimization branch (only for 'kept' and 'runner_up_kept' outcomes)"
+      description: "Commit ID on the JJ optimization bookmark (only for 'kept' and 'runner_up_kept' outcomes)"
 
     deferred_reason:
       type: string

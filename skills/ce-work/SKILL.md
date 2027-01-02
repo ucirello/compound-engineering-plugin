@@ -29,15 +29,15 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
 ### Phase 1: Quick Start
 
-1. **Establish the workspace.** Before moving branches, editing, dispatching, or committing, read `references/workspace-setup.md`. It decides the checkout, branch, dirty files, and task setup. Never write without a writable canonical checkout, and never write on the real default branch unless the user explicitly directed that, in this session or as a standing instruction.
+1. **Establish the workspace.** Before moving bookmarks, editing, dispatching, or committing, read `references/workspace-setup.md`. It decides the JJ workspace, bookmark, dirty files, and task setup. Never write without a writable canonical workspace or advance the real default bookmark unless the user explicitly directed that, in this session or as a standing instruction.
 
    **Do not commit or publish anything the user did not offer.** When a unit needs a file that was already dirty, standalone mode asks once whether to include or exclude that file. Return-to-Caller Mode neither asks nor edits it; it returns blocked, naming the collision and how to recover.
 
 2. **Settle who writes the code.** This session writes it, directly or through subagents, unless the user or the project's active instructions assign implementation to another model or harness. A model named in the feature's own content is not an assignment.
 
-   When there is an assignment, the named model writes all the code, through whatever interface this host can reach it by, such as its CLI, and at the reasoning effort the user named, if any. Read the "Give each worker" list in `references/execution-strategy.md` and brief it with that, for one unit or for the whole plan. Check what it changed, send fixes back to it, and make the commits yourself. The rules here and in the references about inline work, worker models, and failed launches apply only to code this session writes.
+   When there is an assignment, resolve the named model and reasoning effort, if any, through `opencode.models` and dispatch through OpenCode's native subagent tool where permitted. Use shell for implementation commands within the assigned workspace, never to dispatch another harness or bypass a tool denial. Read the "Give each worker" list in `references/execution-strategy.md` and brief it with that, for one unit or for the whole plan. Check what it changed, send fixes back to it, and make the commits yourself. The rules here and in the references about inline work, worker models, and failed launches apply only to code this session writes.
 
-   If the named model cannot run or cannot finish, do not write the code yourself or use a different model unless the assignment allows a fallback. Stop, and report what failed, what is already done, and how to resume. Say in the final report who wrote the code.
+   If the named model cannot run or cannot finish, do not write the code yourself or use a different model unless the assignment allows a fallback. Stop, and report what failed, what is already done, and how to resume.
 
 3. **Choose the strategy.** Work that is one unit, or units that each depend on the one before, runs inline in this context, unless this context is already crowded. Otherwise, before choosing inline, serial, or parallel execution, and before dispatching any subagent, read `references/execution-strategy.md`.
 
@@ -47,7 +47,7 @@ When triage selects Return-to-Caller Mode, read `references/return-to-caller.md`
 
 Before the first implementation write, including on the Trivial route, read `references/implementation-loop.md`. It decides what gets built, what proves it, and how each unit is committed.
 
-The commit rule from this file stays in force throughout: every implementation commit names only that unit's owned files. A bare `git commit` can absorb the user's pre-existing index, so it is forbidden.
+The commit rule from this file stays in force throughout: every `jj commit` names only that unit's owned files; omitting filesets can absorb the user's pre-existing working-copy changes.
 
 Keep going until every in-scope unit is done. A progress update does not end the run; stop before that only for a named blocker.
 

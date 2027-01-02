@@ -1,8 +1,8 @@
-# Warm the npm cache for cross-model peers
+# Maintain the legacy ACP package cache
 
-Cross-model peers resolve acpx within tested version bounds, preserving npm's release-age and date-cutoff policies. Warming downloads an eligible transport and the adapters associated with the newest validated release. An older policy-selected transport may fetch different adapter packages on its first run.
+Use this only when the user explicitly asks to warm an existing legacy ACP package cache. OpenCode-native model and reviewer selection does not use it. Warming downloads an eligible acpx transport and its adapters within tested version bounds, preserving npm's release-age and date-cutoff policies. An older policy-selected transport may use different adapter packages.
 
-Ask once. Say first what it gets the user: skills that consult another model, such as Codex or Claude, usually start without a download on first use. Then say in plain words what it does: it downloads now, into the user's npm cache, the npm packages those skills use to reach the other model, instead of on first use. Say too that npm runs any install scripts those packages declare, as it would on that first use. Name a package such as acpx only alongside that description. Run it only after the user approves; if they decline, fetch nothing.
+Ask once. Explain that it downloads packages into the user's npm cache to avoid a later download for legacy clients, and npm runs any install scripts those packages declare. Run it only after the user approves; if they decline, fetch nothing.
 
 On approval, run the health script with `--warm-acpx` in place of `--version VERSION`, using the same `SKILL_DIR` as Step 2:
 
@@ -11,4 +11,4 @@ SKILL_DIR="<absolute path of the directory containing the ce-setup SKILL.md>";
 bash "$SKILL_DIR/scripts/check-health" --warm-acpx
 ```
 
-It installs each package into npx's cache, without starting the package itself, and prints one line per package. Show those lines. A failed warm does not disable peers; their normal launch still attempts resolution under the same npm policy. In the summary, say whether every package was cached, or that the user declined, or which package failed to fetch.
+It uses a temporary directory under the JJ workspace's `.tmp/` (local `.tmp/` outside a workspace), caches each package without starting it, and prints one line per package. Report whether every package was cached, the user declined, or a package failed to fetch.

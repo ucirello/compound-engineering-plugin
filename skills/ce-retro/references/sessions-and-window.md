@@ -16,23 +16,14 @@ PY="$(for c in python3 python py; do command -v "$c" >/dev/null 2>&1 && "$c" -c 
 
 Run `store` and `read` the same way, each in its own call. `"$PY" "$SKILL_DIR/scripts/retro-state.py" --help` lists every subcommand, its flags, and its exit statuses.
 
-- `roots` names the git common directory, the main checkout, and every worktree. "This repo" means all of them, not only the directory you were started in. Outside a git repository, say so and stop: the ledger and the current-tree check both need git.
-- `store` resolves the ledger directory, shared by every worktree. When it reports `.context/compound-engineering/` is not gitignored at the main checkout, offer to add that line to the main checkout's `.gitignore` before any write. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current worktree, finish as the no-user branch does and tell the user to rerun from the main checkout or with write access to it.
+- `roots` names the shared JJ repository directory, the primary workspace, and the linked workspaces. "This repo" means all of them, not only the directory you started in. Outside a JJ workspace, say so and stop: both the ledger and the current-tree check need JJ. See the [JJ workspace commands](https://docs.jj-vcs.dev/latest/cli-reference/#jj-workspace). Run subsequent JJ calls from the target workspace's absolute root.
+- `store` resolves the ledger directory, shared by every workspace. If it cannot confirm the ledger is ignored at the primary workspace (`gitignored: false`), offer to add `.context/` to that workspace's `.gitignore` before writing ledger records. When the user declines, the ledger still lives there. Keep the answer: `references/approval-and-apply.md` uses it to decide where backups of files outside the repo go. When `store` reports the ledger cannot be written, as in a sandbox limited to the current workspace, finish as the no-user branch does and tell the user to rerun from the primary workspace or with write access to the ledger.
 - `read` returns the latest decision per item and the per-harness cutoff from earlier runs.
 
-Create this run's scratch directory for extraction output. Never write transcript extracts into the repo. Keep the printed path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
+Verify `.tmp/` is ignored by the workspace's `.gitignore` before writing transcript extracts. If the rule is missing, request the required approval to add it before proceeding with extraction. Run `scratch` the same way as `roots` to create a private run directory under the current workspace's `.tmp/rocketclaw/ce-retro/`. Keep the printed `scratch` path: shell state does not carry between tool calls, so every later block that uses `RUN_DIR` sets it again on its first line. The directory's basename is this run's name.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
-if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
-if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
-(umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
-if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
-chmod 700 "$SCRATCH_ROOT" || exit 1;
-(umask 077; mkdir -p "$SCRATCH_ROOT/ce-retro") || exit 1;
-RUN_DIR="$(mktemp -d "$SCRATCH_ROOT/ce-retro/$(date +%Y%m%d)-XXXXXX")" || exit 1;
-echo "$RUN_DIR";
+"$PY" "$SKILL_DIR/scripts/retro-state.py" scratch
 ```
 
 ## Choose the scope
@@ -50,7 +41,7 @@ A single session is not filtered by the ledger's run cutoffs. Earlier decisions 
 
 ## Find sessions
 
-A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every worktree, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
+A single current session needs no search. For the last session or a wider scope, the `sessions` subcommand finds this repo's sessions from every JJ workspace for the harnesses it supports, with their subagent transcripts, and drops sessions started only from a parent folder unless their content names a path inside the repo. Before you run it, find any stores that host apps keep outside each harness's usual place.
 
 The search already looks in each harness's usual store, including every Antigravity store under `~/.gemini/`, and in the folders where T3 Code and Orca are known to keep stores of their own. It does not read app settings: when T3 Code is installed, check `~/.t3/userdata/settings.json` for a non-empty `homePath` on a Claude or Codex provider, which names a home of its own for that harness.
 
@@ -78,7 +69,9 @@ The bundled scripts recognize the session file shapes and folder layouts that Cl
 
 Antigravity is the one harness whose transcripts never record the folder a session ran in. Its store keeps that folder in the `workspace_uris` column of `conversation_summaries.db`, and also as a `file://` path inside each `conversations/<id>.db`. Each conversation's steps are in `brain/<id>/.system_generated/logs/transcript_full.jsonl` (older conversations may have only `transcript.jsonl`), one JSON object per line. The user's turns are steps of type `USER_INPUT`, the model's tool calls are in `tool_calls`, and failed tool steps carry an `error`. A failed shell command does not: its result step's `content` says `Command exited with code N.` Start from these facts when its format moves.
 
-When the folders above turn up the store of a harness the scripts do not know at all, read it raw as well: find where it records the folder each session ran in, keep this repo's sessions, and search only those. Do not scan the machine for unknown stores.
+For OpenCode, use the supported session interface instead of opening internal storage. If current-session evidence is missing from context, read the ID from `$OPENCODE_SESSION_ID` with the shell tool and use `opencode session export --sanitize <session-id>`, saving the result in the run's scratch directory. For an authorized historical scope, use `opencode session list --format json --max-count <limit>` from each relevant workspace's absolute root, deduplicate by session ID, and verify repo membership before exporting. Report any scope or child-session coverage that the listing or export could not establish as unread. Reduce exports to user and assistant text and tool names with short results before reading. Exclude this retro's own turns from a current-session export.
+
+When the folders above turn up the store of another harness the scripts do not know at all, use its supported interface or readable transcript files: find where each session ran, keep this repo's sessions, and search only those. Do not scan the machine for unknown stores.
 
 For a scope wider than one session, record a status for every harness the scripts read and for any other harness whose store you found: **searched** (found N), **present but not read** (a store exists that the scripts do not read, such as Codex archived sessions), or **absent**. List an unrecognized file as present with its format not recognized, never as clean. When a harness's store exists but discovery finds nothing in it, say so rather than reporting zero sessions. A thin search must not read as a clean one.
 

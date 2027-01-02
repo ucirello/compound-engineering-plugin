@@ -4,7 +4,7 @@ Read this before the first implementation write. It decides what gets built, wha
 
 ## Before a unit
 
-**Check whether it is already done.** If any part of a unit's completion depends on out-of-repo state (a console setting, DNS record, CMS object, live-system rows), that part has no git-derived completion signal. Decide it from the observed state of the deliverable, never from a clean tree or a tracker write, and re-apply it only when that is safe or the user has authorized it; otherwise ask or block. If the unit's entire completion signal is repository-derived and the current code already satisfies it, verify that, mark the task complete, and move on.
+**Check whether it is already done.** If any part of a unit's completion depends on out-of-repo state (a console setting, DNS record, CMS object, live-system rows), that part has no JJ-derived completion signal. Decide it from the observed state of the deliverable, never from a clean tree or a tracker write, and re-apply it only when that is safe or the user has authorized it; otherwise ask or block. If the unit's entire completion signal is repository-derived and the current code already satisfies it, verify that, mark the task complete, and move on.
 
 **Check what the plan says about existing code before relying on it.** When a claim is wrong and correcting it stays within the agreed scope, do what the plan is trying to achieve and report the correction. Report a blocker only when correcting it would change a settled decision, needs authority the run lacks, or needs input only the user can give.
 
@@ -47,25 +47,48 @@ This session does this check, not a worker. For UI built from a Figma design, re
 
 Commit each unit once its tests pass. Split a unit, or join small related ones, when that makes a commit describe one complete change. Never commit while its tests fail.
 
-**Message convention:** match project commit conventions already in context; else match the recent log pattern; else conventional commits (`type(scope): description`). User override wins. Incremental commits add no plugin-generated attribution.
+**Based on https://go.dev/wiki/CommitMessage and on past commit messages that you can see in `jj log`, compose commit messages adherent to the present standards.**
 
-Name the unit's files in both commands, so nothing the user had staged is committed. Pass the full resolved message to Git on stdin, as below, so the shell never interprets message text:
+Before composing, read the full Go guide and several recent subjects and bodies from the actual task's verified history head, from the absolute target workspace:
 
 ```bash
-git add <files related to this logical unit>
-git commit -F - -- <files related to this logical unit> <<'CE_COMMIT_MESSAGE_END'
-<resolved message>
-CE_COMMIT_MESSAGE_END
+(cd "$workspace_root" && jj log --no-graph -r "::$verified_history_head" -n 10 -T 'description ++ "\n"')
 ```
 
-Under PowerShell:
+Compare prefixes or package names, casing, verb tense, subject/body separation, wrapping, and issue-reference placement. Explicit user and repository instructions and the established repository syntax take precedence; apply compatible Go guidance for clarity and structure. If there is no history, use explicit instructions and the Go guidance without inventing a repository pattern. Describe what the unit changes and why, and include relevant issue references according to the established convention.
 
-```powershell
-$OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new()
-@'
-<resolved message>
-'@ | git commit -F - -- <files related to this logical unit>
+Go source guidance (illustrative, subordinate to the repository's conventions):
+
+> Commit messages, also known as CL (changelist) descriptions, should be formatted per https://go.dev/doc/contribute#commit_messages. For example,
+
+```text
+net/http: handle foo when bar
+
+[longer description here in the body]
+
+Fixes #12345
 ```
+
+> Notably, for the subject (the first line of description):
+> - the name of the package affected by the change goes before the colon
+> - the part after the colon uses the verb tense + phrase that completes the blank in, “this change modifies Go to **___**”
+> - the verb after the colon is lowercase
+> - there is no trailing period
+> - it should be kept as short as possible (many git viewing tools prefer under ~72 characters, though Go isn’t super strict about this).
+
+> For the body (the rest of the description):
+> - the text should be wrapped to ~72 characters (to appease git viewing tools, mainly), unless you really need longer lines (e.g. for ASCII art, tables, or long links).
+> - the Fixes line goes after the body with a blank newline separating the two. (It is acceptable but not required to use a trailing period, such as Fixes #12345.).
+> - there is no Markdown in the commit message.
+> - similarly, we do not use Co-authored-by and Assisted-by lines. Don’t add them.
+
+Pass the resolved message as a single argument and pass only the unit's workspace-relative literal filesets (`file:` prefixes prevent pattern interpretation). For example:
+
+```bash
+(cd "$workspace_root" && jj commit -m "$message" -- 'file:src/example.py')
+```
+
+Verify the resulting commit contains only the owned paths and that remaining WIP is still in `@`. Advance the authorized target bookmark only from its expected previous target to the verified clean commit, never onto `@` containing WIP. In PowerShell, use the workspace's absolute shell working directory and pass the full message as one string argument to the same command.
 
 ## Report
 

@@ -4,9 +4,9 @@
 
 ## Mine
 
-When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. Dispatch one generic subagent per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. While they run, say at most one line as each returns, with how many sessions are read so far. Hold findings until all are back, because partial tallies change. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
+When the scope is only the current session and it is in your context, mine it yourself with the instructions in `references/agents/session-miner.md`. Otherwise split the extracted skeletons and error logs into batches of a few sessions each. This skill requests one native OpenCode subagent with the inherited model per batch, all in one response. Seed each with the full text of `references/agents/session-miner.md`, the paths of its batch's files, the repo's roots, and the focus if the user gave one. Pass file paths, never transcript text, in the prompt. While they run, say at most one line as each returns, with how many sessions are read so far. Hold findings until all are back, because partial tallies change. A miner reads and returns evidence. It edits nothing and runs nothing that changes state.
 
-When the harness exposes no subagent primitive, mine the batches yourself with the same instructions.
+When host policy permits delegation requested by the user or a loaded skill, this request suffices. Follow higher-priority prohibitions and actual denials. The inherited model is sufficient for this evidence-gathering task; no model override or cross-model independence is required. Check OpenCode depth separately from delegation permission: use `opencode debug paths` to locate configuration and inspect the discovered sources for this workspace through the authenticated `/api/config` endpoint with `location[directory]` set to the absolute workspace root. Resolve `experimental.subagent_depth` in configuration precedence order; a package-local default does not establish the consuming project's depth. If dispatch cannot start, distinguish missing tool, denial, depth or capacity, and model rejection by the actual error. Mine the affected batches yourself with the same instructions when native delegation is unavailable; name any batches left unread in coverage.
 
 ## Combine across sessions
 
@@ -30,7 +30,7 @@ The repo's history holds decisions too. When a commit deliberately removed the t
 
 Hold each candidate to the bar in SKILL.md. The parts that need a procedure:
 
-- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `git log`, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
+- **The check that could defeat it.** Write one sentence saying what you would observe if the fix were needed, then run the narrowest check that could show it is not: a transcript count, a `jj log` from the target workspace's absolute root, a read of the current file. Aim it at cost, not at how often a pattern appears; a pattern can recur and never cost anything.
 - **The cause on the current tree.** When the cause can be checked mechanically, check it: the path a doc names does not exist, the command an instruction gives fails, nothing points to the file agents keep searching for, the check is not wired up. When it cannot be replayed, such as an instruction that caused a correction, confirm the cause is still there. When it is gone, something already fixed it.
 - **A mistake agents recovered from** weighs more when nothing reliable caught it (the user, a late full test run, or luck) than when an immediate check did.
 

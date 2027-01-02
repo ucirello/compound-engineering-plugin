@@ -67,7 +67,7 @@ def try_claude(lines):
 
 
 def worktree_origin(state, session, cwd):
-    # Git forgets removed worktrees. Only trust a launch record for this
+    # Removed workspaces may not be registered anymore. Only trust a launch record for this
     # session and its actual cwd, never the encoded project folder name.
     tree = state.get("worktreeSession")
     if not isinstance(tree, dict) or not isinstance(session, str) or not session:

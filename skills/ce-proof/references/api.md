@@ -4,7 +4,7 @@ Required read before any Proof HTTP call. Endpoints, operation tables, error han
 
 ## Web API
 
-On Claude Code, each new `curl` pattern prompts for permission. Suggest the allowlist rule `"Bash(curl * https://www.proofeditor.ai/*)"` under `permissions.allow` if the user wants a quieter session; do not add it silently.
+Use OpenCode's shell tool for `curl` and respect its configured permissions. If the user wants fewer prompts, point them to [OpenCode permissions](https://opencode.ai/v2/docs/permissions) for a narrow allow rule for these Proof requests; do not add it silently.
 
 Auth on document surfaces (preferred first):
 
@@ -56,7 +56,7 @@ curl -sS -H "Accept: text/markdown" "https://www.proofeditor.ai/d/{slug}?token=<
 
 curl -sS "https://www.proofeditor.ai/api/agent/{slug}/v3/document" \
   -H "Authorization: Bearer <token>" \
-  -H "X-Agent-Id: ai:compound-engineering"
+  -H "X-Agent-Id: ai:assistant"
 # -> { ok, revision, title, markdown, comments[], suggestions[], mutationReady? }
 ```
 
@@ -74,10 +74,10 @@ Send `{ by, baseRevision?, operations: [...] }` to `POST /api/agent/{slug}/v3/ed
 curl -sS -X POST "https://www.proofeditor.ai/api/agent/{slug}/v3/edit" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <token>" \
-  -H "X-Agent-Id: ai:compound-engineering" \
+  -H "X-Agent-Id: ai:assistant" \
   -H "Idempotency-Key: $(uuidgen)" \
   -d '{
-    "by":"ai:compound-engineering",
+    "by":"ai:assistant",
     "operations":[
       {"op":"replace","find":"old visible text","with":"new text"},
       {"op":"comment","on":"text to anchor on","body":"Is this still accurate?"}
@@ -138,8 +138,8 @@ After every successful edit: confirm `ok:true`, confirm the intended text/commen
 curl -sS -X POST "https://www.proofeditor.ai/api/agent/{slug}/presence" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <token>" \
-  -H "X-Agent-Id: ai:compound-engineering" \
-  -d '{"name":"Compound Engineering","status":"reading","summary":"Joining the doc"}'
+  -H "X-Agent-Id: ai:assistant" \
+  -d '{"name":"AI Assistant","status":"reading","summary":"Joining the doc"}'
 ```
 
 Common statuses: `reading`, `thinking`, `acting`, `waiting`, `completed`, `error`.

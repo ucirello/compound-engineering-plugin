@@ -40,7 +40,7 @@ Judge from every open finding of this change, including unresolved ones and thos
 
 ## 3. Write the result
 
-Coverage says, in plain words: the depth; who reviewed, and anyone who failed; how the adversarial read was done, when one was needed; which criteria were used, the instruction-file fallback, or that there are none; the pack rules matched, or why none were checked; what the review policy changed; serious findings that stay unresolved; untracked files left out; and anything you inferred or could not read.
+Coverage says, in plain words: the depth; who reviewed, and any failed or unavailable reviewer with the reason; how the adversarial read was done, when one was needed, including whether different-model independence was verified; which criteria were used, the instruction-file fallback, or that there are none; the pack rules matched, or why none were checked; what the review policy changed; serious findings that stay unresolved; untracked files left out; every `generated_files` path excluded from the size floor using the comparison base's attributes; and anything you inferred or could not read. Disclose any unmet dispatch, model/effort, depth, or independent-coverage requirement. A fallback or an otherwise complete report does not make a missing required pass complete.
 
 Save exactly what you reply. Saving it is the last tool call, so do not also send the findings through the host's own findings tool. If the host refuses the write, reply anyway and say that it was not saved.
 
@@ -91,6 +91,6 @@ The reply is one bare JSON object with nothing around it: no code fence, no pros
 - `learnings` entries are `{"type": "known_pattern", "title", "citation", "note"}`. A rule the diff breaks is a finding, not a learning.
 - `requirements_completeness` is `null` only when there is no plan.
 - `coverage.notes` holds the Coverage sentences. When packs resolved, add `coverage.compound_packs` with `roots` (ids only), `warnings`, and `errors`. When there is a review policy, add `coverage.review_policy` with `sources`, `removed`, `regraded`, and `not_applied`.
-- When an adversarial read was called for, add `peer`: `{"outcome": "folded | in-process-fallback | not-run | no-usable-output | failed", "coverage": "<sentence>"}`. Only `folded` means another provider's findings are in this review. `peer` never changes `status`.
+- When an adversarial read was called for, add `peer`: `{"outcome": "folded | in-process-fallback | not-run | no-usable-output | failed", "coverage": "<sentence>"}`. `folded` means usable peer findings were considered; report independence separately using the serving evidence. `peer` never changes `status`, and a required but unverified independent pass remains incomplete in Coverage.
 
 If the review could not be completed, return `{"status": "failed", "reason": "<one sentence>"}`.

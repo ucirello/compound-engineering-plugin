@@ -5,8 +5,11 @@ pictures and nothing else, so it cannot describe its own work.
 """
 import argparse
 import html
+import json
 import os
 import re
+
+import jj_workspace
 
 WHY = {"contract-human": "The contract says a person looks at this kind of work.", "hard-limit": "It touches something only a person may land.",
        "major-update": "It is a major update.", "not-listed": "The contract does not list this work.",
@@ -31,6 +34,48 @@ def review_result(review):
     if count == 0:
         return "clean"
     return f"passed with {count} finding{'s' if count != 1 else ''}"
+
+
+def change_size(root, base, head):
+    """Count both sides of the exact tree diff, with binary entries counted only as files."""
+    args = ("diff", "--from", base, "--to", head)
+    template = r'json(path) ++ "\t" ++ status ++ "\t" ++ json(source.path()) ++ "\n"'
+    listing = jj_workspace.jj(root, *args, "-T", template).stdout
+    entries = [line.split("\t") for line in listing.split("\n") if line]
+    patch = jj_workspace.jj(root, *args, "--git", "--context", "0").stdout
+    counts = []
+    for line in patch.split("\n"):
+        if line.startswith("diff --git "):
+            counts.append([0, 0])
+        elif line.startswith("@@ "):
+            hunk = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)
+            if hunk is None or not counts:
+                raise OSError("invalid hunk in JJ page diff")
+            counts[-1][0] += int(hunk[2] or "1")
+            counts[-1][1] += int(hunk[1] or "1")
+    if len(entries) != len(counts):
+        raise OSError("JJ page diff and file list disagree")
+
+    def all_lines(revision, path):
+        content = jj_workspace.show_file(root, revision, path)
+        if b"\0" in content.encode("utf-8", "surrogateescape")[:8000]:
+            return 0
+        return content.count("\n") + bool(content and not content.endswith("\n"))
+
+    files, add, cut = [], 0, 0
+    for (name, status, previous), (added, removed) in zip(entries, counts):
+        name = json.loads(name)
+        files.append(name)
+        if status in ("renamed", "copied"):
+            # The page counts paths independently, including both ends of a rename.
+            added, removed = all_lines(head, name), 0
+            if status == "renamed":
+                old = json.loads(previous)
+                files.append(old)
+                removed = all_lines(base, old)
+        add += added
+        cut += removed
+    return sorted(files), add, cut
 
 
 def build(core, repo, policy, rows, number, sha, shots):
@@ -58,12 +103,8 @@ def build(core, repo, policy, rows, number, sha, shots):
         below_merge = "level-below-merge" in reasons
     reasons = list(dict.fromkeys(reasons))
     kinds = core.kinds_of(policy, {"kind": kind}, facts.get("motion") or (number is None and job["motion"]))
-    mb = core.git("merge-base", base, head).stdout.strip()
-    files, add, cut = [], 0, 0
-    for line in core.git("diff", "--numstat", "--no-renames", mb, head).stdout.splitlines():
-        a, d, name = line.split("\t", 2)
-        add, cut = add + (int(a) if a.isdigit() else 0), cut + (int(d) if d.isdigit() else 0)
-        files.append(name)
+    mb = core.merge_base(base, head)
+    files, add, cut = change_size(repo.main, mb, head)
     checks = []
     t = core.receipt(rows, subject, head, base, "test", checks=core.checks_id(policy), **core.ran_for(policy, kinds))
     checks += [(x["run"], "passes" if x["exit"] == 0 else "FAILS") for x in (t or {}).get("ran", [])] or [("Saved checks", "no recorded results on this version")]
@@ -84,7 +125,8 @@ def build(core, repo, policy, rows, number, sha, shots):
             "waiting_for": [x for x in reasons if x not in WHY], "checks": checks, "touches": hard, "shots": shots, "due": due, "by_hand": by_hand,
             "below_merge": below_merge,
             "decider": promised and promised["by"], "late": promised and promised["late"], "examples": (terms or {}).get("examples") or "",
-            "undo": f"git revert {'-m 1 ' if policy['autonomous_merge_method'] == 'merge' else ''}<the commit it lands as>" if undoable
+            "undo": "From the target workspace root, use jj revert -r <verified landed revision> "
+                    "--onto <verified destination>, then describe the new change using this skill's Change descriptions guidance." if undoable
             else "If this changes data or publishes something, reverting the code does not undo it."}, []
 
 

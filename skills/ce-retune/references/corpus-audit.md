@@ -6,7 +6,7 @@ The audit is not evidence. It ranks candidates; only the harness says whether a 
 
 ## Dispatch shape
 
-**The two waves must run as separate dispatched agents.** A defender's ruling is only worth recording when it can genuinely disagree with the proposal that reached it, which one context holding both roles cannot do. If the host exposes no way to run them as independent agents, report that as a blocker and stop the audit. Do not run the waves inline and hand the result to Phase 4. The same context arguing both sides still emits confident `cut` rulings, and Phase 4 deletes on them. That is the demolition this reference warns about below, arriving through the dispatch layer instead of a weak model tier.
+**Dispatch the two waves as separate OpenCode subagents** using `references/workflow-shapes.md`. A defender's ruling is only worth recording when it can genuinely disagree with the proposal that reached it, which one context holding both roles cannot do. If permission, model suitability, or runtime capacity prevents independent dispatch, report the blocker and stop the audit. Do not run the waves inline and hand the result to Phase 4. The same context arguing both sides still emits confident `cut` rulings, and Phase 4 deletes on them. That is the demolition this reference warns about below, arriving through the dispatch layer instead of a weak model tier.
 
 Two waves, one agent per unit each way.
 
@@ -16,7 +16,10 @@ Two waves, one agent per unit each way.
 
 1. The project's own documented learnings and solution docs.
 2. The test suite. Grep a distinctive substring of the target text.
-3. Version history. Run `git log -S '<substring>'` for the commit that introduced the line, then read that commit message and the PR it belongs to.
+3. Version history. Resolve the verified history head for the audited corpus. Use repository-relative paths and run JJ from the corpus's absolute workspace root.
+   - Find path changes with `(cd "$workspace_root" && jj log --no-graph -r "::$verified_history_head & files(file:\"$relative_path\")" -T 'commit_id ++ "\n"')`. Escape fileset quotes and backslashes in unusual paths. Trace renames or copies with `jj diff --summary -r <candidate>` and include predecessor paths.
+   - Use `(cd "$workspace_root" && jj file show -r "$revision" -- "$relative_path")` to read candidate and parent versions. Compare their literal substring occurrence counts with local processing to identify the introduction, rather than an edit that moved the line or a merge that inherited it. Count a missing file as zero only after verifying absence. A failed read, conflict, or incomplete history limits provenance.
+   - Read the full description with `(cd "$workspace_root" && jj log --no-graph -r "$introduced_commit" -T 'description ++ "\n"')`. Read the associated PR when available; verify the repository and exact commit before looking it up with `(cd "$workspace_root" && GIT_DIR=$(jj git root) && GIT_DIR="$GIT_DIR" gh api "repos/$verified_owner_repo/commits/$introduced_commit/pulls")`. Report ambiguous or inaccessible provenance rather than treating it as proof for a cut.
 
 Source 3 is unavailable in a corpus checkout with no history, which is the normal shape of an installed or vendored copy. A defender working without history must say so in `sources_searched` and cannot return `cut` on the strength of the other two alone. That combination is "no provenance found in two of three sources", which is a verification task, not a cut. Point defenders at a checkout that has history, or record the whole audit's provenance basis as partial.
 
@@ -125,4 +128,4 @@ Expect roughly half of `reduce` items to be pinned by a test asserting exact str
 - **A cut with no provenance found after a real search is a confident cut. A cut the defender saves with a citation is off the list.** Do not relitigate a defended keep.
 - **Absence of evidence is weaker than the project's own standard for a change.** Where the guidance requires a reproduced failure or an exact failing path, a search that found nothing is a verification task, not a change. Say which of your cuts rest on that weaker basis.
 
-Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and git history. Expect the audit to contradict the premise you started with. That is its value.
+Dispatch shape: one agent per skill, each reading that skill's full directory and proposing cuts with a target and a reason; then a second agent per skill whose job is the opposite, to **defend the existing prose** using the project's own documented learnings, its tests, and JJ history. Expect the audit to contradict the premise you started with. That is its value.

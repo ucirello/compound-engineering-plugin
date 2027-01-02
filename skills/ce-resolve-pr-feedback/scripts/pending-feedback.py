@@ -204,9 +204,29 @@ def write_record(path: Path, raw: bytes, *, checkpoint: bool) -> None:
     read_record(path)
 
 
+def local_workspace() -> Path | None:
+    try:
+        result = subprocess.run(
+            ["jj", "workspace", "root"], capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError:
+        return None
+    return Path(result.stdout.strip()) if result.returncode == 0 else None
+
+
 def github_json(host: str, endpoint: str) -> dict:
+    workspace_root = local_workspace()
+    environment = os.environ.copy()
+    if workspace_root is not None:
+        result = subprocess.run(
+            ["jj", "git", "root"], cwd=workspace_root,
+            capture_output=True, text=True, check=False,
+        )
+        require(result.returncode == 0, result.stderr.strip() or "Could not locate JJ Git backend")
+        environment["GIT_DIR"] = result.stdout.strip()
     result = subprocess.run(
         ["gh", "api", "--hostname", host, "--method", "GET", endpoint],
+        cwd=workspace_root, env=environment,
         capture_output=True, text=True, encoding="utf-8", check=False,
     )
     require(result.returncode == 0, result.stderr.strip() or f"GitHub GET failed: {endpoint}")
@@ -257,7 +277,12 @@ def main() -> None:
             command_parser.add_argument("--input", required=True)
     args = parser.parse_args()
     if args.command == "preflight":
-        path = Path(args.path).absolute() if args.path else Path(tempfile.mkdtemp(prefix="ce-pending-feedback-")) / "pending.json"
+        if args.path:
+            path = Path(args.path).absolute()
+        else:
+            scratch = (local_workspace() or Path.cwd()) / ".tmp"
+            scratch.mkdir(exist_ok=True)
+            path = Path(tempfile.mkdtemp(dir=scratch, prefix="pending-feedback-")) / "pending.json"
         require(not os.path.lexists(path), "handoff destination already exists")
         require(path.parent.is_dir(), "handoff parent directory does not exist")
         with tempfile.TemporaryFile(dir=path.parent):

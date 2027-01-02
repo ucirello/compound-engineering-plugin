@@ -20,7 +20,7 @@ Use `ce-pov` only when one important choice needs an independent assessment beyo
 
 Apply a fix here when its code is already in this context or is a small region to read. Dispatch subagents when the fixes need code you have not read, or when fixes on separate files can run at the same time, under the workspace rules in `references/execution-strategy.md`.
 
-Group by `file`: one subagent takes every finding on its file, most severe first, and no two run on the same file at once. Give it only its findings, with `#`, `file:line`, and `suggested_fix`, and these limits: skip a finding whose evidence no longer matches the code, return any decision the user must make, do not run another review, and, in a shared checkout, do not stage or commit.
+Group by `file`: one subagent takes every finding on its file, most severe first, and no two run on the same file at once. Give it only its findings, with `#`, `file:line`, and `suggested_fix`, and these limits: skip a finding whose evidence no longer matches the code, return any decision the user must make, do not run another review, and, in a shared workspace, do not commit or move bookmarks.
 
 Inspect each diff against the findings it was meant to fix. Run the tests the fixes affect, and always run a targeted test for a finding marked `requires_verification`. Commit as `fix(review): apply findings #…`.
 

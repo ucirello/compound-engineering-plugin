@@ -25,13 +25,14 @@ If no relevant entries are found, proceed to Phase 1 without memory context.
 
 ### Phase 1: Research
 
-You classify the learning and draft its body in this context, because both depend on the conversation, which only this context holds. A fresh subagent sees only what you paste into its prompt. The Related Docs Finder runs as a subagent alongside, because its corpus search reads many docs this context does not need to keep. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
+You classify the learning and draft its body in this context, using either the live conversation or the delegated Full run's reduced source transcript. The Related Docs Finder runs alongside as a subagent. Each Phase 1 subagent writes its full output to a per-run scratch artifact and returns only the artifact path to the orchestrator.
 
 **Run ID and run dir (before dispatching the finder):** generate a unique run identifier and create the run directory. This scopes every Phase 1 artifact file to the same directory so the orchestrator can Read them back in Phase 2.
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
+workspace_root=$(jj workspace root 2>/dev/null || pwd -P);
+SCRATCH_ROOT="$workspace_root/.tmp/rocketclaw";
+[ ! -L "$workspace_root/.tmp" ] || exit 1;
 if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
 if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
 (umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
@@ -68,16 +69,14 @@ A generic subagent is one whose whole brief is the prompt you send it. When the 
 
 **Model tiers.** This skill, not the prompt assets, picks each subagent's model, by what its output becomes rather than by a hardcoded model name:
 
-- **Mid tier:** work that finds, classifies, or summarizes evidence for this context to judge, such as the session-history synthesis subagent. Use the platform's mid-tier model when the current harness exposes a known override. In Claude Code, that is the Sonnet class.
+- **Mid tier:** work that finds, classifies, or summarizes evidence for this context to judge, such as the session-history synthesis subagent. When model selection is authorized, resolve the configured route or appropriate available tier with `opencode models`.
 - **Inherited model:** the Related Docs Finder, because assembly acts on its overlap verdict without re-deriving it (High updates an existing doc; pack-covered writes nothing on a non-interactive run). Omit the model parameter.
 
-In Codex, apply the mid tier only when the active dispatch primitive exposes an explicit model or custom-agent selector; task wording alone does not select a different model. If model names are unknown, omit the override and inherit rather than guessing.
-
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Preserve the configured model or tier as routing intent; a permitted explicit user choice takes precedence. Delegation permission does not grant model-selection permission. If the host requires an explicit user model request and none was given, omit the model argument. Use the inherited model when suitable and disclose any unmet model requirement; separate inherited-model reviewers do not establish cross-model independence.
 
 **Dispatch.** Launch the `Related Docs Finder` in the background and do not wait on it here. Its prompt states the problem in a few lines: what broke or what was learned, the module and file names, any error text, and the fix. Its keyword search starts from that, and it cannot see this conversation. Then start session history (the body's next step), and classify and draft while the finder and any session-history synthesis run, so the wall-clock cost is the longest of the three rather than their sum.
 
-Classify a rejected dispatch by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and if another launch failure survives correction, run that role in the parent context with the same contract and artifact path rather than dropping it.
+These dispatch instructions count as a skill request when the host allows user- or skill-requested delegation. Respect actual denials. Use the actual error to distinguish denied delegation, missing tools, model-argument rejection and exhausted nesting depth. Correct a pre-launch argument rejection once when permitted, queue temporary capacity failures, and use the parent fallback only where it can meet the same contract. Disclose unmet independent checks; never bypass a permission or nesting limit.
 
 **Every subagent gets its contracts inline.** A fresh subagent resolves a relative path against the user's project, not this skill, so a task prompt that names `references/schema.yaml` or `references/yaml-schema.md` hands it a path that does not exist. Paste the contents of every skill-local file a subagent's task depends on into that task prompt.
 
@@ -149,6 +148,6 @@ Classify a rejected dispatch by whether an agent launched: correct a pre-launch 
 
    **GitHub issue search:**
 
-   Prefer the `gh` CLI for searching related issues: `gh issue list --search "<keywords>" --state all --limit 5`. If `gh` is not installed, fall back to the GitHub MCP tools (e.g., `unblocked` data_retrieval) if available. If neither is available, skip GitHub issue search and note it was skipped in the output.
+   Prefer `(cd "$workspace_root" && GIT_DIR=$(jj git root) gh issue list --search "<keywords>" --state all --limit 5)` from the absolute target workspace. If `gh` is not installed, fall back to the GitHub MCP tools (e.g., `unblocked` data_retrieval) if available. If neither is available, skip GitHub issue search and note it was skipped in the output.
 
 </parallel_tasks>

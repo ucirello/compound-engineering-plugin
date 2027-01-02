@@ -1,5 +1,11 @@
 # Completion reports
 
+## Interactive handoff after delegated Full
+
+Relay the child's report and the actual learning doc path (or its reason for writing nothing). If the child reported an instruction-file gap, offer the proposed edit using the ordinary consent in `references/refresh-and-discoverability.md`. If it reported a deferred eligible pack destination, offer the ordinary selection and consent from `references/assembly.md`, using the validated learning as input; do not rewrite or delete that learning in the parent. Apply only the consented interactive destination or discoverability action. Do not run Full again or re-edit the learning in the parent.
+
+In delegated Full, add `Pack destination: eligible, not applied` to the child report when the default learning was written and the ordinary pack offer criteria in assembly were met. Include the relevant resolved writable choices and their absolute paths for the parent. The child never asks the user about either deferred action.
+
 ## Success Output
 
 **User-runnable refresh rendering.** The reports below print a refresh invocation for the user to copy. Default to `/ce-compound refresh <scope>`; use `$ce-compound refresh <scope>` only when the active host is Codex or explicitly documents dollar-prefixed skill invocation. Render only the invocation as inline code and output one form only.

@@ -1,0 +1,13 @@
+# OpenCode V2 setup
+
+## User-level delegation depth
+
+For the skills' deep agentic delegation, merge `"experimental": { "subagent_depth": 3 }` into `~/.config/opencode/opencode.json`. Run `opencode debug paths` or `opencode debug paths config` to locate the actual user config directory when needed. Edit the existing `opencode.json` or `opencode.jsonc` there, preserving unrelated entries, other `experimental` settings, and any existing integer `subagent_depth` greater than `3`. Do not replace the config wholesale or create a competing JSON/JSONC file.
+
+Installing the plugin does not merge its package-local configuration into a consuming project. A higher-precedence configuration must not lower depth below `3`. When diagnosing, inspect the active workspace's configuration sources using `opencode api get '/api/config?location%5Bdirectory%5D=<percent-encoded-absolute-workspace-root>'` (see [V2 configuration](https://opencode.ai/v2/docs/config)). The response is a list of sources, not effective configuration: inspect applicable documents and their precedence, and report a missing, invalid, lower, or unverified effective setting. In a JJ workspace get the absolute root with `jj workspace root`. Report user-level remediation in the setup summary even when repository-local setup succeeded; setup leaves the global edit to the user.
+
+## Native model selection
+
+Use the model configuration in `.rocketclaw/config.yaml` and `.rocketclaw/config.local.yaml` as route and tier intent: a valid local setting wins, then shared config, then the skill's defaults. Resolve configured aliases against `opencode.models` or `opencode models` from the target workspace. Use configured OpenCode provider/model IDs and supported reasoning variants with native subagents for agent work and shell for local commands. Review, elevation, and implementation workflows must not launch another harness or infer that an installed provider CLI makes a route available in OpenCode.
+
+Check delegation permission, model override permission, and remaining nesting capacity independently. For a user-or-skill permission rule, an applicable skill explicitly requesting reviewers satisfies the latter exception. Higher-priority denials still apply. Omit a model override when the host forbids it; use inherited-model reviewers only where they meet the required coverage. If OpenCode cannot honor a configured tier or required different-model pass, state what was unavailable; separate agents on the same model do not establish cross-model independence. Identify actual depth, permission, model-argument, or tool errors rather than assuming the cause. A native depth setting of `3` does not guarantee that every current session has nesting capacity left.

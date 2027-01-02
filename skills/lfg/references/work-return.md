@@ -16,7 +16,7 @@ Verify that implementation work was performed: files were created or modified be
 
 ## The work must be committed
 
-`ce-code-review` leaves out untracked files, so files this run added go unreviewed until they are committed. Before step 3, confirm the return's `changed_files` are committed. If any are not, commit those files and continue. Do not stop for this.
+Before step 3, confirm the return's `changed_files` are committed in the intended JJ history. JJ snapshots eligible files into `@`, but a snapshot alone does not satisfy this handoff. If any returned work is still pending, use [Local commits](review-followup.md#local-commits) to commit only the remaining run-owned changes and continue.
 
 ## Verification evidence
 

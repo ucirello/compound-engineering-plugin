@@ -32,10 +32,10 @@ When the user asks for a quick, fast, or light review and `mode:agent` is not se
 ## Artifact Root
 
 <!-- ce-docs-root:start -->
-**Resolve the CE artifact root `<root>` before composing any artifact path.**
+**Resolve the artifact root `<root>` before composing any artifact path.**
 
-- **Read** `docs_root` from `<repo-root>/.compound-engineering/config.yaml` only (`<repo-root>` = `git rev-parse --show-toplevel`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
-- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
+- **Read** `docs_root` from `<repo-root>/.rocketclaw/config.yaml` only (`<repo-root>` = `jj workspace root`). Do not read it from `config.local.yaml`. Unset -> `<root>` is `docs`, exactly as before.
+- **Validate** a set value: a repo-relative directory whose real, symlink-resolved path stays inside the repo and is neither the repo root nor under `.jj/` or `.git/`. Otherwise stop with an error naming `docs_root` and the value -- never fall back to `docs`.
 - **Use** `<root>` as the sole artifact location: create it if absent, compose each path as `<root>/<subdir>` with this skill's own subdirectory, and never also read `docs`.
 <!-- ce-docs-root:end -->
 
@@ -59,7 +59,7 @@ Size, CI paths, routine storage or API use, and doubt do not call for the advers
 
 Read `references/reviewing.md`. It says what to look for, what makes a finding, and what each finding carries. It is the brief for you and for every reader you send.
 
-On focused and full, read `references/readers.md` and send the readers before you start your own review, so the work overlaps. Then review the diff yourself, at every depth. A reader is worth its cost because it starts from a separate context, so never show one reader another's findings or yours.
+On focused and full, read `references/readers.md` and dispatch the eligible native OpenCode readers before you start your own review, so the work overlaps. These steps explicitly request reviewer delegation where the host permits it. Check actual delegation permission, model override permission, and nesting depth separately. Then review the diff yourself, at every depth. A reader starts from a separate context, so never show one reader another's findings or yours.
 
 Tell the user in a line or two what is being reviewed, which readers are running, and why each one was added. Say nothing in `mode:agent`.
 

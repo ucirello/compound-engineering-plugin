@@ -4,36 +4,36 @@ Read this after the spec is saved and follow it through the approval gate. A gat
 
 ### 0.3 Search Prior Learnings
 
-Resolve `<root>` first (the body's Artifact Root rule); pass its resolved path to the researcher. When `<root>/solutions/` holds at least one markdown file, read `references/agents/learnings-researcher.md` and dispatch a generic subagent seeded with that local prompt to search for prior optimization work on similar topics. An empty or missing store has nothing to search, so skip this step. Do not dispatch a standalone agent by type/name. The search only retrieves evidence for this skill to judge, so dispatch it on the platform's mid-tier model when the current harness exposes a known override (in Claude Code, the Sonnet class; in Codex, only when the dispatch primitive exposes an explicit model or custom-agent selector). If model names are unknown, omit the override and inherit. If relevant learnings exist, incorporate them into the approach.
+Resolve `<root>` first (the body's Artifact Root rule); pass its resolved path to the researcher. When `<root>/solutions/` holds at least one markdown file, read `references/agents/learnings-researcher.md` and dispatch a generic native subagent seeded with that local prompt. An empty or missing store has nothing to search, so skip this step. Do not dispatch a standalone agent by type/name. Use `opencode models` to resolve the intended mid-tier route when the host permits explicit model selection; otherwise use a suitable inherited model and report any unmet requirement. If relevant learnings exist, incorporate them into the approach.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+If the user's or project's active instructions or the live prompt name a model for this subagent, that is the intended route instead of the default tier above. They can name it by tier, by prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier. This priority does not change the host's permission to pass an explicit model argument; apply the Native delegation rules in Loop 3.2.
 
 A generic subagent is one whose whole brief is the prompt you send it. When the host's subagent tool makes you name an agent, use only a name you have seen the host list, and list its agents before the first dispatch if you have not. Pick the plain one that adds no role of its own, which still counts as a generic subagent. Never pick a specialist, such as a reviewer or worker agent, whose own role prompt, output format, or tool limits would replace or narrow your prompt.
 
 ### 0.4 Run Identity Detection
 
-Check if `optimize/<spec-name>` branch already exists:
+Check if the local `optimize/<spec-name>` bookmark already exists. Resolve `$workspace_root` to the absolute target workspace root; use the same cwd discipline for all JJ commands in this workflow.
 
 ```bash
-git rev-parse --verify "optimize/<spec-name>" 2>/dev/null
+(cd "$workspace_root" && jj bookmark list "optimize/<spec-name>")
 ```
 
-Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/compound-engineering/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
+Resolve `<state-root>` by the rule in `references/persistence.md` (The State Root), then check for an existing experiment log at `<state-root>/experiment-log.yaml`. A log found under `.context/ce-optimize/<spec-name>/` when a durable root is now available is still this run's root; do not move it. A run whose ledger still exists is an existing run even when the branch does not exist in this checkout, so check the log independently of the branch.
 
 When an existing run's `run_state.status` is `waiting` and this entry is a wake, a scheduler fire, or a resume invocation of that same run, it is a resume: do not ask. Otherwise present the user with a choice via the platform question tool:
 - **Resume**: read ALL state from the experiment log on disk (do not rely on any in-memory context from a prior session). Recover any measured-but-unlogged experiments by scanning worktree directories for `result.yaml` markers. Then apply the SKILL.md body's resume rule to decide what is skipped and which approval checks run again.
-- **Fresh start**: archive the old branch to `optimize-archive/<spec-name>/archived-<timestamp>`, clear the experiment log, start from scratch
+- **Fresh start**: create `optimize-archive/<spec-name>/archived-<timestamp>` at the verified old bookmark tip and verify it before clearing the experiment log and starting over. Move the active bookmark only after verifying the new base and confirming that the fresh start was chosen.
 
 ### 0.5 Create Optimization Branch and State Root
 
-```bash
-git checkout -b "optimize/<spec-name>"  # or switch to existing if resuming
-```
+Resolve the exact baseline commit (on resume, the verified optimization bookmark tip; on fresh start, the intended committed source revision). An empty `@` above that revision is already aligned. Use an existing verified run workspace under its registered name. If the current workspace contains unrelated work or switching would overwrite it, use the colocated workspace procedure in Loop 3.2 with a run-derived slug for the controller workspace. Otherwise, in a clean workspace that needs alignment, use `(cd "$workspace_root" && jj new "$verified_base")`. Stop and report divergence, conflicts or an uncertain base rather than guessing. For a new bookmark use `(cd "$workspace_root" && jj bookmark create "$optimization_bookmark" -r "$verified_base")`. Record the exact original baseline for final confirmation and the absolute controller root in the ledger.
 
-Create `<state-root>` if it does not exist:
+Create `<state-root>` before creating any controller workspace:
 ```bash
 mkdir -p "<state-root>"
 ```
+
+If Phase 0.5 requires a new controller workspace, initialize the run's log header and `workspace_records` before creation, then add `baseline` at CP-1 without discarding those records. A header without a baseline is an unfinished setup, not approval or completed measurement.
 
 ---
 
@@ -41,7 +41,7 @@ mkdir -p "<state-root>"
 
 **This phase stops the run until the user approves the baseline and parallel readiness. Phase 2 does not start before that.**
 
-**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`, `experiment-worktree.sh`). The Bash tool's working directory is the user's project, not the skill directory, so a bare `scripts/<name>` path will not resolve. Invoke each by the skill's own absolute path. Every runnable block below already sets `SKILL_DIR` inline (shell state does not persist between Bash tool calls, so each block must carry it). Replace the `<absolute path …>` placeholder with the directory you loaded this `ce-optimize` SKILL.md from before running. The shape:
+**Bundled scripts.** Phases 1 and 3 call helper scripts that ship in this skill's `scripts/` directory (`measure.sh`, `decide.mjs`, `parallel-probe.sh`). The shell tool's working directory is the user's project, so invoke each by the skill's own absolute path. Replace the `<absolute path …>` placeholder with the directory you loaded this `ce-optimize` SKILL.md from before running. The shape:
 
 ```bash
 SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
@@ -50,7 +50,7 @@ bash "$SKILL_DIR/scripts/<name>"
 
 ### 1.1 Clean-Tree Gate
 
-The SKILL.md body states this gate. Run `git status --porcelain`, filter the output against `scope.mutable` and `scope.immutable`, and apply the body's rule to the result. Name the dirty in-scope files, ask the user to commit or stash them, and do not continue until they are clean.
+The SKILL.md body states this gate. Run `(cd "$source_workspace_root" && jj status)` and `(cd "$source_workspace_root" && jj diff --summary -r @)` on the original source, before any alignment or isolation can hide changes; repeat in the controller if different. Check all working-copy parents, conflicts and untracked changes against `scope.mutable` and `scope.immutable`. Name the dirty in-scope files, ask the user to preserve their work in a separate JJ change, and do not continue until they are clean.
 
 ### 1.2 Build or Validate Measurement Harness
 
@@ -134,7 +134,7 @@ A judge run that will continue unattended is the one case where this is an ask r
 
 ### 1.4 Parallelism Readiness Probe
 
-1.4 and 1.5 apply when experiments share this machine (`execution.backend` is `worktree` or `codex`, or `remote` has fallen back to `worktree`). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
+1.4 and 1.5 apply when experiments share this machine (the local `worktree` backend, including a `remote` fallback). With `remote` workers each on their own checkout, skip both, record "not applicable: detached workers" in the approval evidence, and let `execution.max_concurrent` cap dispatched workers instead.
 
 Run the parallelism probe script:
 ```bash
@@ -146,11 +146,7 @@ Read the JSON output. Present any blockers to the user with suggested mitigation
 
 ### 1.5 Worktree Budget Check
 
-Count existing worktrees:
-```bash
-SKILL_DIR="<absolute path of the directory containing this SKILL.md>";
-bash "$SKILL_DIR/scripts/experiment-worktree.sh" count
-```
+Run `(cd "$workspace_root" && jj workspace list)` and count existing registered auxiliary workspaces on this machine, including existing experiment workspaces from other runs. Do not count the permanent source workspace or treat a directory name as proof of registration.
 
 If count + `execution.max_concurrent` would exceed 12:
 - Warn the user

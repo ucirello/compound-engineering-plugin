@@ -11,12 +11,12 @@ An explicit instruction such as "plan with fable" or "use Codex for implementati
 ## Which stage it binds to
 
 - **The instruction names the stage.** It binds to that stage. One request may assign both stages, each to its own model.
-- **It names no stage** ("use fable", "with codex"). It binds to implementation only. Say so in LFG's opening line, for example "Implementation goes to Codex; planning stays on the session model."
+- **It names no stage** ("use fable", "with codex"). It binds to implementation only. State that binding in LFG's opening line, without claiming the assigned route is available before checking it.
 - **It names no stage, and guessing wrong would be costly.** When a person can answer and the instruction could credibly mean either stage, ask one question before step 1, then proceed hands-off. In a headless or `disable-model-invocation` run, never ask; bind it to implementation and say so.
 
 ## How each stage receives it
 
 - **Planning** takes a model, passed to `ce-plan` as a `plan_model:<alias>` token beside the request, such as `plan_model:fable`. It cannot take a harness: "plan with codex" or "plan on cursor" cannot be passed on, so stop and report that instead of encoding a harness name as a model, which `ce-plan` would silently ignore.
-- **Implementation** needs no token. The skill that writes the code, `ce-work` or on the defect route `ce-debug`, runs in this same session and reads the user's instruction from the conversation. If the named model cannot run and the user allowed no fallback, the run stops. Keep the instruction as the user gave it, including any fallback order.
+- **Implementation** needs no token. Pass the user's assignment and fallback order to `ce-work` or, on the defect route, `ce-debug`. Resolve requested models in OpenCode's model catalog; use the child's native OpenCode routing for an assigned model when needed and permitted, with an explicit override only when the host permits it. An assignment to another harness is not an OpenCode model ID or permission to invoke an external dispatcher. If the assigned route is unavailable and the user allowed no usable fallback, stop and report that rather than silently using the session model.
 
 Remove every assignment from the feature request that enters planning, and otherwise leave the request unchanged. An assignment is not product content or a settled product decision, so no planning or review input carries it. Do not create an assignment from standing configuration here; each skill applies its own.

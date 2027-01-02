@@ -36,6 +36,6 @@ After the first or third, offer the menu again.
 
 **Discuss or refine.** Work on one idea, several, or the whole set, whichever the user means. Rewrite the file only when an idea's content changes. A merge replaces its source ideas with one entry that carries their strongest evidence, and the list is renumbered. Record in the rejection summary anything of substance the merge left out.
 
-**Stop.** Inside a git repository, offer to commit only the ideation file, without a new branch or a push. End with the path.
+**Stop.** If the ideation file is inside the JJ workspace and eligible to be tracked, offer to commit only that file, without creating a bookmark or pushing. If accepted, invoke `ce-commit` for that path and let it resolve the repository's message standards. End with the path.
 
 **Discard.** Only on request, and only for a file this run created: delete it and confirm. An earlier file this run continued stays.

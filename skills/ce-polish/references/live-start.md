@@ -25,12 +25,29 @@ One JSON line: `dependency`, `installed`, `live_build`, `version`, `mount`, `pac
 
 Start or attribute the dev server per `references/run.md`, "Start and hand off", and resolve the app's **verified actual URL** there before anything below runs: server output or a correction from the riffer may replace the candidate URL, and the endpoint's CORS allow-list is fixed at start from that origin. When the mount edit landed while a server was already running, hot reload usually picks it up; if the probe below finds no live bootstrap, restart that server (only one this run launched; for a reused instance, ask the riffer to restart it). Reachability at the actual URL is the same gate as traditional polish. For a remote session, read `references/live-remote.md` now: the origin the browser will load the page from may be a tunnel or LAN origin rather than the local URL.
 
-## Run directory and endpoint
+## Allocate local scratch
 
-Create the run directory the helper owns under the private scratch root (it will hold bearer tokens and the full session log, so the shipped preamble's ownership, symlink, and permission checks are required); everything the session writes lives under it:
+From the absolute workspace root, use its ignored `.tmp/` for server logs and endpoint state. Verify `.tmp/` is covered by `.gitignore` and contains no tracked paths before writing run data. Live scratch holds bearer tokens and session logs, so keep the ownership, symlink and permission checks:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)"; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)"; if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi; [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && chmod 700 "$SCRATCH_ROOT" || { echo "unsafe scratch root: $SCRATCH_ROOT" >&2; exit 1; };
+WORKSPACE_ROOT="$(jj workspace root)" || exit 1
+TMP_ROOT="$WORKSPACE_ROOT/.tmp"
+if command -v cygpath >/dev/null 2>&1; then
+  TMP_ROOT="$(cygpath -m "$TMP_ROOT")" || exit 1
+fi
+SCRATCH_ROOT="$TMP_ROOT/rocketclaw-ce-polish-$(id -u)"
+[ ! -L "$TMP_ROOT" ] && (umask 077; mkdir -p "$TMP_ROOT") &&
+  [ ! -L "$TMP_ROOT" ] && [ -O "$TMP_ROOT" ] && [ -w "$TMP_ROOT" ] &&
+  [ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") &&
+  [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] &&
+  chmod 700 "$SCRATCH_ROOT" || { echo "unsafe scratch root: $SCRATCH_ROOT" >&2; exit 1; }
+```
+
+## Run directory and endpoint
+
+In the same shell call as scratch allocation, create the run directory the helper owns; everything the endpoint writes lives under it:
+
+```bash
 LIVE_ROOT="$(mktemp -d "$SCRATCH_ROOT/ce-polish-live-XXXXXX")" && chmod 700 "$LIVE_ROOT" && echo "$LIVE_ROOT"
 ```
 

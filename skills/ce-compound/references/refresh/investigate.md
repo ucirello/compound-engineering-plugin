@@ -24,4 +24,4 @@ Every investigation subagent's prompt carries these clauses verbatim, plus the c
 
 Two subagent roles: **investigation** subagents are read-only and return evidence + a recommended action; **replacement** subagents write successor docs (one per Replace or Split candidate, run one at a time, sequentially). The orchestrator merges results, resolves contradictions, and performs all deletions and metadata edits centrally.
 
-Classify a rejected subagent dispatch by whether an agent launched: correct a pre-launch argument rejection once, leave capacity-limited work queued, and if another launch failure survives correction, perform that pass in the orchestrator with the same inputs and report the substitution.
+Use the native dispatch, model-permission and error-classification rules in `references/research.md`. Queue temporary capacity failures. If delegation is unavailable and the investigation contract permits an inline pass, perform it with the same inputs and report the substitution; disclose any unmet coverage.

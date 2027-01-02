@@ -47,9 +47,9 @@ peer.outcome: <folded | in-process-fallback>
 Review complete
 ```
 
-Leave out any part that has nothing in it, and every bracketed note. Count each finding once, by where it ended up.
+Leave out any part that has nothing in it, and every bracketed note. Count each finding once, by where it ended up. If required coverage is incomplete, change the saved report's heading to `Document review incomplete (non-interactive mode).` and use `Review incomplete` for both closing markers, naming the missing coverage. If nothing usable returned and no allowed inline review was done, apply nothing.
 
-Give `peer.outcome` whenever a challenge reader was called for in this pass, and never on a lite review. It is `folded` only when the findings of a reader from a different provider are in this result. Otherwise it is `in-process-fallback`, with one of these lines:
+Give `peer.outcome` whenever a challenge reader was called for in this pass, and never on a lite review. It is `folded` only when a valid result from a verified different provider on the required route was folded in, including a valid empty result. Otherwise it is `in-process-fallback`, with one of these lines and the actual fallback coverage (including when no fallback ran):
 
 - `whole-doc: in-process fallback (cross-model peer not run: <reason>)` when you can show that the peer never ran
 - `cross-model whole-doc peer: <what happened>` when it ran or may have run, such as `failed`, `timeout`, or no usable output

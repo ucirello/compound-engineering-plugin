@@ -12,13 +12,20 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import urllib.parse
-from datetime import timedelta
+from datetime import date, timedelta
+
+import jj_workspace
 
 MOTIONS = ["tend", "bugs"]
-LOCAL = ".compound-engineering/config.local.yaml"
-STORE = ".context/compound-engineering/afg"
+LOCAL = ".rocketclaw/config.local.yaml"
+STORE = ".context/afg"
+GIT_LOCATION_ENV = {
+    "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+}
 # Everything else is refused, so a landing command added later is refused too.
 ALLOWED = {"policy", "begin", "end", "clean", "heartbeat", "observe", "job", "job-end", "adopt", "worker", "worker-end", "room", "test",
            "turn", "check", "review", "rule", "park", "since", "answer", "retire", "decisions", "digest", "chose", "audit", "flags",
@@ -84,14 +91,14 @@ def unread(core, text):
 def wanted(core, repo):
     """This checkout is set to upstream, has begun there once, or has settings nobody can read. Anything else malformed is inactive."""
     text = local_text(repo)
-    if text is None or core.git("config", "--local", "--get", MARK, check=False).stdout.strip():
+    if text is None or jj_workspace.jj(repo.main, "config", "list", "--repo", MARK, "-T", "value").stdout.strip():
         return True
     return re.search(r"^\ufeff?autonomous_landing[ \t]*:[ \t]*['\"]?upstream\b", text, re.M) is not None
 
 
 def mark(core, repo):
-    """In git's own settings, which no pull, clean or commit of the project can change."""
-    core.git("config", "--local", MARK, repo.upstream["parent"])
+    """In JJ's repository settings, separate from the project's tracked files."""
+    jj_workspace.jj(repo.main, "config", "set", "--repo", MARK, json.dumps(repo.upstream["parent"]))
     # What this keeps in the checkout must never reach one of the project's commits.
     path = os.path.join(repo.common, "info", "exclude")
     text = ""
@@ -113,9 +120,17 @@ def facts(core, repo):
         # What a file system that folds names would open it as.
         return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
     tops = [os.path.dirname(LOCAL), STORE.split("/")[0]]
-    listed = [(meta, opens_as(name)) for meta, _, name in (x.partition("\t") for x in core.git("ls-files", "-s", "-z", cwd=repo.main).stdout.split("\0") if x)]
+    listed = jj_workspace.jj(
+        repo.main, "file", "list", "-T", r'path ++ "\0" ++ file_type ++ "\0"'
+    ).stdout.split("\0")
     links = [x for x in (tops[0], LOCAL) if os.path.islink(os.path.join(repo.main, x))]
-    if links or any(name.split("/")[0] in tops and (meta[:6] in ("120000", "160000") or name == LOCAL or (name + "/").startswith(STORE + "/")) for meta, name in listed):
+    for path, kind in zip(listed[::2], listed[1::2]):
+        name = opens_as(path)
+        if name.split("/")[0] in tops and (
+            kind != "file" or name == LOCAL or (name + "/").startswith(STORE + "/")
+        ):
+            links.append(path)
+    if links:
         return {"problem": "upstream-settings-tracked", "detail": "the settings or the store are tracked files, so the project could write them"}
     m = repo.origin()
     if not m:
@@ -178,20 +193,65 @@ def kept_tip(core, repo):
             return None
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError):
         return None
-    if not isinstance(tip, str) or not core.SHA.match(tip) or core.git("cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
+    if not isinstance(tip, str) or not core.SHA.fullmatch(tip):
         return None
-    # Work starts from this name.
-    ref = f"refs/afg/parent/{repo.default}"
-    plain(core, ref)
-    if core.git("rev-parse", "--verify", "--quiet", ref, check=False).stdout.strip() != tip:
-        core.git("update-ref", "--no-deref", ref, tip)
+    if not has_commit(core, repo.main, tip):
+        # A migrated lease may refer to an object that JJ has not indexed.
+        # Fetch the verified branch to recover its history, never to change
+        # the base of a still-active lease.
+        fetch_parent(core, repo)
+        if not has_commit(core, repo.main, tip):
+            raise core.Failure(f"the active run's pinned parent commit {tip} is unavailable in JJ")
+    remember(repo, "parent", tip)
     return tip
 
 
-def plain(core, ref):
-    """A name that points at another name would move that one, such as the owner's branch."""
-    if core.git("symbolic-ref", "--quiet", ref, check=False).returncode == 0:
-        core.git("update-ref", "--no-deref", "-d", ref)
+def has_commit(core, cwd, tip):
+    if not isinstance(tip, str) or not core.SHA.fullmatch(tip):
+        return False
+    result = jj_workspace.jj(cwd, "log", "--no-graph", "-r", f"present({json.dumps(tip)})",
+                             "-T", "commit_id", check=False)
+    return result.returncode == 0 and result.stdout == tip
+
+
+def remember(repo, role, tip):
+    """Keep the pinned run base and the moving rules tip under separate JJ bookmarks."""
+    jj_workspace.jj(repo.main, "bookmark", "set", "--revision", tip, "--", f"afg/{role}/{repo.default}")
+
+
+def fetch_parent(core, repo):
+    """Fetch only the named parent branch, over the fork origin's transport."""
+    url = repo.upstream["parent_url"]
+    remote = "afg-parent-" + hashlib.sha256(url.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+
+    if remote not in jj_workspace.remote_urls(repo.main):
+        # Another AFG process can install the same identity first; verify it below.
+        added = jj_workspace.jj(repo.main, "git", "remote", "add", remote, url, check=False)
+        if added.returncode and remote not in jj_workspace.remote_urls(repo.main):
+            raise core.Failure(f"cannot register the upstream parent remote: {added.stderr.strip()}")
+    if jj_workspace.remote_urls(repo.main).get(remote) != url:
+        raise core.Failure(f"the JJ remote {remote} does not identify the verified upstream parent")
+
+    env = {key: value for key, value in os.environ.items() if key not in GIT_LOCATION_ENV}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    run_jj(
+        repo.main, "--ignore-working-copy", "--config", "git.abandon-unreachable-commits=false",
+        "--config", f'remotes.{remote}.auto-track-bookmarks=\'exact:""\'',
+        "git", "fetch", "--remote", f"exact:{json.dumps(remote)}",
+        "--branch", f"exact:{json.dumps(repo.default)}", env=env,
+    )
+    if jj_workspace.remote_urls(repo.main).get(remote) != url:
+        raise core.Failure(f"the JJ remote {remote} changed while fetching the upstream parent")
+    return jj_workspace.remote_tip(repo.main, repo.default, remote)
+
+
+def parent_tip(core, repo):
+    """Resolve the run base from its lease, or pin the exact freshly fetched parent tip."""
+    tip = kept_tip(core, repo)
+    if tip is None:
+        tip = fetch_parent(core, repo)
+        remember(repo, "parent", tip)
+    return tip
 
 
 def moved(core, repo, base, sha):
@@ -199,15 +259,30 @@ def moved(core, repo, base, sha):
     live = live_tip(core, repo)
     if live == base:
         return []
-    if core.git("merge-base", "--is-ancestor", base, live, check=False).returncode != 0:
+    if core.ancestry(base, live) != 0:
         return ["parent-rewritten"]
-    r = core.git("merge-tree", "--write-tree", live, sha, check=False)
-    if r.returncode not in (0, 1):
-        raise core.Failure(f"merge-tree: {r.stderr.strip()}")
-    if r.returncode == 1:
+    if live == sha:
+        return ["already-fixed"]
+    # Build JJ's automatic merge in an unintegrated operation: no workspace or
+    # bookmark moves, and the preview never becomes a visible repository head.
+    description = "AFG merge preview " + secrets.token_hex(12)
+    result = jj_workspace.jj(repo.main, "--no-integrate-operation", "new", "--no-edit",
+                             "--message", description, live, sha)
+    op = re.search(r"Operation left uncommitted .*: ([0-9a-f]+)$", result.stderr, re.M)
+    if not op:
+        raise core.Failure("JJ did not report the merge preview operation")
+    at = ("--at-operation", op[1])
+    message = json.dumps(description + "\n")
+    merge = f"children({live}) & children({sha}) & description(exact:{message})"
+    preview = jj_workspace.jj(repo.main, *at, "log", "--no-graph", "-r", merge,
+                              "-T", r'commit_id ++ "\0" ++ conflict').stdout.split("\0")
+    if len(preview) != 2 or preview[1] not in ("true", "false"):
+        raise core.Failure("JJ did not identify exactly one merge preview")
+    if preview[1] == "true":
         return ["parent-conflicts"]
-    tree = r.stdout.split("\n")[0].strip()
-    left = [n for n in core.git("diff", "--name-only", "--no-renames", "-z", live, tree).stdout.split("\0") if n]
+    paths = r'if(status == "renamed", source.path() ++ "\0") ++ target.path() ++ "\0"'
+    raw = jj_workspace.jj(repo.main, *at, "diff", "--from", live, "--to", preview[0], "-T", paths).stdout
+    left = raw.split("\0")[:-1]
     # A fix always brings a test of its own, so one the parent made itself leaves only that.
     tests_only = all(core.TEST_FILE.search(n) for n in changed_files(core, base, sha))
     return ["already-fixed"] if not left or not tests_only and all(core.TEST_FILE.search(n) for n in left) else []
@@ -216,10 +291,9 @@ def moved(core, repo, base, sha):
 def live_tip(core, repo):
     """The parent's tip now, where its rules are read from."""
     if getattr(repo, "live", None) is None:
-        ref = f"refs/afg/live/{repo.default}"
-        plain(core, ref)
-        core.git("fetch", "--quiet", "--no-tags", repo.upstream["parent_url"], f"+refs/heads/{repo.default}:{ref}")
-        repo.live = core.git("rev-parse", ref).stdout.strip()
+        tip = fetch_parent(core, repo)
+        remember(repo, "live", tip)
+        repo.live = tip
     return repo.live
 
 
@@ -235,36 +309,56 @@ def settings(core, mine):
 
 # --- the project's own rules ----------------------------------------------------
 
-def blob_at(core, tip, path):
+def tree_files(cwd, revision):
+    raw = jj_workspace.jj(cwd, "file", "list", "--revision", revision,
+                          "-T", r'path ++ "\0" ++ file_type ++ "\0"').stdout.split("\0")
+    return dict(zip(raw[:-1:2], raw[1::2]))
+
+
+def symlink_at(cwd, tip, path):
+    # file show does not return symlink targets. This native JJ command
+    # prints the target verbatim and appends one newline.
+    return jj_workspace.jj(cwd, "debug", "object", "symlink", "--revision", tip,
+                           "--", path).stdout.removesuffix("\n")
+
+
+def blob_at(core, cwd, tip, path, tree):
     """A rule file's text at the tip. A link to a folder is the text of every file in it."""
-    at = resolved(core, tip, path)
-    rows = [x.partition("\t")[0].split(" ") for x in core.git("ls-tree", "-r", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0") if x]
-    if not rows:
+    at = resolved(core, cwd, tip, path, tree)
+    paths = [at] if at in tree else sorted(n for n in tree if at == "." or n.startswith(at + "/"))
+    if not paths:
         raise core.Failure(f"the rule file {path} cannot be read")
-    return "\n".join(core.git("cat-file", "blob", oid).stdout.replace("\r\n", "\n") for mode, kind, oid in rows if kind == "blob")
+    texts = []
+    for name in paths:
+        if tree[name] == "file":
+            texts.append(jj_workspace.show_file(cwd, tip, name))
+        elif tree[name] == "symlink":
+            texts.append(symlink_at(cwd, tip, name))
+        elif tree[name] != "git-submodule":
+            raise core.Failure(f"the rule file {name} cannot be read")
+    return "\n".join(text.replace("\r\n", "\n") for text in texts)
 
 
-def resolved(core, tip, path, hops=20):
+def resolved(core, cwd, tip, path, tree, hops=20):
     """Where a path leads at the tip, through linked files and folders inside the tree."""
     at = ""
     parts = path.split("/")
     while parts:
         at = os.path.normpath(os.path.join(at, parts.pop(0)))
-        row = core.git("ls-tree", "-z", "--full-tree", tip, "--", f":(top,literal){at}").stdout.split("\0")[0]
-        if row.startswith("120000 "):
-            to = core.git("cat-file", "blob", row.split("\t")[0].split(" ")[2]).stdout
+        if tree.get(at) == "symlink":
+            to = symlink_at(cwd, tip, at)
             at = os.path.normpath(os.path.join(os.path.dirname(at), to))
             if os.path.isabs(to) or at.startswith("..") or not hops:
                 raise core.Failure(f"the rule file {path} points outside the project")
-            return resolved(core, tip, "/".join([at, *parts]), hops - 1)
+            return resolved(core, cwd, tip, "/".join([at, *parts]), tree, hops - 1)
     return at
 
 
 def rule_files(core, repo):
     """[(path, text)] for every file that says how to contribute, at the parent's tip or inherited from its organization."""
     up, tip = repo.upstream, live_tip(core, repo)
-    names = [n for n in core.git("ls-tree", "-r", "-z", "--full-tree", "--name-only", tip).stdout.split("\0") if n and RULE_FILE.search(n)]
-    out = [(n, blob_at(core, tip, n)) for n in names]
+    tree = tree_files(repo.main, tip)
+    out = [(n, blob_at(core, repo.main, tip, n, tree)) for n in sorted(tree) if RULE_FILE.search(n)]
     try:
         profile = core.gh_json("api", f"repos/{up['parent']}/community/profile").get("files") or {}
     except core.Failure as e:
@@ -382,10 +476,13 @@ def refusal(rows, job, same=()):
 
 def touching(core, rows, base, sha, same):
     """Other jobs whose commits made the same change, or touched the same files."""
-    mine, names, out = core.change_of(base, sha), changed_files(core, base, sha), set()
+    cwd = jj_workspace.workspace_root(os.getcwd())
+    mine = core.change_of(base, sha) if same else changed_files(core, base, sha)
+    out = set()
     for r in rows:
-        if r["event"] == "adopt" and r.get("sha") and core.git("cat-file", "-e", r["sha"], check=False).returncode == 0:
-            if core.change_of(base, r["sha"]) == mine if same else names & changed_files(core, base, r["sha"]):
+        if r["event"] == "adopt" and has_commit(core, cwd, r.get("sha")):
+            other = core.change_of(base, r["sha"]) if same else changed_files(core, base, r["sha"])
+            if (other == mine if same else mine.keys() & other.keys()):
                 out.add(r["job"])
     return out
 
@@ -434,7 +531,7 @@ def job_reasons(core, repo, policy, rows, a):
 def beside(core, repo, sha):
     """Heads of this account's open PRs that this commit builds on. Their commits are published already."""
     return [p["headRefOid"] for p in own_prs(core, repo) if p["headOwner"] == repo.login
-            and core.SHA.match(p["headRefOid"]) and core.git("merge-base", "--is-ancestor", p["headRefOid"], sha, check=False).returncode == 0]
+            and core.SHA.match(p["headRefOid"]) and core.ancestry(p["headRefOid"], sha) == 0]
 
 
 def failing_at(core, repo, sha):
@@ -493,8 +590,8 @@ def observe(core, repo, policy, rows):
 # --- duplicates -----------------------------------------------------------------
 
 def changed_files(core, base, sha):
-    mb = core.git("merge-base", base, sha).stdout.strip()
-    return {n for n in core.git("diff", "--name-only", "--no-renames", "-z", mb, sha).stdout.split("\0") if n}
+    cwd = jj_workspace.workspace_root(os.getcwd())
+    return set(jj_workspace.diff_entries(cwd, core.merge_base(base, sha), sha))
 
 
 def found(core, repo, terms, files):
@@ -625,7 +722,7 @@ def names_model(text):
 
 
 def message_reasons(core, base, sha, origin, but=()):
-    text = core.git("log", "--format=%B", f"{base}..{sha}", *[f"^{x}" for x in but]).stdout
+    text = core.history(core.history_range(base, sha, but), r'description ++ "\n"').stdout
     out = text_reasons(text, origin)
     if re.search(r"^signed-off-by:", text, re.I | re.M):
         # Only a person can certify where a change came from.
@@ -709,7 +806,7 @@ def proof_reasons(core, repo, policy, rows, job_id, sha):
     change = core.diff_facts(repo, base, sha, policy)
     if change["hard"] or change["major"]:
         out.append("hard-limit")
-    if any(re.match(r"(?i)\.(context|compound-engineering)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
+    if any(re.match(r"(?i)\.(context|rocketclaw)/|docs/(solutions|plans|brainstorms)/", n) for n in change["names"]):
         # What a run plans or learns is not the project's.
         out.append("private-text")
     out += moved(core, repo, base, sha)
@@ -731,6 +828,93 @@ def proof_reasons(core, repo, policy, rows, job_id, sha):
     return list(dict.fromkeys(out)), rules
 
 
+def workspace_identity(repo, tree, name):
+    """Check that the exact registered directory is our colocated child workspace."""
+    if not os.path.isdir(tree) or os.path.realpath(tree) != tree:
+        return False
+    if jj_workspace.workspace_root(repo.main, name) != tree or jj_workspace.workspace_root(tree) != tree:
+        return False
+    identity = jj_workspace.jj(tree, "workspace", "list", "-T",
+                               r'if(current_workspace, name ++ "\n")').stdout
+    status = jj_workspace.jj(tree, "git", "colocation", "status").stdout
+    shared = jj_workspace.jj(repo.main, "git", "root").stdout
+    return (identity == name + "\n"
+            and f"Workspace '{name}' is currently colocated with Git." in status.splitlines()
+            and jj_workspace.jj(tree, "git", "root").stdout == shared)
+
+
+def run_jj(cwd, *args, env):
+    try:
+        result = subprocess.run(
+            ["jj", "--no-pager", "--color=never", *args],
+            cwd=os.path.realpath(cwd), env=env, capture_output=True, timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(f"jj {' '.join(args[:2])} timed out in {cwd}") from exc
+    if result.returncode:
+        raise OSError(f"jj {' '.join(args[:2])}: {result.stderr.decode('utf-8', 'replace').strip()}")
+    return result.stdout.decode("utf-8", "surrogateescape")
+
+
+def workspace_command(cwd, *args):
+    """Run JJ with checkout updates enabled, without adding generated files to snapshots."""
+    try:
+        return jj_workspace.jj(cwd, "--config", 'snapshot.auto-track="none()"', *args,
+                               snapshot=True, timeout=180).stdout
+    except subprocess.TimeoutExpired as exc:
+        raise OSError(f"jj {' '.join(args[:2])} timed out in {cwd}") from exc
+
+
+def reproduction_name(repo, tmp, sha):
+    prefix = f"{date.today():%Y%m%d}-reproduce-{sha[:12]}"
+    registered = set(jj_workspace.workspace_names(repo.main))
+    number, name = 1, prefix
+    while name in registered or os.path.lexists(os.path.join(tmp, name)):
+        number += 1
+        name = f"{prefix}-{number}"
+    return name
+
+
+def remove_reproduction(core, repo, tree, name, owned, expected):
+    if os.path.commonpath((os.path.realpath(os.getcwd()), tree)) == tree:
+        raise core.Failure(f"leave reproduction workspace {tree} before removing it")
+    if not workspace_identity(repo, tree, name) or not os.path.samestat(owned, os.stat(tree)):
+        raise core.Failure(f"cannot verify ownership of reproduction workspace {tree}")
+    # With automatic tracking off, all other entries here are check products.
+    # Inspect them too; an independent nested workspace is not ours to remove.
+    current = workspace_command(tree, "log", "--no-graph", "-r", "@", "-T", "commit_id")
+    tracked = tree_files(tree, current)
+
+    def unreadable(error):
+        raise core.Failure(f"cannot inspect reproduction workspace {tree}: {error}")
+
+    for folder, dirs, files in os.walk(tree, onerror=unreadable):
+        if folder == tree:
+            dirs[:] = [directory for directory in dirs if directory not in (".jj", ".git")]
+            continue
+        for entry in {".git", ".jj"}.intersection(dirs + files):
+            path = os.path.relpath(os.path.join(folder, entry), tree)
+            if path not in tracked:
+                raise core.Failure(f"retaining reproduction workspace {tree}: nested repository metadata at {path}")
+    if current != expected:
+        # Snapshot tracked modifications/conflicts before removing the checkout.
+        jj_workspace.jj(repo.main, "bookmark", "set", "--revision", current, "--",
+                        f"afg/recovery/{name}")
+    # JJ refuses removal with untracked files pending. Move inspected check
+    # products aside instead of snapshotting them into the repository. They
+    # stay in the private scratch directory if removal fails.
+    extra = jj_workspace.extra_paths(tree, current)
+    if extra:
+        products = tempfile.mkdtemp(prefix="products-", dir=os.path.dirname(tree))
+        for path in extra:
+            target = os.path.join(products, path)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            os.rename(os.path.join(tree, path), target)
+    workspace_command(repo.main, "workspace", "remove", name)
+    if os.path.lexists(tree) or name in jj_workspace.workspace_names(repo.main):
+        raise core.Failure(f"JJ did not fully remove reproduction workspace {tree}")
+
+
 def cmd_reproduce(core, a, repo):
     """The command on the tip, then with the change's tests alone, then with all of it. Only the tests may show the failure."""
     policy, why = active(core, repo)
@@ -743,7 +927,8 @@ def cmd_reproduce(core, a, repo):
     if core.stops(policy, core.diff_facts(repo, base, sha, policy), False):
         return core.deny("hard-limit")
     names = changed_files(core, base, sha)
-    gone = set(core.git("diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", base, sha).stdout.split("\0"))
+    full = jj_workspace.diff_entries(repo.main, base, sha)
+    gone = {path for path, (_, (mode, _)) in full.items() if mode == "000000"}
     tests = sorted(n for n in names - gone if core.TEST_FILE.search(n.lower()))
     if not tests or len(tests) == len(names):
         return core.deny("no-test-in-change" if not tests else "no-fix-in-change")
@@ -751,22 +936,36 @@ def cmd_reproduce(core, a, repo):
         return core.deny("expect-missing")
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, core.interrupted)
-    tmp, proc = core.short_temp_dir("afg-check-"), None
-    tree, ran = os.path.join(tmp, "tree"), []
+    tmp = os.path.realpath(core.short_temp_dir("afg-check-"))
+    owned_tmp = os.stat(tmp)
+    proc, ran, expected = None, [], None
     env = core.scrubbed_env(tmp)
-
-    def at(cwd, *args):
-        p = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=cwd, env=env, capture_output=True, text=True)
-        if p.returncode != 0:
-            raise core.Failure(f"git {args[0]}: {p.stderr.strip()}")
-    try:
-        with core.machine_turn(repo, a.token, core.MACHINE_WAIT):
-            at(repo.main, "worktree", "add", "--quiet", "--detach", tree, base)
+    for key in GIT_LOCATION_ENV:
+        env.pop(key, None)
+    with core.machine_turn(repo, a.token, core.MACHINE_WAIT):
+        name = reproduction_name(repo, tmp, sha)
+        tree = os.path.join(tmp, name)
+        workspace_command(repo.main, "workspace", "add", "--colocate", "--name", name, "--revision", base, tree)
+        owned = os.stat(tree)
+        try:
+            if not workspace_identity(repo, tree, name):
+                raise core.Failure(f"cannot verify colocated reproduction workspace {tree}")
+            workspace_command(tree, "sparse", "reset")
             for step in ("tip", "tests", "all"):
+                if not workspace_identity(repo, tree, name) or not os.path.samestat(owned, os.stat(tree)):
+                    raise core.Failure(f"cannot verify colocated reproduction workspace {tree}")
                 if step == "all":
-                    at(tree, "reset", "--quiet", "--hard", sha)
+                    workspace_command(tree, "new", sha)
                 elif step == "tests":
-                    at(tree, "checkout", "--quiet", sha, "--", *[f":(top,literal){t}" for t in tests])
+                    workspace_command(tree, "new", base)
+                    workspace_command(tree, "restore", "--from", sha, "--",
+                                      *(f"root-file:{json.dumps(path)}" for path in tests))
+                want_parent = sha if step == "all" else base
+                expected = workspace_command(tree, "log", "--no-graph", "-r", "@", "-T", "commit_id")
+                parent = jj_workspace.exact_commit(tree, "@-")
+                wanted = {path: full[path] for path in tests if path in full} if step == "tests" else {}
+                if parent != want_parent or jj_workspace.diff_entries(tree, parent, expected) != wanted:
+                    raise core.Failure(f"reproduction workspace {tree} does not have the expected {step} snapshot")
                 out = os.path.join(tmp, f"log-{step}")
                 with open(out, "wb") as log:
                     proc = subprocess.Popen(a.run, shell=True, cwd=tree, env=env, stdin=subprocess.DEVNULL, stdout=log,
@@ -776,13 +975,16 @@ def cmd_reproduce(core, a, repo):
                     except subprocess.TimeoutExpired:
                         code = "timeout"
                     core.kill_group(proc)
+                    proc = None
                 with open(out, encoding="utf-8", errors="replace") as log:
                     ran.append((code, log.read()))
-    finally:
-        if proc is not None:
-            core.kill_group(proc)
-        core.git("worktree", "remove", "--force", tree, cwd=repo.main, check=False)
-        shutil.rmtree(tmp, ignore_errors=True)
+        finally:
+            if proc is not None:
+                core.kill_group(proc)
+            remove_reproduction(core, repo, tree, name, owned, expected)
+    if not os.path.samestat(owned_tmp, os.lstat(tmp)):
+        raise core.Failure(f"retaining reproduction evidence: scratch ownership changed at {tmp}")
+    shutil.rmtree(tmp)
     (_, bare), (before, then), (after, now_) = ran
     bad = [r for r, on in (("not-the-tests", a.expect in bare), ("does-not-fail-first", before in (0, "timeout") or a.expect not in then),
                            ("does-not-pass-after", after != 0 or a.expect in now_)) if on]

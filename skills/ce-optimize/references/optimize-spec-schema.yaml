@@ -16,7 +16,7 @@ required_fields:
   name:
     type: string
     pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for git refs and worktree paths)"
+    description: "Unique identifier for this optimization run (lowercase kebab-case, safe for JJ bookmarks and workspace paths)"
     example: "improve-issue-clustering"
 
   description:
@@ -415,8 +415,8 @@ optional_fields:
       backend:
         type: enum
         values:
-          - worktree  # git worktrees for isolation (default)
-          - codex     # Codex sandboxes for isolation
+          - worktree  # colocated JJ workspaces and native OpenCode subagents (default)
+          - codex     # legacy input; resolve to worktree and log the migration
           - remote    # detached workers with their own checkout; results arrive as a pushed ref or store file
         default: worktree
         description: "Where experiments run. remote needs a detached-worker capability (SKILL.md Execution Surface); without one the run falls back to worktree. remote workers measure paired on their own machine, so it requires a relative or paired comparison."
@@ -424,7 +424,7 @@ optional_fields:
         type: integer
         default: 4
         minimum: 1
-        description: "Maximum experiments to run in parallel. Capped at 6 for worktree backend. 8+ only valid for Codex or remote backends. For remote this caps dispatched workers, not local worktrees."
+        description: "Maximum experiments to run in parallel. Capped at 6 for the effective worktree backend, including migrated legacy specs. For remote this caps dispatched workers, not local workspaces."
       max_experiments_per_tick:
         type: integer
         default: null
@@ -433,10 +433,10 @@ optional_fields:
       codex_security:
         type: enum
         values:
-          - full-auto                                # --full-auto (workspace write)
-          - yolo                                     # --dangerously-bypass-approvals-and-sandbox
+          - full-auto # historical input
+          - yolo      # historical input
         default: null
-        description: "Codex security posture. If null, user is asked once per session."
+        description: "Historical input only. Native OpenCode dispatch uses the host's actual permissions; this value never grants or changes them."
 
   parallel:
     type: object
@@ -543,7 +543,7 @@ validation_rules:
   - "scope.immutable must have at least one entry"
   - "Gate check operators must be one of: >=, <=, >, <, ==, !="
   - "execution.max_concurrent must be >= 1"
-  - "execution.max_concurrent must not exceed 6 when execution.backend is 'worktree'"
+  - "effective local concurrency must not exceed 6 when using worktree, including normalized legacy codex and remote fallbacks"
   - "execution.backend must be one of: worktree, codex, remote"
   - "If execution.backend is 'remote', measurement.stability.comparison.method must be 'paired' or 'relative'; absolute numbers from different machines are not comparable"
   - "If parallel.exclusive_resources is non-empty, execution.mode should be 'serial'"

@@ -46,23 +46,23 @@ A case a stated condition already covers is not a finding; answer it with the co
   - artifacts already on disk.
 
   A fresh subagent inherits none of the parent's context. The dispatch also says what happens on capacity backpressure versus other failures.
-- Prompts and documents go to peer CLIs on stdin or as a file, so they never hit the OS argument limit.
+- Pass prompts and documents through native OpenCode subagent prompts or an explicit local file, preserving the receiving agent's access to the full input.
 - When text must reach another skill's output intact, such as a section of a PR body, the caller composes it and passes it to be rendered verbatim. Text passed as loose context is the callee's to rewrite, and a callee that sees only the handoff drops part of it on Codex. See `docs/solutions/skill-design/portable-agent-skill-authoring.md`.
 
-## Git and targets
+## Jujutsu and targets
 
-- A step that commits, stashes, switches branches, or pushes keeps pre-existing user changes, including staged and untracked files, out of its result, and restores exactly what it saved.
-- The target (host, owner, repo, PR, ref) is resolved once and passed to every read and mutation. A bare `gh` or `git` call falls back to the checkout, which is the wrong repo for forks and Enterprise hosts.
-- The default branch and remote are stated as conditions ("the default branch on its tracking remote; unknown means create a branch"), never as literal `main`, `master`, or `origin` and never as an enumerated list of fallback commands.
-- In a runnable template, a placeholder filled from branch, PR, or remote metadata is double-quoted, and positional git refs follow `--`.
+- A step that records or changes a revision, switches targets, or pushes keeps pre-existing tracked, untracked, and ignored user changes out of its result and preserves their state.
+- Resolve the target (host, owner, repo, PR, revision) once and use it for every read and mutation. Run `jj` from the absolute target workspace root. For repository-scoped `gh`, set `GIT_DIR=$(jj git root)` in that workspace and use an explicit repository target where needed for forks and Enterprise hosts. Never invoke the Git executable directly.
+- State the default bookmark and remote as conditions, such as “the default bookmark on its tracking remote,” rather than assuming `main`, `master`, or `origin`. Do not substitute an unverified target.
+- Double-quote a runnable placeholder filled from bookmark, PR, or remote metadata and use explicit JJ revision options.
 
 ## Temp directories
 
 The authoring statement is "Temp directories" in `docs/solutions/skill-design/portable-agent-skill-authoring.md`; review checks:
 
 - A directory that something must rediscover without being handed its path (a later invocation that resumes state, attaches to a live session, or polls a job it did not start) is created under the scratch-root preamble copied from a shipped skill. Only a known root makes it findable.
-- A directory whose absolute path is passed to everything that uses it, including a worker the run starts and later polls, may be a unique `mktemp -d "${TMPDIR:-/tmp}/<name>-XXXXXX"`. It is created private (0700) and atomically, so moving it under the scratch root adds no privacy. Asking for that move is not a finding.
-- A temp path that leaves Bash as text (printed for the agent's file tools, or written into a subagent brief or a prompt file) is converted with `cygpath -m` when `cygpath` exists. Git Bash rewrites a `/tmp` path only when it is an argument to a native program; native tools that receive it as text resolve it to `<current drive>:\tmp` (#2180).
+- When its absolute path is passed explicitly to every consumer, create a unique private directory atomically with `mktemp -d "$scratch_root/<name>-XXXXXX"`, where `$scratch_root` is under `$(jj workspace root)/.tmp` or a local `.tmp` outside JJ.
+- A temp path that leaves Bash as text (printed for the agent's file tools, or written into a subagent brief or a prompt file) is converted with `cygpath -m` when `cygpath` exists so native programs receive a usable path (#2180).
 - No skill creates a temp directory with a fixed name or a name from an optional tool such as `openssl`. Two runs then share a path, or a missing tool collapses every run onto one.
 
 ## Edits that move or shrink text

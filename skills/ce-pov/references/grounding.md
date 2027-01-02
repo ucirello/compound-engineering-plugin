@@ -18,30 +18,45 @@ A matched rule is a prior decision and an observed project fact. A POV that goes
 
 ## Model Tiers
 
-Dispatch is tiered by task shape, never hardcoded to a model name:
+This skill explicitly requests native subagents for the scouting branch. A host
+rule that allows the user **or** an applicable skill to request delegation is
+satisfied here; an unconditional prohibition, missing tool or actual denial still
+applies. Model selection is separate: resolve user pins, configured models and
+tiers against `opencode.models` (`opencode models`), in that order, but only pass
+the optional model argument when the host permits it. If an explicit user-model
+request is required, a configured role or tier is insufficient. Inherit a
+suitable model and retain the read budget; disclose unmet fixed model requirements.
 
-- **Extraction tier** — the project-grounding scout and the precedent-&-activity scout: search-and-quote work. Use the platform's cheapest capable model when the harness exposes a known override; otherwise inherit.
-- **Generation tier** — the external-evidence researcher: web/docs retrieval and entailment checking. Use the platform's mid-tier model when a known override exists; otherwise inherit.
-- **Ceiling tier** — the final assessment stays with the agent running `ce-pov`, even when another agent delegated the task to it. That agent checks whether the evidence is sufficient, weighs skeptical findings, and produces the required result. Research subagents gather evidence; they do not make this final assessment.
+- **Extraction tier** — cheapest capable model for the project-grounding and
+  precedent-and-activity scouts.
+- **Generation tier** — mid-tier model for external retrieval and entailment.
+- **Verdict** — the main agent keeps the POV reasoning.
 
-If the user's or project's active instructions or the live prompt name a model for this subagent, use that model instead of the default tier above. They can name it by the subagent's tier, by its prompt-asset name, or for the subagents being dispatched. Without such an instruction, a model configured for this subagent's role takes precedence over the default tier.
+Verify effective `experimental.subagent_depth` from the OpenCode configuration
+sources and precedence at this directory and account for current nesting (see
+`cross-model-panel.md`, Section 3). Classify an unsuccessful launch from the actual
+error: depth/capacity, denied delegation, model argument rejection or missing
+tool. Correct a malformed prelaunch argument once if permitted; don't retry
+actual denials or evade the depth limit. Queue temporarily busy scouts when the
+native tool supports queuing. If dispatch is unavailable, gather bounded evidence
+inline, lower confidence and report any missing scout or required coverage. The
+prior-decision scan remains mandatory; inline work provides no cross-model credit.
 
-**When per-agent models cannot be chosen.** If the platform's subagent mechanism cannot select a model per agent, dispatch every scout on the inherited model and keep their read budgets. Cost control then comes from the read budgets and the tier-sensitive scout count, not from tiering.
-
-When a scout dispatch is rejected, first check whether an agent launched. If the rejection was a bad argument before launch, correct it once. If the platform is out of capacity, leave the work queued. If a launch still fails after the correction, gather that scout's bounded evidence inline and lower the verdict's stated confidence.
+## Scratch Directory
 
 Create the scratch dir once, and reuse the echoed path for every scout this run:
 
 ```bash
-SCRATCH_ROOT="/tmp/compound-engineering-$(id -u)";
-[ ! -L "$SCRATCH_ROOT" ] && (umask 077; mkdir -p "$SCRATCH_ROOT") 2>/dev/null && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ -w "$SCRATCH_ROOT" ] || SCRATCH_ROOT="${TMPDIR:-/tmp}/compound-engineering-$(id -u)";
+# workspace_root is the verified absolute JJ workspace root, or the absolute
+# local project directory when outside a JJ workspace.
+[ ! -L "$workspace_root/.tmp" ] && [ ! -L "$workspace_root/.tmp/rocketclaw" ] || exit 1
+SCRATCH_ROOT="$workspace_root/.tmp/rocketclaw/ce-pov";
 if command -v cygpath >/dev/null 2>&1; then SCRATCH_ROOT="$(cygpath -m "$SCRATCH_ROOT")"; fi;
 if [ -L "$SCRATCH_ROOT" ]; then echo "unsafe scratch root symlink: $SCRATCH_ROOT" >&2; exit 1; fi;
 (umask 077; mkdir -p "$SCRATCH_ROOT") || exit 1;
 if [ -L "$SCRATCH_ROOT" ] || [ ! -O "$SCRATCH_ROOT" ]; then echo "scratch root is not owned by the current user: $SCRATCH_ROOT" >&2; exit 1; fi;
 chmod 700 "$SCRATCH_ROOT" || exit 1;
-SCRATCH_DIR="$SCRATCH_ROOT/ce-pov/$(openssl rand -hex 4)";
-(umask 077; mkdir -p "$SCRATCH_DIR") || exit 1; chmod 700 "$SCRATCH_DIR" || exit 1;
+SCRATCH_DIR=$(umask 077; mktemp -d "$SCRATCH_ROOT/run.XXXXXXXX") || exit 1;
 echo "$SCRATCH_DIR";
 ```
 

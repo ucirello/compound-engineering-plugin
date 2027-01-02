@@ -8,8 +8,8 @@
 
 Every path must be readable on disk before any reader is sent. Readers work from the filesystem, so a document that exists only on another branch fails all of them (issue #925). Where the file sits does not matter; it may be outside the checkout. If a path is unreadable, send nobody:
 
-- **Interactive:** `Document(s) not found on disk: <paths>. Check out the branch containing them, use a worktree, or provide corrected readable paths before retrying the review.`
-- **Non-interactive:** `Review failed: document(s) not found on disk: <paths>. Expected input: paths to readable files on disk; check out the branch containing them or provide corrected paths.`
+- **Interactive:** `Document(s) not found on disk: <paths>. Open the JJ workspace containing them, or provide corrected readable paths before retrying the review.`
+- **Non-interactive:** `Review failed: document(s) not found on disk: <paths>. Expected input: readable paths on disk; open the JJ workspace containing them or provide corrected paths.`
 
 ## Classify it
 

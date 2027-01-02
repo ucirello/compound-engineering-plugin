@@ -19,7 +19,7 @@ Leave out an empty section. Decisions never sit among the proposed fixes.
 
 First read `references/open-questions-defer.md`. It says how to record a deferral, and to remove a recorded entry once its item is applied or skipped.
 
-When nothing is open, skip the question and close with one line such as `All findings resolved — 3 fixes applied. The plan is ready.`
+When nothing is open, skip the question and close with one line such as `All findings resolved — 3 fixes applied. The plan is ready.` Use a readiness statement only when required coverage was met; otherwise name the remaining coverage gap.
 
 Otherwise ask once about everything open, naming the themes instead of a count: `Five fixes align the tier names, and two decisions need your call. How should I handle them?`
 
@@ -49,4 +49,4 @@ Confirm each answer in one line. Hold the edits until the end, and write a defer
 
 ## Finish
 
-Make the approved edits in one pass and check them. Then report only what the user has not seen yet: first anything that failed; then, after A, C, or an auto-resolve, one line for each finding that was deferred, skipped, or already settled, with the reason; then a count by action, and whether the document is ready or what is still open and where.
+Make the approved edits in one pass and check them. Then report only what the user has not seen yet: first anything that failed; then, after A, C, or an auto-resolve, one line for each finding that was deferred, skipped, or already settled, with the reason; then a count by action, and whether the document is ready or what is still open and where. A required review coverage gap prevents a readiness claim.

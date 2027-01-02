@@ -6,7 +6,7 @@ Read this when a caller sends unapplied review findings to the project's issue t
 
 ## Where to file
 
-Use the tracker the project names, in its active instructions already in your context or else in its contributor docs or templates. Reach it through any interface this session has for it: a connector or MCP tool, a CLI, or an API. A tool the host lists but has not loaded still counts, so load it before you call the tracker unreachable. When no tracker is named, or the named one cannot be reached, use GitHub Issues through `gh` if it is authenticated and the repository has issues enabled. When neither works there is no sink: file nothing and return the findings.
+Use the tracker the project names, in its active instructions already in your context or else in its contributor docs or templates. Reach it through any interface this session has for it: a connector or MCP tool, a CLI, or an API. A tool the host lists but has not loaded still counts, so load it before you call the tracker unreachable. When no tracker is named, or the named one cannot be reached, use GitHub Issues through `gh` if it is authenticated and the repository has issues enabled. For repository-scoped `gh` commands, enter the absolute target JJ workspace root, obtain `GIT_DIR=$(jj git root)` there, and export it for those calls only; stop if the root cannot be resolved. When neither works there is no sink: file nothing and return the findings.
 
 Check this once, when the first ticket is about to be filed.
 

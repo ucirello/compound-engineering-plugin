@@ -23,6 +23,8 @@ Detect the reachable access method by **category**, never by assuming a specific
 
 Prefer the tracker implied by the focus hint or the repository's remote. For a GitHub repo checked out as a fork (both an `upstream` and an `origin` remote), resolve issues against **`upstream`** — issues live on the upstream repo, not the fork. A missing binary, unset env var, or unloaded MCP server is **not** proof the tracker is unavailable — probe what is actually reachable before concluding; note that a GitHub MCP aliased under a non-`github` prefix is reachable but will not match `mcp__github__*` until that server's prefix is added to the dispatch allowlist. The fetch mechanism differs per tracker; everything else in this prompt is tracker-agnostic.
 
+Inspect remotes with `(cd "$workspace_root" && jj git remote list)` from the absolute target workspace root. For repository-scoped `gh` calls in that workspace, run from the same root, obtain `GIT_DIR=$(jj git root)` and stop the CLI call if that lookup fails; export `GIT_DIR` before invoking `gh`. Explicitly target the resolved repository (for example, `gh issue list --repo OWNER/REPO` for upstream issues) rather than allowing `gh` to choose the fork. Outside a workspace, use an explicitly identified repository with `--repo` or the corresponding connector.
+
 If no access method is reachable, stop and return a message whose **first line is exactly** `Issue analysis unavailable: no tracker access method found` so the caller can detect degradation deterministically, followed by: "Ensure a supported tracker CLI or MCP server (GitHub `gh` / GitHub MCP, Linear MCP / `orca linear`, or a Jira MCP / CLI) is installed and authenticated." Emit the leading `Issue analysis unavailable:` prefix in this unavailable case only — it is the defined signal, not prose to reuse elsewhere.
 
 **Jira note:** Jira rides the same methodology and prose floor as GitHub and Linear, but has not been exercised against a live instance — treat a Jira run as lower-confidence and lean on the tracker's real status/field list rather than assumptions.
@@ -154,7 +156,7 @@ Order themes by leverage. Every theme has all its fields.
 
 **Critical: no scripts, no pipes.** Every `python3`/`node`/piped command triggers a separate permission prompt; with dozens of issues this is unacceptable permission-spam.
 
-- Use the tracker's CLI or MCP tools one simple call at a time — no chaining with `&&`, `||`, `;`, or pipes.
+- Use the tracker's CLI or MCP tools one simple call at a time — no chaining tracker calls with `&&`, `||`, `;`, or pipes. The workspace and `GIT_DIR` setup above still applies.
 - Use the CLI's own field-extraction/filtering flags (e.g., `gh`'s `--jq`) rather than piping through `jq`/`grep`/`sort`; when a tracker's tool has no such flag, read the output and reason over it directly.
 - Never write inline scripts (`python3 -c`, `node -e`) to process, filter, or sort issue data — reason over it in context.
 - Use native file-search/content-search tools for any repo exploration; do not shell out to `find`/`cat`/`rg`.

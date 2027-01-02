@@ -17,6 +17,15 @@ PR_NUMBER=$1
 ROOT_COMMENT_ID=$2
 IFS= read -r -d '' BODY || true
 
+if workspace_root=$(jj workspace root 2>/dev/null); then
+    cd "$workspace_root"
+    GIT_DIR=$(jj git root)
+    export GIT_DIR
+elif [ -z "$3" ]; then
+    echo "Error: run from the target JJ workspace or pass OWNER/REPO as the third argument." >&2
+    exit 1
+fi
+
 if [ -n "$3" ]; then
     OWNER=$(echo "$3" | cut -d/ -f1)
     REPO=$(echo "$3" | cut -d/ -f2)

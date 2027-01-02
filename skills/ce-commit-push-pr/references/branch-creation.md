@@ -1,47 +1,14 @@
-# Branch creation from default branch
+# Feature bookmark from the default branch
 
-Local `<base>` may have stale commits (another session/worktree advanced it) or commits the user authored intending to branch from later. Local git can't distinguish these — ask when unpushed commits are present.
+Run these commands from the target absolute workspace root. Local `<base>` may contain stale or intentional unpublished commits; do not silently carry or drop them.
 
-## Decision flow
+1. Fetch the exact verified base branch from the actual base remote:
 
-### 1. Fetch fresh remote base
+   ```bash
+   (cd "$workspace_root" && jj git fetch --remote "<base-remote>" --branch "exact:<base>")
+   ```
 
-```bash
-git fetch --no-tags origin <base>
-```
-
-If fetch fails (network, auth, no remote), use the fallback at the bottom.
-
-### 2. Check for unpushed local commits on `<base>`
-
-```bash
-git log origin/<base>..HEAD --oneline
-```
-
-- **Empty output:** set `BASE_REF=origin/<base>` and proceed to step 3.
-- **Non-empty output:** show the commit list and ask (per the "Asking the user" convention in `SKILL.md`):
-
-  > "Local `<base>` has N unpushed commits not on `origin/<base>`. Carry them onto the new feature branch, or leave them on local `<base>`?"
-
-  - **Carry forward** → `BASE_REF=HEAD`. The new branch starts from local HEAD, preserving the commits.
-  - **Leave on `<base>`** → `BASE_REF=origin/<base>`. The new branch starts clean; commits remain on local `<base>`.
-
-  Never default silently — carrying foreign commits into a PR is worse than asking again.
-
-### 3. Create the feature branch
-
-```bash
-git checkout --no-overwrite-ignore -b <branch-name> "$BASE_REF"
-```
-
-If checkout fails because uncommitted or ignored files would be overwritten, stop and ask the user to handle the colliding paths. In `mode:pipeline`, report the blocker without asking. Do not stash or remove the colliding paths.
-
-## Fetch failure fallback
-
-If `git fetch` fails, branch from current local HEAD:
-
-```bash
-git checkout -b <branch-name>
-```
-
-Note in the user-facing summary that base freshness was not verified. Skip the unpushed-commits check — without a fresh `origin/<base>`, the answer is unreliable.
+   Resolve the resulting `<base>@<base-remote>` to its full commit ID. If fetch fails, preserve the current local lineage and report that freshness was not verified. Use that lineage for local preparation only; unresolved remote or push state still blocks publishing. A successful fetch without the expected branch is not a verified base.
+2. Compare the verified remote base with the local default bookmark using `jj log -r '<verified-remote-base-id>..<local-default-id>'`. If empty, select the verified remote base. Otherwise show the local-only commits and ask whether to carry them onto the feature or leave them on the local default bookmark. Carry → select the verified local default tip. Leave → select the verified remote base. In `mode:pipeline`, report unresolved base decisions without asking or guessing.
+3. Leave the default bookmark in place. When `@` is a mutable, unbookmarked child holding the working patch above the default, preserve its patch and rebase only that child onto the chosen base if needed with `jj rebase -r @ --onto "<verified-base-id>"`. Check the incoming path changes against ignored/unsnapshotted files and unrelated tracked work first, and stop on a collision, unresolved conflict, unexpected descendants/bookmark ownership, or a dirty state you cannot preserve. Never stash, discard, or overwrite colliding work; report the blocker without asking in `mode:pipeline`. When there is no patch to transfer, create the working change with `jj new "<verified-base-id>"` only if needed. If the default bookmark itself points at `@`, preserve it; do not commit or rebase that bookmarked change as though it were an unbookmarked patch.
+4. After committing the selected files, create the unique feature bookmark at the last intended commit with `jj bookmark create "<feature-bookmark>" -r "<verified-feature-tip-id>"`. Verify the resulting target and leave the default bookmark and any residual changes intact.

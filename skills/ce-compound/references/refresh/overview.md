@@ -61,7 +61,7 @@ A refresh that a non-interactive capture started prints no report of its own and
 
 ## Commit
 
-Skip if nothing changed. Skip also when a capture started this refresh, attended or not: do not read `references/refresh/commit.md`, and ask nothing about committing. The refresh's changes stay in the working tree beside the capture's own writes, and the capture's caller or the user commits both together. Otherwise stage **only** the files this refresh modified, and commit in the repo's convention. **Read `references/refresh/commit.md`** for the per-mode branch decision and the git-failure fallback.
+Skip if nothing changed. Skip also when a capture started this refresh, attended or not: do not read `references/refresh/commit.md`, and ask nothing about committing. The refresh's changes stay in the working tree beside the capture's own writes, and the capture's caller or the user commits both together. Otherwise commit **only** the refresh's changes. **Read `references/refresh/commit.md`** for history-grounded message composition, the per-mode bookmark decision, and the JJ-failure fallback.
 
 ## Discoverability Check
 
